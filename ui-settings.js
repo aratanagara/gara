@@ -56,6 +56,7 @@
     syncTimeout: () => toast(I18n.t("サーバー同期の設定は次回起動から効きます")),
     shareDefaults: () => toast(I18n.t("デフォルト共有の設定は次回起動から効きます")),
     hideCursor: () => App.applyHideCursor(),
+    deleteMode: () => App.applyDeleteMode(),
     wakeLock: () => App.applyWakeLock(),
     videoPreload: (v) => { if(v === '1' && typeof Movie !== 'undefined' && Movie.startPreload) Movie.startPreload(); },
     midiLed: (v) => {
@@ -140,6 +141,10 @@
   }
 
   function init(){
+    // Console: アプリ版 (Electron) だけ。右のパネル (mode/console.js) を開く
+    const cbtn = $('#btnConsole');
+    const conOn = cbtn && /Electron/i.test(navigator.userAgent || '');
+    if(conOn) cbtn.hidden = false;
     const pane = $('#settingsPane');
     const btn = $('#btnSettings');
     const colors = [...pane.querySelectorAll('input[type=color][data-ckey]')];
@@ -230,6 +235,17 @@
     if(navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', () => fillMicDevices(micSel));
     $('#transParamFadeScope').addEventListener('change', (e) => persistFadeScope(e.target.value));
 
+    const userSel = $('#setUser');
+    if(![...userSel.options].some(o => o.value === Prefs.user())) userSel.add(new Option(Prefs.user(), Prefs.user()));
+    userSel.value = Prefs.user();
+    userSel.addEventListener('change', async () => {
+      if(!confirm(I18n.t("User を {0} に切り替えて読み直します", {0: userSel.options[userSel.selectedIndex].text})) || !(await App.settleDefs())){ userSel.value = Prefs.user(); return; }
+      if(Prefs.switchUser(userSel.value)) location.reload();
+    });
+    $('#setUnhideVisuals').addEventListener('click', () => {
+      const n = App.unhideVisuals();
+      toast(n ? I18n.t("隠した Visual を {0} 件戻しました", {0: n}) : I18n.t("隠した Visual はありません"));
+    });
     $('#setSave').addEventListener('click', () => save(cur));
     $('#setReset').addEventListener('click', () => save(VJUI.defaults));
     $('#setRandom').addEventListener('click', () => {
@@ -259,7 +275,7 @@
         onOpen: () => { saved = VJUI.load(); cur = { ...saved }; render(); renderFn(); fillMicDevices(micSel); },
         onLeave: () => { if(isDirty()) change({ ...saved }); } },
       { btn: $('#btnHelp'), pane: $('#helpPane') }
-    ]);
+    ].concat(conOn ? [{ btn: cbtn, pane: $('#consolePane'), onOpen: () => { if(typeof ConsolePane !== 'undefined') ConsolePane.open(); } }] : []));
     // P キーで変えた Grad / Blend の表示を、開いている間も拾い直す
     document.addEventListener('keyup', () => { if(isOpen()) renderFn(); });
 

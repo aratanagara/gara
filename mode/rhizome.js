@@ -26,6 +26,8 @@
      Boil で一定のコマごとに描き直す (手描きアニメの線の震え)。
    - 時刻だけから決まる (状態を持たない)。逆再生や拍の飛びでもそのまま。C キーでスロットの時計が 0 に戻ると最初から。
      beat モードは拍が時間の単位で、生まれる時刻が半拍にそろい、拍頭でノードがふくらむ (Kick)。drone は秒が単位。
+   - Relayout (2026-12-01〜): N 拍 (drone は秒。Speed は掛けない) ごとの区切りの番号でシードをずらし、図全体を引き直す。
+     Relayout Angle で区切りごとに図全体を回し (平らなときも)、立ち上がりの倒れも揺らす。区切りも時刻だけで決まる。
    - 3D は CPU で点を画面へ投影し、1 要素 = 1 インスタンスの四角形を頂点シェーダで置く。形 (線分・楕円・点・四角形) は
      フラグメントで距離から描く。色鉛筆のかすれ (Pencil) と楕円の塗りの筆致もフラグメント。塗りは奥から手前へ重ねる。
    - Slot A は紙 (paper) を敷く。Slot B は背景を透過する (前乗算アルファ)。
@@ -88,6 +90,8 @@ const Rhizome = {
     diamondFlat:100,// 菱形のつぶれ (%)
     planeSize:100,  // 縦に立つ面の大きさ (%)
     meanderWave:100,// うねる赤い線の波の振れ (%)
+    relayout:0,     // 図全体を引き直す間隔 (拍。beat 以外では秒)。0 で引き直さない
+    relayoutAngle:45, // 引き直すたびに見る角度を変える幅 (deg)。図全体を -値〜+値 回し、立ち上がりの倒れも揺らす
     seed:0,         // 乱数のシード
     paper:[0.965, 0.958, 0.935],   // 紙の色 (Slot A)。Slot B は透過
   },
@@ -138,6 +142,8 @@ const Rhizome = {
     ['Tilt',     'tilt',     20,  70,  0.01,   'deg'],
     ['Yaw',      'yaw',      -90, 90,  0.01,   'deg'],
     ['Perspective', 'camDist', 70, 300, 0.01,  'pct'],
+    ['Relayout', 'relayout', 0,   32,  1,   'int'],
+    ['Relayout Angle', 'relayoutAngle', 0, 180, 0.01, 'deg'],
     ['Seed',     'seed',     0,   99,  1,   'int'],
   ],
 
@@ -534,15 +540,24 @@ void main(){
     const c = this._cfg;
     return c.yawM * Math.sin(0.8 * Math.floor(t / c.cyc + 0.85) + c.yawPh);
   },
-  // 時刻 s の周期で立ち上がりきったときの向き (yaw) の座標 (qx = 画面の横, qy = 奥) から地面へ
+  // Relayout の区切りごとの乱数 (0..1)。_salt を使わず、区切りを含めたシードと c だけで決まる
+  _relHash(seed, c){
+    let x = Math.imul(seed | 0, 0x9e3779b1) ^ Math.imul(c | 0, 0x85ebca77);
+    x = Math.imul(x ^ (x >>> 16), 0x7feb352d);
+    x = Math.imul(x ^ (x >>> 15), 0x846ca68b);
+    x ^= x >>> 16;
+    return (x >>> 0) / 4294967296;
+  },
+  // 時刻 s の周期で立ち上がりきったときの向き (yaw) の座標 (qx = 画面の横, qy = 奥) から地面へ。
+  // Relayout Angle の図全体の回り (cfg.psi0) も足す (立ち上がった画面 = psi0 + yaw)
   _fromYaw(qx, qy, tx, ty, s){
-    const a = this._yawAt(s), cp = Math.cos(a), sp = Math.sin(a);
+    const a = this._cfg.psi0 + this._yawAt(s), cp = Math.cos(a), sp = Math.sin(a);
     return [tx + qx * cp + qy * sp, ty - qx * sp + qy * cp];
   },
   // 地面の点 (中心からのずれ) が、立ち上がりきったときの画面に入るか
   _inRisen(dx, dy, s){
     const c = this._cfg;
-    const a = this._yawAt(s), cp = Math.cos(a), sp = Math.sin(a);
+    const a = c.psi0 + this._yawAt(s), cp = Math.cos(a), sp = Math.sin(a);
     const qx = dx * cp - dy * sp, qy = dx * sp + dy * cp;
     const depth = qy * c.sphM + c.D;
     if(depth < 0.3) return false;
@@ -619,11 +634,14 @@ void main(){
     }
     if(!r.parent){
       const [tx, ty] = this._camAt(r.s, r.T);
-      r.x = tx + (this._hash(r.i, r.n, 10) - 0.5) * c.aspect * 1.04;
-      r.y = ty + (this._hash(r.i, r.n, 11) - 0.5) * 1.0;
+      // 平らな画面の中の位置 (ox, oy) を、Relayout Angle の回り (psi0) を戻して地面へ (psi0 = 0 なら同じ値)
+      const ox = (this._hash(r.i, r.n, 10) - 0.5) * c.aspect * 1.04, oy = (this._hash(r.i, r.n, 11) - 0.5) * 1.0;
+      r.x = tx + (ox * c.cp0 + oy * c.sp0);
+      r.y = ty + (oy * c.cp0 - ox * c.sp0);
       for(let k = 0; k < 6 && c.riseK > 0; k++){
         const dx = (this._hash(r.i, r.n, 30 + 2 * k) - 0.5) * 3.2, dy = (this._hash(r.i, r.n, 31 + 2 * k) - 0.5) * 3.2;
-        if((Math.abs(dx) < c.aspect * 0.52 && Math.abs(dy) < 0.5) || this._inRisen(dx, dy, r.s)){ r.x = tx + dx; r.y = ty + dy; break; }
+        const sx0 = dx * c.cp0 - dy * c.sp0, sy0 = dx * c.sp0 + dy * c.cp0;   // 平らな画面での位置
+        if((Math.abs(sx0) < c.aspect * 0.52 && Math.abs(sy0) < 0.5) || this._inRisen(dx, dy, r.s)){ r.x = tx + dx; r.y = ty + dy; break; }
       }
     }
     // 親がいれば線が伸びて届いた所でポップ
@@ -1151,7 +1169,11 @@ void main(){
     const t = (beatMode ? opts.beat : clock) * spd;
 
     // 設定と記憶 (設定が変わったら引き直す)
-    const seed = Math.round(dz(P.seed) || 0);
+    // Relayout: N 拍 (beat 以外は秒) ごとの区切りの番号 epoch でシードをずらし、図全体を引き直す。
+    // 時刻は Speed を掛けない拍 / 秒で数え、時刻だけで決まる (逆再生・拍の飛びでも同じ区切りなら同じ図)
+    const relN = Math.max(0, Math.round(dz(P.relayout) || 0));
+    const epoch = relN > 0 ? Math.floor((beatMode ? opts.beat : clock) / relN) : 0;
+    const seed = Math.round(dz(P.seed) || 0) + epoch * 1000003;
     const net = this.useNet;                             // 網 (ノードと線) を描く
     const style = this.draw ? -1 : Math.max(0, Math.min(2, Math.round(P.style) || 0));   // 0 = 図 1 / 1 = 図 2 / 2 = 両方 / -1 = 別の図
     const pk = (k)=> P[k] != null ? Math.max(0, dz(P[k]) * 0.01) : 0;   // その図が持たないパラメータは 0 (%)
@@ -1159,7 +1181,12 @@ void main(){
     const sqK = pk('squares'), diaK = pk('diamonds'), tenK = pk('tendrils');
     const riseK = Math.max(0, Math.min(1, dz(P.rise) * 0.01));
     const deg = Math.PI / 180;
-    const tiltM = riseK * Math.max(0, Math.min(70, dz(P.tilt))) * deg, yawM = riseK * Math.max(-90, Math.min(90, dz(P.yaw))) * deg;
+    // Relayout Angle: 区切りごとに図全体をカメラの中心のまわりに -角〜+角 回し (psi0)、立ち上がりの倒れを 0.6〜1.4 倍に揺らす
+    // (揺れ幅は角 45° で最大)。Relayout = 0 では psi0 = 0・倒れはそのまま
+    const relA = relN > 0 ? Math.max(0, Math.min(180, dz(P.relayoutAngle) || 0)) : 0;
+    const psi0 = relA > 0 ? (2 * this._relHash(seed, 1) - 1) * relA * deg : 0;
+    const tiltF = relA > 0 ? 1 + 0.4 * Math.min(1, relA / 45) * (2 * this._relHash(seed, 2) - 1) : 1;
+    const tiltM = riseK * Math.max(0, Math.min(70, dz(P.tilt) * tiltF)) * deg, yawM = riseK * Math.max(-90, Math.min(90, dz(P.yaw))) * deg;
     const cfg = {
       // 立ち上がりがあると見える地面が広がるので、枠を増やして平らなときの密度をそろえる
       N: net ? Math.max(1, Math.min(900, Math.round(dz(P.nodes) * (riseK > 0 ? 2.2 : 1)))) : 0,
@@ -1175,8 +1202,9 @@ void main(){
       pop: Math.max(0, dz(P.pop) * 0.01),
       aspect, riseK, D:2.2 * Math.max(0.3, pv('camDist', 1)), linkRange:Math.max(0.1, pv('linkRange', 1)),
       cphM: Math.cos(tiltM), sphM: Math.sin(tiltM), yawM, cyc: Math.max(2, dz(P.cycle)),
+      psi0, cp0: Math.cos(psi0), sp0: Math.sin(psi0),
     };
-    const sig = [cfg.N, cfg.life, cfg.beat, cfg.spread, cfg.links, cfg.pSquare, cfg.pDiamond, cfg.pTendril, cfg.drift, aspect.toFixed(3), seed, tiltM.toFixed(4), yawM.toFixed(4), cfg.cyc, cfg.D, cfg.linkRange].join('|');
+    const sig = [cfg.N, cfg.life, cfg.beat, cfg.spread, cfg.links, cfg.pSquare, cfg.pDiamond, cfg.pTendril, cfg.drift, aspect.toFixed(3), seed, tiltM.toFixed(4), yawM.toFixed(4), cfg.cyc, cfg.D, cfg.linkRange, psi0.toFixed(4)].join('|');
     if(sig !== this._sig || this._memo.size > 60000){ this._memo.clear(); this._sig = sig; }
     this._cfg = cfg;
     this._salt = Math.imul(seed + 1, 0x6a09e667) | 0;
@@ -1191,7 +1219,7 @@ void main(){
     const rn = riseK <= 0 ? 0 : (ph < 0.3 ? 0 : ph < 0.5 ? sm((ph - 0.3) / 0.2) : ph < 0.8 ? 1 : 1 - sm((ph - 0.8) / 0.2));
     const v2 = style === 0 ? rn : (style > 0 ? 1 : 0);   // 図 2 の要素 (面・流れ・赤線・帯) の出方
     const v1 = (style === 0 || style === 2) ? 1 : 0;     // 図 1 の要素 (青い弧)
-    const phi = rn * tiltM, psi = rn * this._yawAt(t);
+    const phi = rn * tiltM, psi = psi0 + rn * this._yawAt(t);   // psi0 = Relayout Angle の図全体の回り (平らなときも回る)
     const cph = Math.cos(phi), sph = Math.sin(phi), cps = Math.cos(psi), sps = Math.sin(psi), D = cfg.D;
     const [cx, cy] = this._cam(t);
     // 地面 (x, y) と高さ z を画面へ。[x, y, 奥行き]。平らなとき (phi = psi = 0) は x, y そのまま
@@ -1676,12 +1704,15 @@ Rhizome.PARAM_HELP = {
   tilt:'立ち上がったときの地面の倒れ角',
   yaw:'立ち上がったときの地面の回りの振れ幅',
   camDist:'立ち上がったときの遠近の強さ。下げるほど強い遠近',
+  relayout:'N 拍 (beat 以外は秒) ごとに図全体の配置を引き直す。0 で引き直さない',
+  relayoutAngle:'引き直すたびに図全体を回す幅 (-値〜+値)。立ち上がりの倒れも揺れる',
   seed:'配置の乱数シード',
 };
 Rhizome.paramOn = function(key){
   const P = this.P, dz = v => (typeof App !== 'undefined' && App.deadParam) ? App.deadParam(v) : v;
   const flat = !(dz(P.rise) > 0);
   if(flat && (key === 'tilt' || key === 'yaw' || key === 'cycle')) return false;
+  if(key === 'relayoutAngle' && !(Math.round(dz(P.relayout) || 0) > 0)) return false;
   if(!this.draw){
     if(key === 'squares' && Math.round(P.style) === 1) return false;
     if(flat && Math.round(P.style) === 0 && ['planes', 'planeSize', 'figures', 'meander', 'meanderWave', 'band'].includes(key)) return false;
@@ -1696,7 +1727,7 @@ Rhizome._variant = function(draw, own, ownSpecs, useNet){
   const base = this;
   const head = ['speed', 'life'].concat(useNet ? ['nodes'] : []);
   const tail = ['size', 'spread', 'links'].concat(useNet ? ['linkRange', 'lean', 'sizeMix'] : [],
-    ['line', 'markerFill', 'rim', 'markerFlat', 'shade', 'markerHue', 'lineHue', 'arrowHue', 'arrowhead', 'inkPool', 'paperGrain', 'pencil', 'hand', 'boil', 'pop', 'kick', 'drift', 'rise', 'cycle', 'tilt', 'yaw', 'camDist', 'seed']);
+    ['line', 'markerFill', 'rim', 'markerFlat', 'shade', 'markerHue', 'lineHue', 'arrowHue', 'arrowhead', 'inkPool', 'paperGrain', 'pencil', 'hand', 'boil', 'pop', 'kick', 'drift', 'rise', 'cycle', 'tilt', 'yaw', 'camDist', 'relayout', 'relayoutAngle', 'seed']);
   const P = {};
   for(const k of head.concat(tail, ['paper'])) P[k] = JSON.parse(JSON.stringify(base.PDefaults[k]));
   Object.assign(P, own);

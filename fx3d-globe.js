@@ -144,8 +144,14 @@ Fx3d.EXTRA.globe = {
   },
   foldHook: true,
   spikes: true,
-  render(gl, o){
+  programs(gl, spike = !!Fx3d.spikeFrame){
     const pr = Fx3d.prog(gl, 'globe', VS, FS);
+    const nvp = pr && spike ? Fx3d.prog(gl, 'globeNeedle', NV_VS, FS) : null;
+    return { pr, nvp };
+  },
+  render(gl, o){
+    const { pr, nvp } = this.programs(gl);
+    if(pr === Fx3d.PENDING || nvp === Fx3d.PENDING) return Fx3d.PENDING;
     if(!pr) return false;
     const post = o.post || {};
     const detail = Math.max(6, Math.min(96, Math.round(+post.fx3dGlobeDetail || 64)));
@@ -179,7 +185,6 @@ Fx3d.EXTRA.globe = {
       Fx3d.reliefUniforms(gl, pr, [1 / cols, 1 / rows]);   // 立体シェーダの深度で面を持ち上げる
       Fx3d.fold(gl, pr, cam.proj, 1.35);   // 最後の段なら折りを物体へ (それ以外は uFx3dOn = 0)
     };
-    const nvp = Fx3d.spikeFrame ? Fx3d.prog(gl, 'globeNeedle', NV_VS, FS) : null;
     if(nvp){
       // Needle: 球を針の面で覆う (ウニ)。面は角張らせる (uFacet = 1)
       const gy = Math.round(Fx3d.nvScale(14)), gx = Math.round(Fx3d.nvScale(14 * asp));

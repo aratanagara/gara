@@ -105,9 +105,14 @@ void main(){
     ov: true,
     foldHook: true,
     spikes: true,
-    render(gl, o){
-      const nvp = Fx3d.spikeFrame ? Fx3d.prog(gl, 'dioramaNeedle', NV_VS, NV_FS) : null;
+    programs(gl, spike = !!Fx3d.spikeFrame){
+      const nvp = spike ? Fx3d.prog(gl, 'dioramaNeedle', NV_VS, NV_FS) : null;
       const p = nvp || Fx3d.prog(gl, 'diorama', VS, FS);
+      return { p, nvp };
+    },
+    render(gl, o){
+      const { p, nvp } = this.programs(gl);
+      if(p === Fx3d.PENDING) return Fx3d.PENDING;
       if(!p) return false;
       const N = Fx3d.popCount('diorama', Math.max(2, Math.min(24, Math.round(+(o.post && o.post.fx3dDioramaLayers) || 8))), false);   // 層数を変えると区切りが全部変わる = 全層が縮んでから出直す
       const k = o.k, t = o.clock;

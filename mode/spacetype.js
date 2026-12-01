@@ -173,10 +173,10 @@ const SpaceType = {
   PDefaults: null,
   _mdParamStoreKey: 'vj.spacetype.mdParams',
 
-  /* TextDeform と同じ md プリセット群(name/text)を共有 */
+  /* md プリセット群(name/text) = 既定の文 + 共有の本文 (VJ_TEXTS) から抜き出した 48 字ほどの数文 */
   get mdSources(){
-    if(typeof TextDeform !== 'undefined' && TextDeform.presets) return TextDeform.presets;
-    return [{name:'(builtin)', text: this.P.text}];
+    const builtin = (this.PDefaults || this.P).text;
+    return (typeof VJText !== 'undefined') ? VJText.mdList(builtin, 48) : [{name:'(builtin)', text: builtin}];
   },
 
   // ================= GL =================
@@ -307,9 +307,12 @@ void main(){
     const n = this.mdSources.length; if(!n) return;
     if(this.P.mdMode === 'fixed' && this.mdSources[this.P.mdIndex]){ this.loadPreset(this.P.mdIndex); return; }
     this.P.mdMode = 'random';
-    let i = Math.floor(Math.random()*n);
-    if(n > 1 && i === this._lastPresetI) i = (i+1) % n;
-    this.loadPreset(i);
+    this.loadPreset(this._mdPick());
+  },
+  // Random で引く md (共有の本文 = book は引かない。選んだときだけ使う)
+  _mdPick(){
+    const list = this.mdSources;
+    return (typeof VJText !== 'undefined') ? VJText.mdPick(list, this._lastPresetI) : 0;
   },
 
   /* 自動サイクル用: 次のランダム md へ。
@@ -317,8 +320,9 @@ void main(){
      false は md ごとの保存プリセットを完全リロード(=Cycle Reload チェック ON)。 */
   autoNextMd(keepParams){
     const n = this.mdSources.length; if(!n) return;
-    let i = Math.floor(Math.random()*n);
-    if(n > 1 && i === this._lastPresetI) i = (i+1) % n;
+    const cur = this.mdSources[this.P.mdIndex];
+    if(this.P.mdMode === 'fixed' && cur && cur.book){ this.loadPresetText(this.P.mdIndex); return; }   // 本文を選んでいる間は同じ本文の別の箇所へ
+    const i = this._mdPick();
     this.P.mdMode = 'random';
     if(keepParams) this.loadPresetText(i);
     else this.loadPreset(i);
@@ -1233,7 +1237,8 @@ void main(){
       }
     }
     const prevScene = this.P.scene;
-    if(P.mdMode !== 'fixed') this.autoNextMd(!P.cycleReload);
+    const curMd = this.mdSources[P.mdIndex];
+    if(P.mdMode !== 'fixed' || (curMd && curMd.book)) this.autoNextMd(!P.cycleReload);
     if(this.P.sceneMode === 'random'){
       let s = ST_SCENES[Math.floor(Math.random()*ST_SCENES.length)];
       if(s === this.P.scene) s = ST_SCENES[(ST_SCENES.indexOf(s)+1) % ST_SCENES.length];

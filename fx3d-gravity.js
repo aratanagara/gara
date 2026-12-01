@@ -241,8 +241,14 @@ Fx3d.EXTRA.gravity = {
     gl.uniform1f(U('uGFT'), o.noFlip ? 0 : Math.min(Math.PI, F.ft * 2 * dz(post.fx3dGravityFlip, 0.5)));   // noFlip: 折った紙に掛けるときはめくれない (紙の半分が丸ごと手前へ倒れるため)
     gl.uniform1f(U('uGFR'), 0.18);   // 小さい巻き = 裏返った布は元の布のすぐ上に重なる (カメラの前を塞がない)
   },
-  render(gl, o){
+  programs(gl, spike = !!Fx3d.spikeFrame){
     const pr = Fx3d.prog(gl, 'gravity', VS, FS);
+    const nvp = pr && spike ? Fx3d.prog(gl, 'gravityNeedle', NV_VS, FS) : null;
+    return { pr, nvp };
+  },
+  render(gl, o){
+    const { pr, nvp } = this.programs(gl);
+    if(pr === Fx3d.PENDING || nvp === Fx3d.PENDING) return Fx3d.PENDING;
     if(!pr) return false;
     const post = o.post || {};
     const spin = Math.max(0, Math.min(1, o.dz(+post.fx3dGravitySpin)));
@@ -275,7 +281,6 @@ Fx3d.EXTRA.gravity = {
       Fx3d.reliefUniforms(gl, pr, [MARGIN / COLS, MARGIN / ROWS]);   // 立体シェーダの深度で面を持ち上げる
       Fx3d.fold(gl, pr, cam.proj, 1.35);   // 最後の段なら折りを物体へ (それ以外は uFx3dOn = 0)
     };
-    const nvp = Fx3d.spikeFrame ? Fx3d.prog(gl, 'gravityNeedle', NV_VS, FS) : null;
     if(nvp){
       // Needle: 布を針の面で覆う (重ねたときの紙と同じ間隔 = 画面の高さを 14 分割。布は余白ぶん大きい)
       const m = Fx3d.foldFrame ? 1 : MARGIN, gy = Math.round(Fx3d.nvScale(14 * m)), gx = Math.round(Fx3d.nvScale(14 * m * asp));

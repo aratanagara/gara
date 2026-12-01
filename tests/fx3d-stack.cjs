@@ -167,15 +167,15 @@ Fx3d.render=render;
 
 // UI IDs / defaults / group memberships stay stable; only Stack is added.
 const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
-const section=html.slice(html.indexOf('<h3>3D '),html.indexOf('<h3>Pattern'));
+const section=html.slice(html.indexOf('<h3>3D '),html.indexOf('<h3>Glitch'));
 const roles=[...section.matchAll(/<h4[^>]*>(.*?)<\/h4>/g)].map(m=>m[1]);
-assert.deepEqual(roles,['高さ','分け方','凹凸','形','複製・場','設定']);
+assert.deepEqual(roles,['Height','Partition','Relief','Shape','Copies &amp; Field','Finish','Settings']);
 const ids=['pxFx3dExtrude','pxFx3dSlicer','pxFx3dPhoto','pxFx3dLayer','pxFx3dCubes','pxFx3dBlinds','pxFx3dDiorama','pxFx3dPoints','pxOrigami','pxFx3dTunnel','pxFx3dGlobe','pxKaiser','pxKaiserOld','pxFx3dRoll','pxUzumaki','pxFx3dGravity','pxFx3dStack'];
 for(let i=1;i<ids.length;i++)assert.ok(section.indexOf('id="'+ids[i-1]+'"')<section.indexOf('id="'+ids[i]+'"'));
 assert.ok(App.POST_GROUPS.fx3d.includes('fx3dStack'));
 vm.runInContext(fs.readFileSync(path.join(root,'i18n.js'),'utf8'),ctx);
 const t=ctx.window.I18n;
-for(const key of [...roles,'組み立て','絵の連鎖'])assert.ok(t.t(key)!==key,key+' has EN');
+for(const key of ['高さ','分け方','凹凸','形','複製・場','設定','組み立て','絵の連鎖'])assert.ok(t.t(key)!==key,key+' has EN');
 // No new long constant GLSL loops in the actual generated shader sources.
 for(const p of sources)for(const src of [p.vs,p.fs]){
   for(const m of src.matchAll(/for\s*\(\s*int\s+\w+\s*=\s*(\d+)\s*;\s*\w+\s*(<|<=)\s*(\d+)\s*;/g))

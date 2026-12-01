@@ -205,6 +205,32 @@ const Overlay = {
     try{ d = JSON.parse(localStorage.getItem('vj.def.overlay.'+mode) || 'null'); }catch(e){}
     return (d && typeof d === 'object') ? d : null;
   },
+  // IMAGON タブの欄 (ブロック) ごとのキー。欄の Save / Reset はそのキーだけを、いまのブラシの保存値 (vj.def.overlay.<mode>) へ書く / から戻す
+  BLOCKS:{
+    trigger:['spawnCount','drawBeats'],
+    path:['centerMode','direction','strokeLen','strokeLenVar','curveAmt','curveVar','freq','stamps','smudgeSpeed'],
+    probe:['searchPhase','searchAmp','searchFreq','fadePhase'],
+    shape:['sides','maxSides','size','sizeVar','warp','explode','focal','rotPerStamp','spin','life','fadeShape'],
+  },
+  saveBlockDefault(keys){
+    const mode = this.P.brushMode;
+    const d = this.loadModeDefault(mode) || {};
+    for(const k of keys) if(this.P[k] !== undefined) d[k] = this.P[k];
+    try{ localStorage.setItem('vj.def.overlay.'+mode, JSON.stringify(d)); }catch(e){}
+    return mode;
+  },
+  // 欄のキーだけを保存値へ (保存に無いキーはブラシの初期値 → 全体の初期値)
+  resetBlockDefault(keys){
+    const mode = this._brushName(this.P.brushMode);
+    const saved = this.loadModeDefault(mode) || {}, bd = this.BRUSH_DEFAULTS[mode] || {}, pd = this.PDefaults || {};
+    for(const k of keys){
+      const v = saved[k] !== undefined ? saved[k] : bd[k] !== undefined ? bd[k] : pd[k];
+      if(v === undefined) continue;
+      this.P[k] = (v && typeof v === 'object') ? JSON.parse(JSON.stringify(v)) : v;
+      this.saveBrushParam(k, this.P[k]);
+    }
+    return mode;
+  },
   // ライブ調整を捨てて「デフォルト保存」した値へ戻す (保存が無ければ初期値)。保存自体は消さない。
   resetModeDefault(){
     const mode = this._brushName(this.P.brushMode);
@@ -440,6 +466,16 @@ void main(){
     }
   },
 
+  // Random (ブラシのボタン列の右下): 1 描画ごとにブラシをランダムに選ぶ (2026-12-01 永良さん指定)。P には入れない (プリセット・保存デフォルトに残さない)
+  brushRandom:false,
+  RANDOM_POOL:['warp', 'rise', 'smear', 'spike', 'gpen', 'flat', 'smudge', 'random'],
+  pickRandomBrush(){
+    const cur = this._brushName(this.P.brushMode);
+    const pool = this.RANDOM_POOL.filter(b => b !== cur && (this.BRUSH_DEFAULTS[b] || (this.brushParams && this.brushParams[b])));
+    const t = pool.length ? pool[Math.floor(Math.random() * pool.length)] : cur;
+    if(t !== cur) this.applyBrushDefaults(t);
+    return t;
+  },
   spawnStroke(){
     const P = this.P;
     const brushMode = this._brushName(P.brushMode);
@@ -566,7 +602,10 @@ void main(){
       this.lastSubBeat = sb;
     } else if(sb !== this.lastSubBeat){
       const n = Math.max(1, this.P.spawnCount|0);
-      for(let i=0; i<n; i++) this.spawnStroke();
+      for(let i=0; i<n; i++){
+        if(this.brushRandom) this.pickRandomBrush();   // Random: 1 描画ごとにブラシを引き直す
+        this.spawnStroke();
+      }
       this.lastSubBeat = sb;
     }
   },

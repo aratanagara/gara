@@ -1,7 +1,7 @@
 @font-face{
   font-family:"Aratana";
   src:url("fonts/aratana-web-vf.woff2?v=202611241700") format("woff2");
-  font-weight:normal;
+  font-weight:200 700; /* バリアブル (wght 200–700)。範囲で宣言しないと 500 以上が擬似太字になり、R や l の輪郭が線になって抜ける */
   font-style:normal;
   font-display:swap;
 }
@@ -75,6 +75,9 @@ input[type=color]{background:transparent;border:1px solid var(--line);width:34px
 #topbar .stat b{color:var(--fg);font-weight:600;display:inline-block;text-align:left;vertical-align:bottom}
 /* 内容の桁数で列幅が動かないよう各値は固定幅 */
 #topbar #statFps{min-width:20px}
+#topbar #statBpm{min-width:22px}
+#topbar #statPreload[hidden]{display:none}
+#topbar #statPreload b{color:var(--acc)}
 #topbar #statCpu,#topbar #statGpu{min-width:32px}
 #topbar #statAtk{min-width:30px}
 #topbar #statMidi{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
@@ -86,9 +89,11 @@ input[type=color]{background:transparent;border:1px solid var(--line);width:34px
 #topbar button{min-width:58px;height:46px;background:var(--panel);box-sizing:border-box;display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:2px 6px;line-height:1.02;font-size:10px}
 #topbar button .ic{display:block;width:auto;margin:0;font-size:14px;line-height:1;filter:grayscale(1)}
 #topbar button .lb{position:relative;top:5px;font-size:var(--fs-sm)}
+#topbar #btnAppRestart{background:var(--acc);border-color:var(--acc);color:var(--acc-fg)}   /* アプリ本体の更新を開き直して反映 (mode/console.js。更新があるときだけ出る) */
 /* はみ出した下端からステージが透けないよう、hover も不透明な地の上に重ねる */
 @media (hover:hover){ #topbar button:hover{background:linear-gradient(var(--hover),var(--hover)),var(--panel)} }
 #topbar button.on{background:var(--on-bg)}
+#topbar button[hidden]{display:none}
 /* ステータス類は右端に寄せる */
 #topbar .grow{flex:1 1 auto}
 
@@ -129,6 +134,7 @@ input[type=color]{background:transparent;border:1px solid var(--line);width:34px
 .fxBadges .fxBadge.id{background:rgba(11,11,15,.78);color:#fff;box-shadow:0 0 0 1px rgba(255,255,255,.35),0 1px 3px rgba(0,0,0,.55)}
 .fxBadges .fxBadge.hot{background:#ff2d9b;color:#fff}
 .slotPrev.editing{outline:3px solid #ff00aa;outline-offset:-3px}
+#stageInner.editing::after{content:"";position:absolute;inset:0;border:3px solid #ff00aa;pointer-events:none;z-index:3}   /* A+B 選択中 */
 .slotPrev.slot-hidden{opacity:.45;filter:saturate(.35) brightness(.8)}
 .slotPrev.dragging{opacity:.6}
 .slotPrev.dropTarget{outline:3px dashed var(--acc);outline-offset:-3px}
@@ -146,6 +152,14 @@ input[type=color]{background:transparent;border:1px solid var(--line);width:34px
   background:#000;
   overflow:hidden;
 }
+#stagePreview{position:absolute;left:50%;top:0;width:50%;height:100%;pointer-events:none;border-left:1px solid #ff00aa;z-index:2}
+#stagePreview canvas{width:100%;height:100%;display:block}
+#stagePreview .stage-preview-label{position:absolute;right:6px;bottom:6px;padding:2px 6px;font:11px/1.4 var(--mono, monospace);color:#fff;background:rgba(255,0,170,.75)}
+.pane[data-pane="post"] .row.staged > label{color:#ff00aa}
+.pane[data-pane="post"] h3.staged .randDefBtn, .pane[data-pane="post"] .row.staged .toggle-btns{outline:1px dashed #ff00aa;outline-offset:2px}
+.row.midi-learn{outline:2px solid #20c0ff;outline-offset:1px}   /* 長押し MIDI Learn の待ち */
+.bp.staged{outline:2px dashed #ff00aa;outline-offset:-2px}
+.pane[data-pane="post"] .row.staged input[type=range]{outline:1px dashed #ff00aa;outline-offset:2px}
 #stageInner canvas#glcanvas{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:crosshair;touch-action:none}
 #stage.locked canvas{cursor:none}
 #overlay{position:absolute;inset:0;pointer-events:none;font:11px var(--mono);color:#9ad;mix-blend-mode:screen;padding:8px;opacity:.7}
@@ -162,19 +176,33 @@ input[type=color]{background:transparent;border:1px solid var(--line);width:34px
 .tab{position:relative}
 .tab.live::after{content:'';position:absolute;top:5px;right:5px;width:5px;height:5px;border-radius:50%;background:var(--acc)}
 .panes{flex:1;overflow:hidden;display:flex;flex-direction:column;min-height:0}
-.pane{flex:1;overflow:auto;padding:10px;display:none;min-height:0}
+.pane{flex:1;overflow:auto;padding:10px;display:none;min-height:0;overflow-anchor:none}   /* アンカー有効だと、操作中に欄を作り直したとき位置が飛ぶ */
 .pane.on{display:block}
 .pane.code{padding:0;display:none;overflow:hidden}
 .pane.code.on{display:flex;flex-direction:column}
 
 .row{display:flex;align-items:center;gap:var(--gap);min-height:var(--row-h);margin:0 0 var(--row-gap)}
 .row[hidden]{display:none}
+.param-group-divider{border:0;border-top:1px solid var(--line);margin:10px 0}
+/* 小見出し (h4) は欄の見出し (h3) と同じ大きさで、淡い色で一段下げる */
+#side h4.sub-label{font-size:var(--fs);font-weight:400;color:var(--dim)}
+/* 欄の中の小見出し (h4.sub-label / カテゴリの見出し .fold-head / [data-grouphead]): 2 つ目以降は前に罫線を引く (1 つ目には引かない)。
+   JS が横線 (.param-group-divider) を置いた見出しは二重にしない */
+#side :is(h4.sub-label, .fold-head, [data-grouphead]) ~ :is(h4.sub-label, .fold-head, [data-grouphead]):not(.param-group-divider + *){border-top:1px solid var(--line)}
+#side :is(h4.sub-label, .fold-head, [data-grouphead]) ~ :is(h4.sub-label, [data-grouphead]):not(.param-group-divider + *){padding-top:10px}
+#side :is(h4.sub-label, .fold-head, [data-grouphead]) ~ .fold-head:not(.param-group-divider + *){margin-top:6px;padding-top:6px}
 .row label{flex:0 0 var(--label-w);color:var(--dim);font-size:var(--fs)}
 /* 上寄せの行 (一覧・エディタ) でもラベルが先頭の部品と同じ高さの中央に来るように */
 .row > label{line-height:var(--ctl-h)}
 /* 親の項目に従う小項目 (Grad Map の Preset など): 先頭の点を文字の天地中央に描く */
 .row > label.sub-label::before{content:"";display:inline-block;width:3px;height:3px;border-radius:50%;background:currentColor;vertical-align:middle;margin:0 5px 2px 3px}
-.row > label:first-child:not(:has(input)),.params .par label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row > label:first-child:not(:has(input:not(.par-pin))),.params .par label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* あふれたラベルのマーキー (UI._bindLabelMarquee): 字を .lab-mq に包み、ホバーの間だけ text-indent で左右に流す。ふだんは末尾を … で切る */
+#side label.has-mq{display:flex;align-items:center}
+#side label.has-mq > .lab-mq{flex:1 1 auto;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#side label.has-mq > .lab-mq.mq-on{text-overflow:clip;animation:lab-mq var(--mq-t, 3s) linear infinite alternate}
+@keyframes lab-mq{0%, 12%{text-indent:0} 88%, 100%{text-indent:var(--mq, 0px)}}
+@media (prefers-reduced-motion:reduce){ #side label.has-mq > .lab-mq.mq-on{animation:none;text-overflow:ellipsis} }
 /* 値は mono 10px、ラベルは sans 11px。同じ行高の中央だとベースラインが 1px 下がるので、行高を 2px 詰めて揃える */
 .row .val{flex:0 0 var(--val-w);text-align:right;font:var(--fs-sm)/calc(var(--ctl-h) - 2px) var(--mono);color:var(--fg)}
 .row input[type=range],.row > label + :is(select,input[type=text]){flex:1;min-width:0}
@@ -202,6 +230,8 @@ input[type=color]{background:transparent;border:1px solid var(--line);width:34px
 #cw-pop{position:fixed;z-index:9999;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:10px;box-shadow:0 6px 24px rgba(0,0,0,0.5);display:none}
 #cw-pop.show{display:block}
 #cw-pop .cw-hex{margin-top:8px;display:flex;align-items:center;gap:6px;font:11px var(--mono)}
+#cw-pop .cw-drop{flex:0 0 auto;width:24px;height:22px;padding:0;display:flex;align-items:center;justify-content:center;background:var(--panel2);color:var(--fg);border:1px solid var(--line);border-radius:3px;cursor:pointer}
+#cw-pop .cw-drop:hover{border-color:var(--acc);color:var(--acc)}
 #cw-pop .cw-hex input{flex:1;font:11px var(--mono);background:var(--panel2);color:var(--fg);border:1px solid var(--line);padding:3px 6px;border-radius:3px}
 /* editing = 編集中(activeSlot) → 反転塗り + マゼンタ枠 */
 #slotSel button.slot-hidden{opacity:.45;color:var(--dim);text-decoration:line-through}
@@ -210,7 +240,12 @@ input[type=color]{background:transparent;border:1px solid var(--line);width:34px
 /* Shader thumbnail grid */
 #thumbGrid{margin-top:8px}
 .fxjump{position:sticky;top:-10px;z-index:5;display:flex;align-items:center;justify-content:flex-end;gap:6px;margin:-10px -10px 6px;padding:5px 10px;background:var(--panel);border-bottom:1px solid var(--line)}
+.fxjump-chips{flex:1;min-width:0;display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
+.fxjump-chips::-webkit-scrollbar{display:none}
+@media (hover:hover){ .fxjump-chips{flex-wrap:wrap;overflow-x:visible} .fxjump .fxjump-chips button{padding:0 6px} }
+.fxjump-chips button.on{background:var(--acc);color:var(--acc-fg);border-color:var(--acc)}
 .fxjump button{flex:0 0 auto;height:var(--ctl-h);padding:0 8px;white-space:nowrap}
+.pane[data-pane=post] > .section{scroll-margin-top:calc(var(--fxjump-h,34px) + 10px)}
 @media (max-height:500px) and (orientation:landscape){ .fxjump{padding:3px 10px} }
 .row.sep-top{margin-top:8px;padding-top:8px;border-top:1px solid var(--line2)}
 /* 今のモードでは使わないパラメータ (UI.bindParamWhen)。値は保持し、操作もできる */
@@ -235,8 +270,7 @@ input[type=color]{background:transparent;border:1px solid var(--line);width:34px
 /* 遅延ロード中のダミー箱: シマー(スケルトン)で「読込中」を示す */
 .thumb-tile .placeholder.loading{color:#7a7a88;background:linear-gradient(100deg,#141419 30%,#24242f 50%,#141419 70%);background-size:200% 100%;animation:thumbShimmer 1.35s ease-in-out infinite}
 @keyframes thumbShimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
-.visFilter,.preFilter{background:transparent;border:1px solid var(--line2);color:var(--dim);cursor:pointer}
-.visFilter.on,.preFilter.on,.toggle-btns button[aria-pressed="true"]{background:var(--on-bg);border-color:var(--on-bg);color:var(--on-fg)}
+.toggle-btns button[aria-pressed="true"]{background:var(--on-bg);border-color:var(--on-bg);color:var(--on-fg)}
 
 /* Editor details (collapsible) */
 #editorDetails > summary{cursor:pointer;font:11px var(--mono);color:var(--dim);text-transform:uppercase;letter-spacing:.5px;padding:4px 0;list-style:none;user-select:none}
@@ -265,15 +299,23 @@ input[type=color]{background:transparent;border:1px solid var(--line);width:34px
 .params .par{display:grid;grid-template-columns:var(--label-w) minmax(0,1fr) var(--val-w) var(--midi-w);gap:var(--gap);align-items:center;min-height:var(--row-h);margin:0 0 var(--row-gap)}
 .params .par label{font-size:var(--fs);color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .params .par .val{font:var(--fs-sm) var(--mono);color:var(--fg);text-align:right;overflow:hidden;white-space:nowrap}
-.params .par .midi{height:var(--midi-h);line-height:calc(var(--midi-h) - 2px);font:9px/calc(var(--midi-h) - 2px) var(--mono);background:var(--surface);color:var(--fg);border:1px solid var(--line2);border-radius:var(--radius);padding:0 2px;cursor:pointer;width:var(--midi-w);box-sizing:border-box;text-align:center;overflow:hidden;white-space:nowrap}
+.params .par .midi,#side .row > .midi{height:var(--midi-h);line-height:calc(var(--midi-h) - 2px);font:9px/calc(var(--midi-h) - 2px) var(--mono);background:var(--surface);color:var(--fg);border:1px solid var(--line2);border-radius:var(--radius);padding:0 2px;cursor:pointer;width:var(--midi-w);box-sizing:border-box;text-align:center;overflow:hidden;white-space:nowrap}
 /* 色 (Mix / FX): 横幅いっぱいのカラーバーにカラーコードを重ねる (UI.initColorBars が input を .colorbar で包む) */
 #side .colorbar{position:relative;display:block;flex:1 1 0;min-width:0;height:var(--ctl-h)}
 #side .colorbar input[type=color]{display:block;width:100%;height:100%;cursor:pointer}
 #side .colorbar-hex{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:var(--fs-xs) var(--mono);letter-spacing:.04em;color:#fff;pointer-events:none}
 #side .colorbar-hex.dark{color:#000}
 /* Shader Params: スライダー列から値の列の右端まで (列 2〜3)。高さは右の MIDI ボタンと同じ */
-#side .params .par .colorbar{grid-column:2 / span 2;width:100%;height:var(--midi-h);align-self:center}
-.params .par .midi.learn{background:var(--acc);color:var(--acc-fg);animation:blink 1s infinite}
+#side .params .par .colorbar{grid-column:2;width:100%;height:var(--midi-h);align-self:center}
+#side .params .par > select{grid-column:2 !important}
+#side .params .par > .midi{grid-column:4}   /* セレクト・色もバーの右端はスライダー行と同じ (値の列は空ける) */
+/* FX の行 (値の列が無いセレクト・色): 値の列の幅を空けて、バーの右端をスライダー行と揃える */
+#side .row:has(> .midi):not(:has(> .val)) > :is(label + select, label + .colorbar){margin-right:calc(var(--val-w) + var(--gap))}
+.params .par .midi.learn,#side .row > .midi.learn{background:var(--acc);color:var(--acc-fg);animation:blink 1s infinite}
+/* FX の行の右端の MIDI ボタン (UI.refreshFxMidi)。割り当ての無い行は空きで揃える */
+#side .row > .midi{flex:0 0 var(--midi-w);margin-left:auto}
+#side .row > .midi.on{border-color:var(--acc);color:var(--acc)}
+#side .row > .midi.sp{visibility:hidden;pointer-events:none}
 /* Web MIDI が無い端末 (iOS など): MIDI 専用の UI を隠す */
 .no-midi .midi,.no-midi [data-stat="midi"],.no-midi .section:has(#btnMidiPush){display:none}
 @keyframes blink{50%{opacity:.4}}
@@ -286,6 +328,22 @@ input[type=color]{background:transparent;border:1px solid var(--line);width:34px
 
 #presetList{display:grid;grid-template-columns:repeat(var(--thumb-cols),1fr);gap:6px;margin-top:6px}
 #presetList button{text-align:left;font-size:11px;padding:6px 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Preset / Visual のフォルダ (app.js UI._applyFolders)。フォルダ = タイル (中身の 2×2)、開いている間は先頭に Back のタイル */
+.visGrid:not(.searching) > .fold-out,#presetList:not(.searching) > .fold-out,.searching > .folder-tile,.searching > .folder-back{display:none !important}
+.folder-tile{background:var(--panel2)}
+.folder-mosaic{position:absolute;inset:0;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:2px;padding:2px}
+.folder-mosaic canvas{width:100%;height:100%;display:block;object-fit:cover;border-radius:2px;background:#000}
+.folder-tile .label{background:rgba(0,0,0,.6);padding:1px 3px;bottom:3px}
+.folder-back{display:flex;align-items:center;justify-content:center;background:transparent;border-style:dashed;color:var(--dim)}
+.folder-back-txt{display:flex;flex-direction:column;align-items:center;gap:2px;font:600 11px var(--mono);text-align:center;max-width:calc(100% - 8px)}
+.folder-back-txt span{font-weight:400;color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+@media (hover:hover){ .folder-back:hover{color:var(--fg)} }
+.thumb-tile.drop-in{border-color:#ff2d9b}
+.folder-pick{position:fixed;inset:0;z-index:1000000;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.55)}
+.folder-pick-box{display:flex;flex-direction:column;gap:var(--btn-gap);min-width:220px;max-width:min(360px,calc(100vw - 32px));max-height:80vh;overflow:auto;padding:14px 16px;background:var(--panel);border:1px solid var(--line2);border-radius:var(--radius);box-shadow:0 8px 30px rgba(0,0,0,.6);color:var(--fg);font:13px/1.5 var(--sans)}
+.folder-pick-ttl{margin-bottom:4px;color:var(--dim)}
+.folder-pick-box button{text-align:left;padding:6px 10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.folder-pick-box button.on{border-color:var(--acc);color:var(--acc)}
 
 .btnrow{display:flex;flex-wrap:wrap;gap:0;margin-top:4px}
 .btnrow button{flex:1}
@@ -484,6 +542,7 @@ html[data-theme="light"] .help-table td:first-child{color:var(--acc)}
 #settingsPane .row select{flex:1;min-width:0}
 #settingsPane .row .set-cache{flex:1;min-width:0}
 #settingsPane .row .set-cache.on{background:var(--on-bg);border-color:var(--on-bg);color:var(--on-fg)}
+html[data-hide-stats~="bpm"] #topbar .stat[data-stat="bpm"],
 html[data-hide-stats~="fps"] #topbar .stat[data-stat="fps"],
 html[data-hide-stats~="cpu"] #topbar .stat[data-stat="cpu"],
 html[data-hide-stats~="gpu"] #topbar .stat[data-stat="gpu"],
@@ -515,6 +574,11 @@ input[type=color]::-moz-color-swatch{border:1px solid var(--line2);border-radius
 @media (min-resolution:2dppx){ .ico path{stroke-width:.5px} }
 /* 画像・グラデの上に置く小ボタン: 半透明の黒地に白い線。影なし・角なし */
 .ico-btn{position:absolute;z-index:3;display:flex;align-items:center;justify-content:center;width:var(--ico);height:var(--ico);padding:0;border:0;border-radius:0;background:rgba(0,0,0,.55);color:#fff;cursor:pointer}
+/* Visual タブの × は Settings の Delete Mode が ON の間だけ出し、その間は同じ位置の ⟳ (GIF 生成) を隠す */
+.thumb-tile .ico-btn.del-btn, body.delete-mode .thumb-tile .ico-btn.gif-btn{display:none}
+body.delete-mode .thumb-tile .ico-btn.del-btn{display:flex}
+/* A+B 選択中は Params の各エンジン欄と Shader Params を掛けない (どちらのスロットの値か決まらないため) */
+body.slot-both .pane[data-pane="mix"] .section[class*="-mode"], body.slot-both #shaderParamsSec, body.slot-both .sparam-block, body.slot-both #pinnedParamsSec, body.slot-both #pinnedEngSec{pointer-events:none;opacity:.35}
 @media (hover:hover){ .ico-btn:hover{background:rgba(0,0,0,.8)} }
 .grad-row-btn{top:0;width:calc(var(--ctl-h) - 2px);height:calc(var(--ctl-h) - 2px)}
 /* アイコンだけのボタン (パネル内): 正方形 */
@@ -574,7 +638,7 @@ html[data-theme="light"] #helpPane .help-qa dt::before{color:var(--acc)}
 .toggles > label:has(> input:focus-visible){outline:1px solid var(--acc);outline-offset:1px}
 /* 行の select は縮めてよい (既定の min-width:auto だと狭い画面で行から溢れる) */
 #side .row > select{min-width:0}
-#side #cfAutoMode{flex:1 1 72px;min-width:72px}
+#side #cfAutoMode{flex:1 1 72px;min-width:60px}   /* 狭い画面では縮めて、MIDI ボタンが右へはみ出さないように */
 
 /* Type Deformer の Look 一覧 (mode/textdeform-looks.js)。Featured はサムネ、保存 Look は紙とインクの色の札 */
 .td-look-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(72px,1fr));gap:4px;max-height:264px;overflow-y:auto;margin:2px 0 4px;padding:1px}
@@ -599,22 +663,28 @@ html[data-theme="light"] #helpPane .help-qa dt::before{color:var(--acc)}
 .fold-tog::before{content:'';width:5px;height:5px;border:solid currentColor;border-width:0 1px 1px 0;transform:translateX(-1px) rotate(-45deg);transition:transform .15s}
 .fold-tog.open::before{transform:translateY(-1px) rotate(45deg)}
 .fold-tog:hover{color:var(--fg)}
+.fold-tog.marked{color:var(--acc2)}
 @media (min-resolution:2dppx){ .fold-tog::before{border-width:0 .5px .5px 0} }
 .fold-head{display:flex;align-items:center;min-height:var(--ctl-h);margin:2px 0;color:var(--dim);font-size:var(--fs);cursor:pointer;user-select:none}
 .fold-head > .fold-tog{width:14px;height:16px;margin:0;justify-content:flex-start;padding-left:3px;box-sizing:border-box}
 .fold-head > .fold-tog::before{width:6px;height:6px}
 /* Shader Params も FX と同じ印の欄: ラベルの左 14px に ・ (カテゴリの見出しは ›)。カテゴリの中の行は 20px 字下げで印なし */
-#params .par > label{position:relative;padding-left:14px;box-sizing:border-box}
-#params .par > label::after{content:"";position:absolute;left:5px;top:50%;width:3px;height:3px;margin-top:-1.5px;border-radius:50%;background:currentColor;opacity:.55}
+#params .par > label, .sparam-block .par > label, #pinnedParams .par > label, .row.has-pin > label{position:relative;padding-left:16px;box-sizing:border-box}
+#params .par > label:not(:has(> .par-pin))::after, .sparam-block .par > label:not(:has(> .par-pin))::after{content:"";position:absolute;left:5px;top:50%;width:3px;height:3px;margin-top:-1.5px;border-radius:50%;background:currentColor;opacity:.55}
+/* ピン (・の代わりのチェックボックス): 入れた行は Params の Mix の下の Pinned 欄へ移る */
+#side input.par-pin{position:absolute;left:1px;top:50%;width:10px;height:10px;margin-top:-5px;border-color:currentColor;opacity:.6}
+#side input.par-pin:hover{opacity:1}
+#side input.par-pin:checked{opacity:1;box-shadow:inset 0 0 0 1.5px var(--panel2)}
 .fold-child > label{padding-left:20px !important}
 .fold-child > label::after{display:none !important}
 .fold-head:hover{color:var(--fg)}
-/* 折りたたみのあるパネル (FX など): どの欄もラベルの左に印の欄 (14px) を取り、子のある行は › / 子のない行は ・ を置いて文字の頭をそろえる。
-   詳細行 (sub-label) は印の欄のさらに内側に字下げする */
-.pane:has(.fold-tog) .section .row > label{position:relative;padding-left:14px;box-sizing:border-box}
+/* 折りたたみのあるパネル (FX など): FX タブはラベルの頭を欄の左端にそろえる (Params など、行にピンを置くパネルだけラベルの左に 14px の印の欄を取る)。
+   子のある行の › はラベルの右端 (バーの手前)。詳細行 (sub-label) は印の欄のさらに内側に字下げする */
+.pane:has(.fold-tog) .section .row > label{position:relative;box-sizing:border-box}
+.pane:has(.fold-tog):not([data-pane="post"]) .section .row > label, .pin-sec .row > label{padding-left:14px}
 .pane:has(.fold-tog) .section .row > label.sub-label{padding-left:20px}
-.pane:has(.fold-tog) .section .row > label:not(.sub-label):not(:has(> .fold-tog))::after{content:"";position:absolute;left:5px;top:50%;width:3px;height:3px;margin-top:-1.5px;border-radius:50%;background:currentColor;opacity:.55}
-.row > label > .fold-tog{position:absolute;left:1px;top:50%;margin:0;transform:translateY(-50%)}
+.row > label > .fold-tog{position:absolute;right:0;top:50%;margin:0;transform:translateY(-50%)}
+.row > label:has(> .fold-tog){padding-right:14px}
 
 /* 代理モードのバッジ (操作画面側のみ。ステージ / 録画 / Projector の絵には入らない) */
 #apBadge{position:fixed;left:50%;top:9px;transform:translateX(-50%);z-index:9000;white-space:nowrap;padding:5px 10px;border:1px solid var(--line);border-radius:var(--radius);background:var(--on-bg);color:var(--on-fg,#111);font:600 11px/1.3 var(--sans);letter-spacing:.02em;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.35);user-select:none}
@@ -624,3 +694,43 @@ html[data-theme="light"] #helpPane .help-qa dt::before{color:var(--acc)}
 
 /* Type Deformer の Composition は UI から隠す (2026-11-21。コードと保存値は残す。戻すときは index.html の td-comp-hidden を外す) */
 .td-comp-hidden{ display:none !important; }
+
+/* Set: 音源・曲順・練習用のタイムキュー。既存のパネル部品を流用する。 */
+#setlistPane{min-width:0}
+#setlistPane [hidden]{display:none !important}
+#setlistPane .pane-head h3{flex-wrap:wrap}
+#setlistPane .pane-head h3 button{font-size:var(--fs);white-space:nowrap}
+#setlistPane .row > :is(input:not([type=checkbox]),textarea,select){min-width:0;flex:1}
+#setlistPane textarea{width:100%;resize:vertical;min-height:60px}
+#setlistPane button:disabled{opacity:.35;cursor:default}
+#consolePane #conTarget{flex:1;min-width:0}
+#consolePane #conRefresh{flex:0 0 auto;width:32px}
+#consolePane textarea{user-select:text;-webkit-user-select:text;width:100%;box-sizing:border-box;margin:6px 0;font:inherit;font-size:var(--fs-sm)}
+#consolePane .con-log{user-select:text;-webkit-user-select:text;cursor:text;margin-top:8px;font-size:var(--fs-sm);line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+#consolePane .con-log .tool{color:var(--acc2)}
+#consolePane .con-log .dim{color:var(--dim)}
+#consolePane .con-log .err{color:var(--warn)}
+#consolePane .con-log .tool-group{cursor:pointer}
+#consolePane .con-log .tool-group .tg-head::before{content:'▸ '}
+#consolePane .con-log .tool-group.open .tg-head::before{content:'▾ '}
+#consolePane .con-log .tool-group .tg-items{display:none;padding-left:14px;color:var(--dim)}
+#consolePane .con-log .tool-group.open .tg-items{display:block}
+#consolePane .con-log .code{color:var(--dim);font-family:ui-monospace,Menlo,monospace;border-left:2px solid var(--line);padding-left:6px}
+#consolePane .con-log .you{border-top:1px solid var(--line);padding-top:6px;margin-top:6px;color:var(--dim)}
+#setlistPane .set-notice{margin:8px 0;overflow-wrap:anywhere}
+#setlistPane .set-now{margin-top:8px;overflow-wrap:anywhere}
+#setlistPane .set-time{font-variant-numeric:tabular-nums}
+#setlistPane .set-timer{font:32px/1.6 var(--mono);text-align:center}
+#setlistPane .set-seek{margin:6px 0}
+#setlistPane .set-seek input{display:block;margin:0;touch-action:pan-y}
+#setlistPane .set-transport > .row{margin-top:8px}
+#setlistPane .set-items{margin:8px 0}
+#setlistPane .set-item{border:1px solid var(--line);margin-bottom:4px;padding:4px;min-width:0}
+#setlistPane .set-item.current{border-color:var(--acc2);background:var(--hover)}
+#setlistPane .set-item-main{display:grid;grid-template-columns:24px 34px minmax(0,1fr) auto auto;align-items:baseline;gap:6px;width:100%;height:auto;min-height:0;text-align:left;border:0;padding:4px}
+#setlistPane .set-number,#setlistPane .set-kind,#setlistPane .set-status,#setlistPane .set-bpm{font-size:var(--fs-sm);color:var(--dim)}
+#setlistPane .set-item-title{overflow-wrap:anywhere}
+#setlistPane .set-item .set-track{width:100%;min-width:0;font-size:var(--fs-sm)}
+#setlistPane .set-actions{margin-bottom:8px;gap:4px}
+#setlistPane .set-actions button{flex:1 0 25%;white-space:nowrap}
+#setlistPane.set-drop{outline:2px dashed var(--acc2);outline-offset:-4px}

@@ -1642,8 +1642,8 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord){
 // @param uGlitchRows 2..14 = 6 @desc データモッシュの横スライスの段数 (高さ方向)
 // @param uGlitchDensity 0..250 = 100 @desc ずれる段の割合 (%)。0 でずれなし
 // @param uWarpFreq 40..250 = 100 @desc 鋭いワープの折り目の細かさ (%)
-// @param uCellScale 50..200 = 100 @desc 表面の割れ目セルの大きさ (周波数 %)
-// @param uCrackFlare 0..400 = 100 @desc 下向きの面で割れ目が広がる量 (%)
+// @param uCellScale 50..200 = 100 @desc 表面の割れ目セルの大きさ (周波数 %) @when Math.floor(App.deadParam(uSurfType) + 0.5) == 0
+// @param uCrackFlare 0..400 = 100 @desc 下向きの面で割れ目が広がる量 (%) @when Math.floor(App.deadParam(uSurfType) + 0.5) == 0
 // @param uLens 50..250 = 100 @desc レンズの焦点距離 (%)。大きいと望遠
 // @param uLightDirX -100..100 = 0 @desc 光の向き 左右 (%)。0 で真上
 // @param uLightDirZ -100..100 = 0 @desc 光の向き 前後 (%)。0 で真上
@@ -1659,7 +1659,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord){
 // @param uVignetteAmt 0..100 = 0 @desc 周辺減光の強さ (%)
 // @param uGrainAmt 0..100 = 0 @desc フィルムグレインの量 (%)
 // @param uSurfTint color = #ffffff @desc 氷の面へ掛けるティント色
-// @param uCrackTint color = #ffffff @desc 割れ目の発光へ掛けるティント色
+// @param uCrackTint color = #ffffff @desc 割れ目の発光へ掛けるティント色 @when Math.floor(App.deadParam(uSurfType) + 0.5) == 0 || Math.floor(App.deadParam(uSurfType) + 0.5) == 3 || Math.floor(App.deadParam(uSurfType) + 0.5) == 4
 // @param uSkyTint color = #ffffff @desc 背景の空へ掛けるティント色
 // @param uRimTint color = #ffffff @desc リムライトへ掛けるティント色
 // @param uGyroidFreq 50..180 = 100 @desc 主構造の密度 (%)
@@ -1671,13 +1671,39 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord){
 // @param uDetailScale 50..180 = 100 @desc 表面の凹凸の細かさ (%)
 // @param uDetailAmp 0..200 = 100 @desc 表面の凹凸の強さ (%)
 // @param uDetailLayers 1..4 = 4 @desc 凹凸の層数。四捨五入、4 で元の質感
-// @param uCrackWidth 25..250 = 100 @desc 割れ目全体の幅 (%)
-// @param uCrackSharp 25..300 = 100 @desc 割れ目の発光境界の鋭さ (%)
+// @param uCrackWidth 25..250 = 100 @desc 割れ目全体の幅 (%) @when Math.floor(App.deadParam(uSurfType) + 0.5) == 0
+// @param uCrackSharp 25..300 = 100 @desc 割れ目の発光境界の鋭さ (%) @when Math.floor(App.deadParam(uSurfType) + 0.5) == 0
 // @param uSpecular 0..200 = 0 @desc 面の光沢の強さ (%)
-// @param uSpecSharp 25..400 = 100 @desc 光沢の鋭さ (%)。光沢があるときに効く
+// @param uSpecSharp 25..400 = 100 @desc 光沢の鋭さ (%)。光沢があるときに効く @when uSpecular > 0 || Math.floor(App.deadParam(uSurfType) + 0.5) == 1 || Math.floor(App.deadParam(uSurfType) + 0.5) == 5 || Math.floor(App.deadParam(uSurfType) + 0.5) == 6
 // @param uMottle 0..100 = 0 @desc 表面の色むらの強さ (%)
-// @param uMottleScale 25..300 = 100 @desc 色むらの細かさ (%)。色むらがあるときに効く
-// @param uInnerGlow 0..300 = 100 @desc 割れ目の内部発光の強さ (%)
+// @param uMottleScale 25..300 = 100 @desc 色むらの細かさ (%)。色むらがあるときに効く @when uMottle > 0
+// @param uInnerGlow 0..300 = 100 @desc 割れ目の内部発光の強さ (%) @when Math.floor(App.deadParam(uSurfType) + 0.5) == 0 || Math.floor(App.deadParam(uSurfType) + 0.5) == 3 || Math.floor(App.deadParam(uSurfType) + 0.5) == 4
+// @param uSurfType 0..6 = 0 @desc 表面の種類。四捨五入: 0 Rock / 1 Crystal / 2 Scales / 3 Veins / 4 Lava / 5 Metal / 6 Organic
+// @param uSurfDetail 0..200 = 100 @when Math.floor(App.deadParam(uSurfType) + 0.5) == 1 || Math.floor(App.deadParam(uSurfType) + 0.5) == 2 || Math.floor(App.deadParam(uSurfType) + 0.5) == 5 || Math.floor(App.deadParam(uSurfType) + 0.5) == 6 @desc Crystal / Scales / Metal / Organic の模様のはっきりさ (%)。大きいほど模様が大きく、凹凸・縁の陰影・色の差が強い。0 で控えめ。Rock / Veins / Lava には効かない
+// @param uCrackDepth 0..200 = 0 @when Math.floor(App.deadParam(uSurfType) + 0.5) == 0 @desc 割れ目の陰影の深さ (%)。0 で元の表面
+// @param uCrackAlign 0..100 = 0 @when Math.floor(App.deadParam(uSurfType) + 0.5) == 0 @desc 割れ目を縦に揃える量 (%)
+// @param uRockRough 0..100 = 0 @when Math.floor(App.deadParam(uSurfType) + 0.5) == 0 @desc 岩肌の粗さの偏り (%)
+// @param uIceScatter 0..150 = 0 @when Math.floor(App.deadParam(uSurfType) + 0.5) == 0 @desc 氷の内部に光が回る量 (%)。物体の透過率は変えない
+// @param uFrost 0..100 = 0 @when Math.floor(App.deadParam(uSurfType) + 0.5) == 0 @desc 上向きの面に積もる霜 (%)
+// @param uCrystalSize 25..300 = 100 @when Math.floor(App.deadParam(uSurfType) + 0.5) == 1 @desc 結晶の大きさ (%)
+// @param uCrystalEdge 0..100 = 65 @when Math.floor(App.deadParam(uSurfType) + 0.5) == 1 @desc 結晶の稜線の鋭さ (%)
+// @param uCrystalShine 0..200 = 100 @when Math.floor(App.deadParam(uSurfType) + 0.5) == 1 @desc 結晶面の反射 (%)
+// @param uScaleSize 25..300 = 100 @when Math.floor(App.deadParam(uSurfType) + 0.5) == 2 @desc 六角の鱗の大きさ (%)
+// @param uScaleRound 0..100 = 60 @when Math.floor(App.deadParam(uSurfType) + 0.5) == 2 @desc 鱗の中央の丸み (%)
+// @param uScaleOverlap 0..100 = 40 @when Math.floor(App.deadParam(uSurfType) + 0.5) == 2 @desc 鱗の重なりの段差 (%)
+// @param uVeinDensity 25..300 = 100 @when Math.floor(App.deadParam(uSurfType) + 0.5) == 3 @desc 葉脈状の線の密度 (%)
+// @param uVeinFlow 0..200 = 100 @when Math.floor(App.deadParam(uSurfType) + 0.5) == 3 @desc 葉脈の蛇行 (%)
+// @param uVeinGlow 0..200 = 60 @when Math.floor(App.deadParam(uSurfType) + 0.5) == 3 @desc 葉脈の発光 (%)
+// @param uLavaHeat 0..300 = 100 @when Math.floor(App.deadParam(uSurfType) + 0.5) == 4 @desc 溶岩の熱と発光 (%)
+// @param uLavaCrust 0..100 = 65 @when Math.floor(App.deadParam(uSurfType) + 0.5) == 4 @desc 冷えた殻の厚さ (%)
+// @param uLavaScale 25..300 = 100 @when Math.floor(App.deadParam(uSurfType) + 0.5) == 4 @desc 溶岩の殻の大きさ (%)
+// @param uMetalBrush 0..200 = 100 @when Math.floor(App.deadParam(uSurfType) + 0.5) == 5 @desc 金属のブラシ筋の強さ (%)
+// @param uMetalDent 0..100 = 45 @when Math.floor(App.deadParam(uSurfType) + 0.5) == 5 @desc 金属の槌目の深さ (%)
+// @param uMetalAniso 0..100 = 70 @when Math.floor(App.deadParam(uSurfType) + 0.5) == 5 @desc 筋に沿って反射が伸びる量 (%)
+// @param uOrganicSize 25..300 = 100 @when Math.floor(App.deadParam(uSurfType) + 0.5) == 6 @desc 有機的なこぶの大きさ (%)
+// @param uOrganicSpots 0..100 = 55 @when Math.floor(App.deadParam(uSurfType) + 0.5) == 6 @desc 有機的な斑点の濃さ (%)
+// @param uOrganicWet 0..200 = 100 @when Math.floor(App.deadParam(uSurfType) + 0.5) == 6 @desc ぬめりのある反射 (%)
+uniform float uSlotIsA; // Enables the preset background wrapper; it supplies uSlotIsAReal.
 uniform float speed;
 uniform float warp;
 uniform float glitch;
@@ -1724,6 +1750,31 @@ uniform float uSpecSharp;
 uniform float uMottle;
 uniform float uMottleScale;
 uniform float uInnerGlow;
+uniform float uSurfType;
+uniform float uSurfDetail;
+uniform float uCrackDepth;
+uniform float uCrackAlign;
+uniform float uRockRough;
+uniform float uIceScatter;
+uniform float uFrost;
+uniform float uCrystalSize;
+uniform float uCrystalEdge;
+uniform float uCrystalShine;
+uniform float uScaleSize;
+uniform float uScaleRound;
+uniform float uScaleOverlap;
+uniform float uVeinDensity;
+uniform float uVeinFlow;
+uniform float uVeinGlow;
+uniform float uLavaHeat;
+uniform float uLavaCrust;
+uniform float uLavaScale;
+uniform float uMetalBrush;
+uniform float uMetalDent;
+uniform float uMetalAniso;
+uniform float uOrganicSize;
+uniform float uOrganicSpots;
+uniform float uOrganicWet;
 #define MAX_STEPS 64
 #define MAX_DIST 100.
 #define SURF_DIST .001
@@ -1792,12 +1843,15 @@ float GetDist(vec3 p){
   if(uTwist != 0.0){ return g1*.9 / (1.0 + abs(uTwist*PI/180.0)*twistR); }
   return g1*.9;
 }
-float RayMarch(vec3 ro, vec3 rd){
+float RayMarch(vec3 ro, vec3 rd, out float hit){
+  hit = 0.0;
   float dO=0.;
-  for(int i=0;i<MAX_STEPS;i++){
+  int marchSteps = int(min(float(MAX_STEPS), float(MAX_STEPS) + iResolution.x*0.0));
+  for(int i=0;i<marchSteps;i++){
     vec3 p = ro + rd*dO;
     float dS = GetDist(p);
     dO += dS*0.85;                                    // グリッチで勾配が乱れるので少し保守的に
+    if(abs(dS)<SURF_DIST && dO<MAX_DIST){ hit = 1.0; }
     if(dO>MAX_DIST || abs(dS)<SURF_DIST) break;
   }
   return dO;
@@ -1824,6 +1878,115 @@ vec3 Background(vec3 rd){
   col += smoothstep(.5,.0,y);
   return col;
 }
+// Additional materials are sampled only at the surface. No new ray-march work.
+// x = relief, y = seam/spot mask, z = cell variation, w = spare.
+float SurfBold(float kind){ return (kind > 2.5 && kind < 4.5) ? 0.0 : clamp(uSurfDetail/100.0, 0.0, 2.0); }
+vec4 SurfacePattern(vec3 p, float kind){
+  float sb = SurfBold(kind);
+  vec3 q = p*(8.0*uDetailScale/100.0);
+  if(kind < 1.5){ // Crystal: intersecting planes, flat facets and sharp edges.
+    q *= 100.0/uCrystalSize/(1.0+.7*sb);
+    vec3 r = abs(fract(q)-.5);
+    float facet = max(max(r.x, r.y), max(r.z, (r.x+r.y+r.z)*.58));
+    float edge = smoothstep(mix(.32, .2, min(sb, 1.0)), .5, facet);
+    float cell = fract(sin(dot(floor(q), vec3(17.1, 113.5, 27.7)))*43758.5453);
+    return vec4((.5-facet)*mix(.7, 2.0, uCrystalEdge/100.0)*(1.0+.8*sb), edge, cell, 0.0);
+  } else if(kind < 2.5){ // Scales: two staggered hex grids, raised overlapping caps.
+    vec2 v = (q.xz + q.y*vec2(.23, .31))*(100.0/uScaleSize)/(1.0+.7*sb);
+    vec2 grid = vec2(1.0, 1.7320508);
+    vec2 a = mod(v, grid)-grid*.5;
+    vec2 b = mod(v-grid*.5, grid)-grid*.5;
+    vec2 r = dot(a,a) < dot(b,b) ? a : b;
+    float hex = max(abs(r.x), dot(abs(r), vec2(.5,.8660254)))*2.0;
+    float cap = max(0.0, 1.0-hex);
+    float roundness = mix(cap, sqrt(cap), uScaleRound/100.0);
+    float rim = smoothstep(mix(.72, .55, min(sb, 1.0)), 1.0, hex);
+    return vec4(roundness*(.4+.5*sb) + r.y*cap*(uScaleOverlap/100.0)*(1.0+sb) - .3*sb*smoothstep(.8, 1.0, hex), rim, cap, 0.0);
+  } else if(kind < 3.5){ // Veins: a warped 3D field; no planar projection seam.
+    q *= uVeinDensity/100.0;
+    float flow = uVeinFlow/100.0;
+    float v = abs(sin(q.x + .7*q.z + flow*sin(q.y*.7+sin(q.z*.6))));
+    float branch = abs(sin(q.y*.8-q.z*.5+flow*sin(q.x*.5)));
+    float vein = 1.0-smoothstep(.04, .18, min(v, branch*1.8));
+    return vec4(vein*.18, vein, .5+.5*sin(q.y*.4+q.z*.6), 0.0);
+  } else if(kind < 4.5){ // Lava: cool rounded crust separated by hot channels.
+    q *= 100.0/uLavaScale;
+    float cell = abs(dot(sin(q), cos(q.zxy)));
+    float width = mix(.65, .06, uLavaCrust/100.0);
+    float hot = 1.0-smoothstep(width*.4, width, cell);
+    return vec4(.25*smoothstep(0.0, .9, cell), hot, clamp(cell*.5, 0.0, 1.0), 0.0);
+  } else if(kind < 5.5){ // Metal: fine directional brushing over hammered dents.
+    float brush = sin(q.x*18.0/(1.0+.4*sb) + 1.5*sin(q.z*.7));
+    vec3 qd = q/(1.0+.5*sb);
+    float dent = sin(qd.x*1.7)*sin(qd.y*1.9)*sin(qd.z*1.5);
+    dent = sign(dent)*pow(abs(dent), 1.0/(1.0+.6*sb));
+    return vec4(.018*(1.0+2.5*sb)*brush*(uMetalBrush/100.0) + .22*(1.0+1.2*sb)*dent*(uMetalDent/100.0), .5+.5*brush, .5+.5*dent, 0.0);
+  }
+  // Organic: smooth lobes with broad, uneven spots.
+  q *= 100.0/uOrganicSize/(1.0+.7*sb);
+  float lobe = sin(q.x+sin(q.y*.8))*sin(q.y+sin(q.z*.7))*sin(q.z+sin(q.x*.6));
+  float pimple = sin(q.x*3.1)*sin(q.y*3.7)*sin(q.z*2.9);
+  return vec4(.25*(1.0+1.5*sb)*lobe + .05*sb*pimple, smoothstep(.1, .55, lobe), .5+.5*lobe, 0.0);
+}
+vec3 SurfaceMaterial(vec3 worldP, vec3 p, vec3 n, vec3 rd, float kind){
+  vec4 tex = SurfacePattern(p, kind);
+  // World-space finite differences keep bumps attached under structure twist/warp.
+  // GetDist is unchanged: these samples affect shading, never the silhouette.
+  if(uDetailAmp != 0.0){
+    float e = .002;
+    vec3 grad = (vec3(SurfacePattern(Transform(worldP+vec3(e,0,0)), kind).x,
+                      SurfacePattern(Transform(worldP+vec3(0,e,0)), kind).x,
+                      SurfacePattern(Transform(worldP+vec3(0,0,e)), kind).x)-tex.x)/e;
+    grad -= n*dot(n,grad);
+    n = normalize(n - grad*(.12*uDetailAmp/100.0*(1.0+.7*SurfBold(kind))));
+  }
+  vec3 lightDir = normalize(vec3(uLightDirX/100.0, 1.0, uLightDirZ/100.0));
+  float dif = dot(n,lightDir)*.5+.5;
+  vec3 base = uSurfTint;
+  float shine = uSpecular/100.0;
+  float sharp = 32.0*uSpecSharp/100.0;
+  vec3 emission = vec3(0.0);
+  float sb = SurfBold(kind);
+  if(kind < 1.5){
+    base *= mix(vec3(.4,.65,.85)*(1.0-.45*sb), vec3(.9,1.0,1.1)*(1.0+.12*sb), tex.z)*clamp(1.0-(.35+.4*sb)*tex.y, 0.0, 1.0);
+    shine += uCrystalShine/100.0;
+    sharp *= 2.5;
+  } else if(kind < 2.5){
+    base *= mix(vec3(.13,.28,.24)*(1.0-.4*sb), vec3(.55,.85,.64)*(1.0+.15*sb), tex.z)*clamp(1.0-(.6+.3*sb)*tex.y, 0.0, 1.0);
+  } else if(kind < 3.5){
+    base *= mix(vec3(.16,.3,.26), vec3(.04,.12,.09), tex.y);
+    emission = tex.y*(uVeinGlow/100.0)*(uInnerGlow/100.0)*vec3(.2,1.0,.55)*uCrackTint;
+  } else if(kind < 4.5){
+    base *= vec3(.12,.09,.08)*(.5+.5*tex.z);
+    float heat = uLavaHeat/100.0;
+    emission = tex.y*heat*(uInnerGlow/100.0)*vec3(2.5,.3+.35*min(heat,2.0),.025)*uCrackTint;
+  } else if(kind < 5.5){
+    base *= vec3(.6,.68,.75)*(.75+.25*tex.z)*(1.0+.35*sb*(tex.y-.5)*uMetalBrush/100.0)*(1.0+.4*sb*(tex.z-.5));
+    shine += .8+.5*sb*tex.z;
+    vec3 axis = vec3(1.0,0.0,0.0);
+    vec3 tangent = axis-n*dot(axis,n);
+    tangent /= max(length(tangent), .001);
+    vec3 halfDir = lightDir-rd;
+    halfDir /= max(length(halfDir), .001);
+    float along = abs(dot(halfDir,tangent));
+    float brushed = pow(max(0.0,1.0-along*along), sharp);
+    emission += brushed*pow(max(dot(n,halfDir),0.0),4.0)*(uMetalAniso/100.0)*uSurfTint*.7;
+    sharp *= mix(1.0,.25,uMetalAniso/100.0);
+  } else {
+    base *= mix(vec3(.3,.55,.23)*(1.0+.2*sb), vec3(.09,.16,.045)*(1.0-.3*sb), clamp(tex.y*uOrganicSpots/100.0*(1.0+.6*sb), 0.0, 1.0));
+    shine += uOrganicWet/100.0*(1.0+.6*sb);
+    sharp *= 1.8+.8*sb;
+    emission += pow(1.0-max(dot(n,-rd),0.0), 3.0)*.2*sb*uOrganicWet/100.0*vec3(.55,.8,.4);
+  }
+  vec3 col = pow(max(dif,0.0),2.0*uLightFalloff/100.0)*base;
+  if(uMottle != 0.0){
+    vec3 mp = p*(uMottleScale/100.0);
+    float mottle = sin(mp.x*2.3+sin(mp.y*3.1))*sin(mp.z*2.7-mp.y);
+    col *= vec3(1.0)+mottle*(uMottle/100.0)*vec3(.35,.15,-.2);
+  }
+  col += pow(max(dot(reflect(-lightDir,n),-rd),0.0),sharp)*shine*uSurfTint + emission;
+  return col;
+}
 void mainImage(out vec4 fragColor, in vec2 fragCoord){
   vec2 uv = (fragCoord-.5*iResolution.xy)/iResolution.y;
   vec2 m = iMouse.xy/iResolution.xy;
@@ -1834,43 +1997,66 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord){
   vec3 lookat = vec3(0,0,0);
   vec3 rd = GetRayDir(uv, ro, lookat, .3*(uLens / 100.0));   // 焦点距離を短く=広角レンズ
   vec3 col = vec3(0);
-  float d = RayMarch(ro, rd);
-  if(d<MAX_DIST){
+  float hit;
+  float d = RayMarch(ro, rd, hit);
+  // The wrapper fixes uSlotIsA to zero; its real slot uniform is for RGB only.
+  // Always return geometry/fog coverage. Only the entrypoint makes Slot A opaque.
+  bool showSky = uSlotIsAReal > 0.5;
+  float coverage = hit*(1.0-smoothstep(0., 7.*(uFogReach/100.0), d));
+  if(d<MAX_DIST && (showSky || hit > 0.5)){
     vjDepth = 1.0 - smoothstep(0., 7.*(uFogReach/100.0), d); // 深度 (手前 1 → 奥 0)。3D FX がこれで持ち上げる
     vec3 p = ro + rd*d;
     vec3 n = GetNormal(p);
     p = Transform(p);
-    float dif = n.y*.5+.5;
-    if(uLightDirX != 0.0 || uLightDirZ != 0.0){ dif = dot(n, normalize(vec3(uLightDirX/100.0, 1.0, uLightDirZ/100.0)))*.5+.5; }
-    if(uLightFalloff == 100.0){ col += dif*dif*uSurfTint; } else { col += pow(max(dif, 0.0), 2.0*uLightFalloff/100.0)*uSurfTint; }
-    if(uMottle != 0.0){
-      vec3 mp = p*(uMottleScale/100.0);
-      float mottle = sin(mp.x*2.3+sin(mp.y*3.1))*sin(mp.z*2.7-mp.y);
-      col *= vec3(1.0) + mottle*(uMottle/100.0)*vec3(.35, .15, -.2);
+    if(uSurfType >= 0.5){
+      col = SurfaceMaterial(ro + rd*d, p, n, rd, floor(uSurfType+.5));
+    } else {
+      float dif = n.y*.5+.5;
+      if(uLightDirX != 0.0 || uLightDirZ != 0.0){ dif = dot(n, normalize(vec3(uLightDirX/100.0, 1.0, uLightDirZ/100.0)))*.5+.5; }
+      if(uLightFalloff == 100.0){ col += dif*dif*uSurfTint; } else { col += pow(max(dif, 0.0), 2.0*uLightFalloff/100.0)*uSurfTint; }
+      if(uMottle != 0.0){
+        vec3 mp = p*(uMottleScale/100.0);
+        float mottle = sin(mp.x*2.3+sin(mp.y*3.1))*sin(mp.z*2.7-mp.y);
+        col *= vec3(1.0) + mottle*(uMottle/100.0)*vec3(.35, .15, -.2);
+      }
+      if(uSpecular != 0.0){
+        vec3 lightDir = normalize(vec3(uLightDirX/100.0, 1.0, uLightDirZ/100.0));
+        float spec = pow(max(dot(reflect(-lightDir, n), -rd), 0.0), 32.0*(uSpecSharp/100.0));
+        col += spec*(uSpecular/100.0)*uSurfTint;
+      }
+      vec3 crackP = p;
+      if(uCrackAlign != 0.0){ crackP.y *= 1.0-.85*uCrackAlign/100.0; }
+      float g2 = sdGyroid(crackP, 10.76*(uCellScale / 100.0), .03, .3);
+      col *= smoothstep(-.1, .1, g2);
+      if(uCrackDepth != 0.0){ col *= exp(-max(0.0,.08-g2)*uCrackDepth*.12); }
+      if(uRockRough != 0.0){
+        float rough = sin(p.x*31.0)*sin(p.y*27.0)*sin(p.z*29.0);
+        col *= 1.0-(.5+.5*rough)*(uRockRough/100.0)*.65;
+      }
+      float crackWidth = -0.02 + smoothstep(0., -.5, n.y)*.04*(uCrackFlare / 100.0);
+      float crackG2 = g2;
+      if(uCrackWidth != 100.0){ crackG2 -= .02*(uCrackWidth/100.0 - 1.0); }
+      float cracks = smoothstep(crackWidth, -.03, crackG2);
+      if(uCrackSharp != 100.0){ cracks = pow(cracks, uCrackSharp/100.0); }
+      float g3 = sdGyroid(p+t*.1, 5.76, .03, .0);
+      float g4 = sdGyroid(p+t*.05, 4.76, .03, .0);
+      cracks *= g3*g4*20.+.2*smoothstep(.2, .0, n.y);
+      if(uInnerGlow != 100.0){ cracks *= uInnerGlow/100.0; }
+      col += cracks*vec3(0.1,0.2,1.)*uCrackTint*3.;
+      if(uIceScatter != 0.0){ col += pow(1.0-clamp(dif,0.0,1.0),2.0)*(uIceScatter/100.0)*vec3(.15,.4,.65)*uSurfTint; }
+      if(uFrost != 0.0){
+        float frost = smoothstep(-.2,.8,n.y)*(.65+.35*sin(p.x*39.0)*sin(p.z*37.0));
+        col = mix(col, uSurfTint, frost*uFrost/100.0);
+      }
     }
-    if(uSpecular != 0.0){
-      vec3 lightDir = normalize(vec3(uLightDirX/100.0, 1.0, uLightDirZ/100.0));
-      float spec = pow(max(dot(reflect(-lightDir, n), -rd), 0.0), 32.0*(uSpecSharp/100.0));
-      col += spec*(uSpecular/100.0)*uSurfTint;
-    }
-    float g2 = sdGyroid(p, 10.76*(uCellScale / 100.0), .03, .3);
-    col *= smoothstep(-.1, .1, g2);
-    float crackWidth = -0.02 + smoothstep(0., -.5, n.y)*.04*(uCrackFlare / 100.0);
-    float crackG2 = g2;
-    if(uCrackWidth != 100.0){ crackG2 -= .02*(uCrackWidth/100.0 - 1.0); }
-    float cracks = smoothstep(crackWidth, -.03, crackG2);
-    if(uCrackSharp != 100.0){ cracks = pow(cracks, uCrackSharp/100.0); }
-    float g3 = sdGyroid(p+t*.1, 5.76, .03, .0);
-    float g4 = sdGyroid(p+t*.05, 4.76, .03, .0);
-    cracks *= g3*g4*20.+.2*smoothstep(.2, .0, n.y);
-    if(uInnerGlow != 100.0){ cracks *= uInnerGlow/100.0; }
-    col += cracks*vec3(0.1,0.2,1.)*uCrackTint*3.;
     if(uRimLight != 0.0){ col += pow(1.0 - max(dot(n, -rd), 0.0), 3.0)*uRimLight/100.0*uRimTint; }
   }
-  col = mix(col, Background(rd), smoothstep(0., 7.*(uFogReach/100.0), d));
+  if(showSky){ col = mix(col, Background(rd), smoothstep(0., 7.*(uFogReach/100.0), d)); }
   if(uVignetteAmt != 0.0){ col *= 1.0 - uVignetteAmt/100.0*clamp(dot(uv*2.0, uv*2.0)*0.5, 0.0, 1.0); }
   if(uGrainAmt != 0.0){ col += (fract(sin(dot(fragCoord, vec2(12.9898, 78.233)) + iTime)*43758.5453) - 0.5)*uGrainAmt/100.0*0.2; }
-  fragColor = vec4(col, 1.0);
+  // Premultiply the entire object (including grain); empty pixels are exact black.
+  if(!showSky){ col *= coverage; }
+  fragColor = vec4(col, coverage);
 }`
 }
 ,
@@ -6232,7 +6418,8 @@ void mainImage( out vec4 fragColor, in vec2 fragCoord ){
 // @param uAoPower 0..400 = 100 @desc 建物の根元・隙間の陰の濃さ (%)。0 で陰なし
 // @param uBaseDark 0..100 = 0 @desc ビルの足元の暗がり (%)
 // @param uDistFade 0..100 = 0 @desc 遠くが暗く沈む度合い (%)
-// @param uWarmShare 5..95 = 30 @desc 赤茶色のビルの割合 (%)。残りは灰色
+// @param uWarmShare 0..100 = 30 @desc 差し色 (既定は赤茶色) のビルの割合 (%)。残りは灰色。0 で全部灰色
+// @param uAccentColor color = #b34d33 @desc 差し色: Warm Share の割合のビルの色 (既定 = 赤茶色)。淡い側はこの色を白へ半分寄せた色
 // @param uGlassGloss 0..250 = 100 @desc 窓ガラスの映り込みの強さ (%)
 // @param uGlassBase 0..200 = 100 @desc 窓ガラスの地の明るさ (%)
 // @param uFrameShade 0..250 = 100 @desc 窓枠の影の明るさ (%)
@@ -6245,6 +6432,18 @@ void mainImage( out vec4 fragColor, in vec2 fragCoord ){
 // @param uRoofColor color = #ffffff @desc 屋上の色に掛けるティント
 // @param uGlassColor color = #ffffff @desc 窓ガラスの色に掛けるティント
 // @param uGroundColor color = #ffffff @desc 路面の色に掛けるティント
+// @param uFold 0..100 = 0 @desc 折り曲げた都市の量 (%)。0 で今のまま。0 より大きいと天井に逆さまの都市が現れる (遠くから降りてくる)
+// @param uFoldHeight 40..300 = 100 @desc 天井 (逆さまの地面) までの高さ (%)。Fold が 0 のときは効かない
+// @param uFoldWalls 0..100 = 0 @desc 左右の壁に横向きの都市を立てる量 (%)。0 で天井だけ。Fold が 0 のときは効かない
+// @param uFoldBend 0..100 = 0 @desc 都市が遠くで反り返って床と天井が近づく量 (%)。Fold が 0 のときは効かない
+// @param uFoldShift 0..100 = 0 @desc 天井と壁の都市の配置を床からずらす (%)。0 は床と鏡写し。Fold が 0 のときは効かない
+// @param uWire 0..100 = 0 @desc ワイヤーフレームの量 (%)。100 でビルの輪郭線と道の格子だけになる
+// @param uWireWidth 30..400 = 100 @desc ワイヤーフレームの線の太さ (%)
+// @param uWireFill 0..100 = 0 @desc ワイヤーフレームの面の濃さ (%)。0 で線だけ (Slot B では面が透ける)
+// @param uWireColor color = #ffffff @desc ワイヤーフレームの線の色
+// @param uWireWindows 0..100 = 0 @desc ワイヤーフレームの窓の輪郭線の量 (%)。Wire が 0 のときは効かない
+// @param uFog 0..100 = 0 @desc フォグの量 (%)。遠くほど背景 (A BG / 透過) へ溶かす。地平線へ向かう路面の格子やビルがフェードする
+// @param uFogDist 30..300 = 100 @desc フォグが掛かり始める距離 (%)。小さいほど手前から霞む
 uniform float uSlotIsA;
 uniform float uTowerScale;    // ビルの高さの倍率 (%)
 uniform float uTowerVariance; // ビルの高さのばらつき (%)。小さいと揃い、大きいと高低差が出る
@@ -6262,7 +6461,8 @@ uniform float uSunAmount;     // 壁に当たる光の強さ (%)
 uniform float uAoPower;       // 建物の根元・隙間の陰の濃さ (%)。0 で陰なし
 uniform float uBaseDark;      // ビルの足元の暗がり (%)
 uniform float uDistFade;      // 遠くが暗く沈む度合い (%)
-uniform float uWarmShare;     // 赤茶色のビルの割合 (%)。残りは灰色
+uniform float uWarmShare;     // 差し色のビルの割合 (%)。残りは灰色
+uniform vec3 uAccentColor;    // 差し色 (既定 #b34d33 = 赤茶色)
 uniform float uGlassGloss;    // 窓ガラスの映り込みの強さ (%)
 uniform float uGlassBase;     // 窓ガラスの地の明るさ (%)
 uniform float uFrameShade;    // 窓枠の影の明るさ (%)
@@ -6275,6 +6475,18 @@ uniform vec3 uWallColor;      // ビルの壁の色 (ティント)
 uniform vec3 uRoofColor;      // 屋上の色 (ティント)
 uniform vec3 uGlassColor;     // 窓ガラスの色 (ティント)
 uniform vec3 uGroundColor;    // 路面の色 (ティント)
+uniform float uFold;          // 折り曲げた都市の量 (%)
+uniform float uFoldHeight;    // 天井までの高さ (%)
+uniform float uFoldWalls;     // 左右の壁の都市の量 (%)
+uniform float uFoldBend;      // 遠くで反り返る量 (%)
+uniform float uFoldShift;     // 天井・壁の配置のずれ (%)
+uniform float uWire;          // ワイヤーフレームの量 (%)
+uniform float uWireWidth;     // ワイヤーフレームの線の太さ (%)
+uniform float uWireFill;      // ワイヤーフレームの面の濃さ (%)
+uniform vec3 uWireColor;      // ワイヤーフレームの線の色
+uniform float uWireWindows;   // ワイヤーフレームの窓の輪郭線 (%)
+uniform float uFog;           // フォグの量 (%)
+uniform float uFogDist;       // フォグが掛かり始める距離 (%)
 
 #define M(x,y) res = mel(res,C(x,y))
 
@@ -6321,7 +6533,7 @@ float box(vec3 p,vec3 b){
     return min(max(d.x,max(d.y,d.z)),0.)+length(max(d,0.));
 }
 
-C dist(vec3 p){
+C distCity(vec3 p){
     vec3 q = p;
     q.xz = mod(q.xz,1.)-0.5;
     C res = C(0.,-1);
@@ -6341,6 +6553,88 @@ C dist(vec3 p){
     return res;
 }
 
+// ---- Fold (uFold > 0 のときだけ使う。床の都市 distCity を天井・左右の壁にも置いて最小値で合成) ----
+float gFoldH = 0.0;     // 天井の高さ
+vec2 gFoldOff = vec2(0.0); // 天井の都市の配置ずらし
+float gMaxT = 0.0;      // 都市の最大の高さ (境界ボックス用)
+float gWallD = 0.0;     // 壁までの横の距離。0 で壁なし
+float gBendCap = 0.0;   // 反り返りの最大の持ち上がり
+float gBendK = 1.0;     // 反り返りで距離を縮める係数
+vec2 gCam = vec2(0.0);  // カメラの xz
+vec2 gFwd = vec2(1.0,0.0); // カメラの進行方向 (xz)
+float gFog = 0.0;       // 遠景の霧 (alpha にも掛ける)
+
+float foldShift(vec3 p){
+    if(gBendCap <= 0.0) return 0.0;
+    vec2 dd = p.xz - gCam;
+    return gBendCap * min(dot(dd,dd) * (1.0/400.0), 1.0);
+}
+
+// 世界座標 → 床の都市と同じ向きの局所座標 (s: 0 床 / 1 天井 / 2,3 左右の壁)
+vec3 foldLocal(vec3 p, int s){
+    if(s == 0){ p.y -= foldShift(p); return p; }
+    if(s == 1){ return vec3(p.x + gFoldOff.x, gFoldH - p.y - foldShift(p), p.z + gFoldOff.y); }
+    float sg = (s == 2) ? 1.0 : -1.0;
+    float wl = dot(p.xz - gCam, vec2(-gFwd.y, gFwd.x));
+    return vec3(dot(p.xz, gFwd) + 11.0*sg, gWallD - sg*wl, p.y);
+}
+
+vec3 foldDirV(vec3 v, int s){
+    if(s == 0) return v;
+    if(s == 1) return vec3(v.x, -v.y, v.z);
+    float sg = (s == 2) ? 1.0 : -1.0;
+    return vec3(dot(v.xz, gFwd), -sg*dot(v.xz, vec2(-gFwd.y, gFwd.x)), v.y);
+}
+
+C distFold(vec3 p){
+    float sh = foldShift(p);
+    C res = distCity(vec3(p.x, p.y - sh, p.z));
+    res.d *= gBendK;
+    float yc = gFoldH - p.y - sh;
+    C cc;
+    if(yc > gMaxT){ cc = C((yc - gMaxT + 0.05)*gBendK, 1); }
+    else{ cc = distCity(vec3(p.x + gFoldOff.x, yc, p.z + gFoldOff.y)); cc.d *= gBendK; }
+    if(cc.d < res.d) res = cc;
+    if(gWallD > 0.0){
+        float wl = dot(p.xz - gCam, vec2(-gFwd.y, gFwd.x));
+        float wf = dot(p.xz, gFwd);
+        float wu = gWallD - wl;
+        C cw;
+        if(wu > gMaxT){ cw = C(wu - gMaxT + 0.05, 1); } else { cw = distCity(vec3(wf + 11.0, wu, p.y)); }
+        if(cw.d < res.d) res = cw;
+        wu = gWallD + wl;
+        if(wu > gMaxT){ cw = C(wu - gMaxT + 0.05, 1); } else { cw = distCity(vec3(wf - 11.0, wu, p.y)); }
+        if(cw.d < res.d) res = cw;
+    }
+    return res;
+}
+
+C dist(vec3 p){
+    if(uFold <= 0.0) return distCity(p);
+    return distFold(p);
+}
+
+// ヒット位置がどの面 (床 / 天井 / 壁) の都市か
+int foldSurf(vec3 p){
+    int s = 0;
+    float best = distCity(foldLocal(p,0)).d;
+    float dd = distCity(foldLocal(p,1)).d;
+    if(dd < best){ best = dd; s = 1; }
+    if(gWallD > 0.0){
+        dd = distCity(foldLocal(p,2)).d; if(dd < best){ best = dd; s = 2; }
+        dd = distCity(foldLocal(p,3)).d; if(dd < best){ best = dd; s = 3; }
+    }
+    return s;
+}
+
+vec3 normalCity(vec3 p){
+    vec2 e=vec2(0.001,0);
+    return normalize(vec3(
+        distCity(p+e.xyy).d-distCity(p-e.xyy).d,
+        distCity(p+e.yxy).d-distCity(p-e.yxy).d,
+        distCity(p+e.yyx).d-distCity(p-e.yyx).d));
+}
+
 vec3 normal(vec3 p){
     vec2 e=vec2(0.001,0);
     return normalize(vec3(
@@ -6353,10 +6647,18 @@ float ao(vec3 p,vec3 n){
     float a = 0.;
     float d = 1./6.;
     for(float i=1.;i<6.;i++){
-        a += max(0.,dist(p+n*i*d).d) / (i*d) * pow(2.,-i);
+        a += max(0.,distCity(p+n*i*d).d) / (i*d) * pow(2.,-i);
     }
     return a * 0.5 + 0.5;
 }
+
+// ---- Wire (uWire > 0 のときだけ使う) ----
+float gWireE = 0.0;  // ヒット位置の線の濃さ
+float gWireA = 1.0;  // ワイヤーフレームの alpha
+float wireW(float d){ return d * 2.4 / (iResolution.y * (uFov/100.0)) * (uWireWidth/100.0); }
+float wireCov(float a, float w){ return 1.0 - smoothstep(0.5*w, 1.5*w, abs(a)); }
+// 面までの距離から線の濃さを集める: 2 番目に近い面が近ければ辺の上
+vec2 wireTop2(vec2 m, float s){ return s > m.x ? vec2(s, m.x) : vec2(m.x, max(m.y, s)); }
 
 float aoPow(float a){
     if(uAoPower != 100.0){ a = pow(max(a, 1e-4), uAoPower/100.0); }
@@ -6374,11 +6676,55 @@ vec3 color(vec3 p, vec3 v){
         if(abs(rd) < 0.001*max(1.,d/10.)){ c=ci; break; }
         d += rd;
     }
-    vec3 n = normal(pos);
-    if(c.t == 1 || (c.t==-1 && v.y < 0.)) { c = C(-p.y/v.y,1); d = c.d; pos = p+c.d*v; n = vec3(0,1,0); }
+    vec3 n = vec3(0,1,0);
+    if(uFold > 0.0){
+        // 床・天井・壁のどれに当たったかを決め、その面の都市と同じ向き (局所座標) に直して以降の陰影を共通に使う
+        int fs = 0;
+        bool flat1 = false;
+        if(c.t == -1){
+            if(uFoldBend <= 0.0 && abs(v.y) > 0.0001){
+                float tp = (v.y < 0.) ? -p.y/v.y : (gFoldH - p.y)/v.y;
+                c = C(tp,1); d = tp; pos = p+tp*v;
+                fs = (v.y < 0.) ? 0 : 1;
+                flat1 = true;
+            }else if(uFoldBend > 0.0){
+                // 反り返った床・天井 (カメラから半径 20 までは y = cap * r^2 / 400、その先は cap で平ら) との交点で埋める
+                float h2 = dot(v.xz, v.xz);
+                float a = gBendCap * h2 / 400.0;
+                float tm = 20.0 / sqrt(max(h2, 1e-6));
+                float tf = 1e9, tc = 1e9;
+                float t0 = (v.y + sqrt(v.y*v.y + 4.0*a*p.y)) / (2.0*a);
+                if(t0 > 0.0 && t0 < tm) tf = t0;
+                else if(v.y > 0.0001 && p.y < gBendCap){ t0 = (gBendCap - p.y)/v.y; if(t0 >= tm) tf = t0; }
+                else if(v.y < -0.0001 && p.y > gBendCap){ t0 = (gBendCap - p.y)/v.y; if(t0 >= tm) tf = t0; }
+                t0 = (-v.y + sqrt(v.y*v.y + 4.0*a*(gFoldH - p.y))) / (2.0*a);
+                if(t0 > 0.0 && t0 < tm) tc = t0;
+                else if(abs(v.y) > 0.0001){ t0 = (gFoldH - gBendCap - p.y)/v.y; if(t0 >= tm) tc = t0; }
+                float tp = min(tf, tc);
+                if(tp < 1e8){
+                    c = C(tp,1); d = tp; pos = p+tp*v;
+                    fs = (tf <= tc) ? 0 : 1;
+                    flat1 = true;
+                }
+            }
+        }else{
+            fs = foldSurf(pos);
+        }
+        if(c.t != -1){
+            vec3 lp = foldLocal(pos, fs);
+            n = flat1 ? vec3(0,1,0) : normalCity(lp);
+            v = foldDirV(v, fs);
+            pos = lp;
+        }
+    }else{
+        n = normal(pos);
+        if(c.t == 1 || (c.t==-1 && v.y < 0.)) { c = C(-p.y/v.y,1); d = c.d; pos = p+c.d*v; n = vec3(0,1,0); }
+    }
     vjDepth = (c.t == -1) ? 0.0 : exp(-d*0.05); // 深度 (手前 1 → 奥 0)。3D FX がこれで持ち上げる
     vec3 col = vec3(0);
     gSky = 0.0;
+    gWireE = 0.0;
+    gWireA = 1.0;
     if(c.t==-1){
         col = vec3(0);   // 背景色(空グラデ v*0.5+0.5)は除去
         gSky = 1.0;
@@ -6400,12 +6746,15 @@ vec3 color(vec3 p, vec3 v){
         if((ap.x<bp.x && ap.y<bp.y) || (ap.z<bp.z && ap.y<bp.y) || (ap.x<bp.x && ap.z<bp.z))col1 *= 0.1;
         vec3 col2 = vec3(0);
         float rColor = random(floor(pos.xz)*2.);
+        // 差し色: 既定 (#b34d33) のときは原作の赤茶 → ベージュのまま。変えたときはその色 → 白へ半分寄せた色
+        vec3 acc0 = vec3(0.7,0.3,0.2), acc1 = vec3(0.8,0.7,0.6);
+        if(distance(uAccentColor, vec3(179.,77.,51.)/255.) > 0.002){ acc0 = uAccentColor; acc1 = mix(uAccentColor, vec3(1.0), 0.5); }
         if(uWarmShare != 30.0){
-            float wk = clamp(uWarmShare/100.0, 0.02, 0.98);
-            if(rColor < wk)col2 = mix(vec3(0.7,0.3,0.2),vec3(0.8,0.7,0.6),rColor/wk);
-            else col2 = mix(vec3(0.3,0.3,0.3),vec3(0.8,0.8,0.8),(rColor-wk)/(1.0-wk));
+            float wk = clamp(uWarmShare/100.0, 0.0, 1.0);
+            if(rColor < wk)col2 = mix(acc0,acc1,rColor/max(wk, 1e-4));
+            else col2 = mix(vec3(0.3,0.3,0.3),vec3(0.8,0.8,0.8),(rColor-wk)/max(1.0-wk, 1e-4));
         }else{
-            if(rColor < 0.3)col2 = mix(vec3(0.7,0.3,0.2),vec3(0.8,0.7,0.6),rColor*10./3.);
+            if(rColor < 0.3)col2 = mix(acc0,acc1,rColor*10./3.);
             else col2 = mix(vec3(0.3,0.3,0.3),vec3(0.8,0.8,0.8),(rColor-0.3)*10./7.);
         }
         col2 *= uWallColor;
@@ -6440,14 +6789,51 @@ vec3 color(vec3 p, vec3 v){
         col = col2;   // 壁のノイズっぽいテクスチャ(col1 の noise ミックス)を除去。色(col2)と窓(col3)は残す。
         if(uBaseDark != 0.0){ col *= 1.0 - (uBaseDark/100.0)*(1.0 - smoothstep(0.0, 3.0, pos.y)); }
         col *= aoPow(ao(pos,n));
+        if(uWire > 0.0){
+            float w = wireW(d);
+            vec2 m2 = vec2(0.0);
+            m2 = wireTop2(m2, wireCov(ap.x,w));
+            m2 = wireTop2(m2, wireCov(ap.y,w));
+            m2 = wireTop2(m2, wireCov(ap.z,w));
+            // 屋上のくぼみの辺
+            vec3 rs = vec3(0.25*(uRoofInset/100.0), 0.05*(uRoofDepth/100.0)*smoothstep(-10.,2.,iTime*5.-floor(pos.x)), 0.25*(uRoofInset/100.0));
+            vec3 ra = rs - abs(bc - vec3(0,hei,0));
+            if(rs.y > 0.0 && min(ra.x,min(ra.y,ra.z)) > -w){
+                m2 = wireTop2(m2, wireCov(ra.x,w));
+                m2 = wireTop2(m2, wireCov(ra.y,w));
+                m2 = wireTop2(m2, wireCov(ra.z,w));
+            }
+            gWireE = m2.y;
+            // 窓の輪郭線: 窓ガラスの縁 (ep = pf)。窓の間隔に対して線が太すぎる遠くでは薄くする
+            if(uWireWindows > 0.0 && pos.y < hei*2.-0.05 && (ri.x > bl && ri.x < bh || ri.z > bl && ri.z < bh)){
+                float wk = uWindowPitch / 100.0;
+                float ep = max(posi.x, max(posi.y, posi.z));
+                gWireE = max(gWireE, (uWireWindows / 100.0) * wireCov((ep - pf) * 0.05 * wk, w) * (1.0 - smoothstep(0.005 * wk, 0.014 * wk, w)));
+            }
+        }
     }else if(c.t == 1){
         col = vec3(0.8,0.8,0.8)*uGroundColor;
         float rk = 0.8;
         if(uRoadLineDark != 100.0){ rk = max(1.0 - 0.2*(uRoadLineDark/100.0), 0.0); }
         if(max(abs(mod(pos.x,1.)),abs(mod(pos.z,1.))) > 0.9)col *= rk;
         col *= aoPow(min(1.,ao(pos,n)));
+        if(uWire > 0.0){
+            vec2 g = abs(pos.xz - floor(pos.xz + 0.5));
+            gWireE = wireCov(min(g.x, g.y), wireW(d));
+        }
+    }
+    if(uWire > 0.0 && c.t != -1){
+        float wa = uWire/100.0;
+        float fill = uWireFill/100.0;
+        gWireE *= 1.0 - smoothstep(0.06, 0.2, wireW(d));   // 遠くで線が詰まって面になるのを抑える
+        col = mix(col, mix(col*fill, uWireColor, gWireE), wa);
+        gWireA = mix(1.0, mix(fill, 1.0, gWireE), wa);
     }
     if(uDistFade != 0.0){ col *= exp(-d*uDistFade*0.003); }
+    float fg = 0.0;
+    if(uFold > 0.0 && c.t != -1){ fg = smoothstep(40.0, 110.0, d); }
+    if(uFog > 0.0 && c.t != -1){ float fs = uFogDist / 100.0; fg = max(fg, (uFog / 100.0) * smoothstep(4.0 * fs, 28.0 * fs, d)); }   // フォグ: 遠くほど背景へ (色と alpha)
+    if(fg > 0.0){ gFog = fg; col *= 1.0 - fg; }
     // (棒のグロー cubeNearest と 太陽グレアはここから除去)
     return col;
 }
@@ -6467,12 +6853,28 @@ vec4 sampleImage(vec2 coord){
     v = normalize(v);
     float spd = 2.;
     float rot = (iTime*spd + sin(iTime*spd/2.))/8.+0.1;
+    float rot0 = rot;
     if(uCamYaw != 0.0){ rot += uCamYaw*0.0174533; }
     v.xz *= mat2(cos(rot),-sin(rot),sin(rot),cos(rot));
     rv.xz *= mat2(cos(rot),-sin(rot),sin(rot),cos(rot));
     p -= rv;
+    if(uFold > 0.0){
+        float fa = uFold / 100.0;
+        float fh0 = camY + 6.0 * (uFoldHeight / 100.0);
+        float fb = uFoldBend / 100.0;
+        gMaxT = max(4.2, (1.6 * (uTowerVariance / 100.0) + 0.5) * (uTowerScale / 100.0) * 2.0) + 0.1;
+        gFoldH = fh0 + 60.0 * (1.0 - fa) * (1.0 - fa);
+        gFoldOff = vec2(uFoldShift * 0.37, uFoldShift * 0.23);
+        gCam = p.xz;
+        gFwd = vec2(cos(rot0), sin(rot0));
+        gBendCap = 0.45 * fh0 * fb;
+        gBendK = 1.0 / (1.0 + 0.045 * fh0 * fb);
+        gWallD = 0.0;
+        if(uFoldWalls > 0.0){ float fw = uFoldWalls / 100.0; gWallD = gMaxT + 2.0 + 60.0 * (1.0 - fw) * (1.0 - fw); }
+    }
     vec3 c = color(p,v);
-    float objA = gSky > 0.5 ? 0.0 : 1.0;
+    float objA = gSky > 0.5 ? 0.0 : gWireA;
+    if(uFold > 0.0 || uFog > 0.0){ objA *= 1.0 - gFog; }
     return vec4(c, objA);
 }
 

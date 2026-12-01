@@ -2,10 +2,21 @@
 // 内蔵の静的 HTTP サーバ (desktop/server.js) でアプリ一式を配信し、BrowserWindow で開く。
 // file:// だと fetch(manifest.json 等) が失敗するため必ず HTTP で配信する。
 // プリセット/グラデ等の store.php 同期は app.js 側が本番サーバを参照する(既存動作)。
-const { app, BrowserWindow, session, Menu, dialog, desktopCapturer, powerSaveBlocker } = require('electron');
+const { app, BrowserWindow, session, Menu, dialog, desktopCapturer, powerSaveBlocker, screen } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { createServer } = require('./server');
+const backdrop = require('./backdrop');
+// macOS の表示オプション (desktop/native/presentation.mm → desktop/bin/presentation.node)。Projector の全画面の間だけメニューバーと Dock を出さない
+const presentation = (() => {
+  if(process.platform !== 'darwin') return null;
+  try{ return require('./bin/presentation.node'); }catch(e){ console.warn('[presentation]', e.message); return null; }
+})();
+const { hotCorners } = require('./hotcorners');   // Projector の全画面の間だけホットコーナーを止める (macOS)
+let hc = null;
+const hideMenuBar = (on) => { if(presentation) try{ presentation.setHidden(on); }catch(_){} };
+// Projector の黒い下敷き (desktop/backdrop.js) として起動されたときは、それだけをして本体の処理はしない
+if(backdrop.isBackdrop()){ backdrop.runBackdrop(app); return; }
 
 // ハイブリッド GPU 機で必ず高性能側 GPU を使う (内蔵GPU割当による TDR/クラッシュ対策)
 // force_high_performance_gpu は macOS 専用のため、Windows ではレジストリ
@@ -50,6 +61,12 @@ if(process.env.GARA_USERDATA) app.setPath('userData', process.env.GARA_USERDATA)
 //   素材の追加・差し替えに再ビルドが不要になる (無ければ従来どおり同梱にフォールバック)。
 //   解決順: 環境変数 GARA_MEDIA_ROOT → userData/media-root.txt (メニューから設定)。
 const mediaRootFile = () => path.join(app.getPath('userData'), 'media-root.txt');
+// コードのライブ読み込み (表示メニュー): ON なら app.js / index.html / mode/ なども素材フォルダから読む (desktop/server.js の opts.liveCode)。
+//   素材フォルダが vj の checkout なら、コードの変更が再読み込みだけで効く (再ビルド不要。desktop/ の変更だけは再ビルドが要る)。
+//   既定は ON。userData/live-code.txt に '0' を書くと OFF
+const liveCodeFile = () => path.join(app.getPath('userData'), 'live-code.txt');
+let liveCode = true;
+try{ liveCode = fs.readFileSync(liveCodeFile(), 'utf8').trim() !== '0'; }catch(_){}
 function resolveMediaRoot(){
   let p = process.env.GARA_MEDIA_ROOT || '';
   if(!p){ try{ p = fs.readFileSync(mediaRootFile(), 'utf8').trim(); }catch(_){} }
@@ -108,10 +125,19 @@ process.on('uncaughtException', (err) => {
   app.exit(1);
 });
 
+let bd = null;   // Projector の下敷き (落ちた・リロード・Cmd + Q のあいだ直前の映像を流す) への連絡 (desktop/backdrop.js の controller)
+let projChild = null;   // いまの Projector 窓
+let reopenProj = false;   // 読み直したあと Projector を開き直す (落ちる前に全画面だった)
+
 async function createWindow(){
+  bd = backdrop.controller(app, ROOT);
+  reopenProj = bd.crashed;
+  hc = hotCorners(app);
+  if(!bd.crashed) hc.restore();   // 前回止めたまま落ちていたら戻す (落ちて Projector を開き直すときは止めたまま)
   const mediaRoot = resolveMediaRoot();
   if(mediaRoot) console.log('素材フォルダ:', mediaRoot);
-  const server = createServer(ROOT, mediaRoot);
+  const server = createServer(ROOT, mediaRoot, { claude: true, liveCode: () => liveCode,
+    backdrop: { clipPath: bd.clipPath, display: () => bd.lastDisplay(), ready: () => bd.ready() } });
   // ポートは固定する。ランダム割当だとオリジンが起動ごとに変わり、localStorage
   // (プリセットキャッシュ / デフォルト / MIDI learn / 前回状態) が毎回空になる。
   // 使用中なら +1 しながら数ポート試し、全滅時のみランダムへフォールバック。
@@ -208,11 +234,57 @@ async function createWindow(){
 
   // Projector 窓 (app.js の window.open) にも誤閉じ確認を付ける。アプリ側の「閉じる」操作は
   // 閉じる前にタイトルへ印を付けるので (Projector.close)、そのときだけ確認なしで閉じる。
-  win.webContents.setWindowOpenHandler(() => ({
-    action: 'allow',
-    overrideBrowserWindowOptions: { backgroundColor: '#000000', webPreferences: { backgroundThrottling: false } },
-  }));
+  //   about:blank#gara-devtools は窓を開かず開発者ツールを開閉する (上部の Console ボタン)
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if(url === 'about:blank#gara-devtools'){ win.webContents.toggleDevTools(); return { action: 'deny' }; }
+    return {
+      action: 'allow',
+      overrideBrowserWindowOptions: { backgroundColor: '#000000', webPreferences: { backgroundThrottling: false } },
+    };
+  });
+  // Projector 窓: メインと別のディスプレイへ移した瞬間にフルスクリーン (macOS はアニメーションなしの simple fullscreen = 窓がほぼ見えない)。
+  //   最後にフルスクリーンにしたディスプレイを覚え、落ちて開き直した窓は最初からそこで全画面にする。Esc で窓に戻す
+  let projDisplayId = bd.crashed ? bd.lastDisplay() : null;   // 落ちて再起動したときは、前の全画面の画面へ
   win.webContents.on('did-create-window', (child) => {
+    projChild = child;
+    bd.setAlive(true);
+    const isFs = () => child.isSimpleFullScreen() || child.isFullScreen();
+    const goFull = (d) => {
+      if(child.isDestroyed() || isFs()) return;
+      child.setBounds(d.bounds);
+      if(process.platform === 'darwin') child.setSimpleFullScreen(true); else child.setFullScreen(true);
+      projDisplayId = d.id;
+      bd.setDisplay(d.id);
+      setTimeout(() => { if(!child.isDestroyed() && isFs()) hideMenuBar(true); }, 50);
+      hc.disable();   // simple fullscreen が入れる「自動で出す」を「出さない」に上書き   // 下敷きにこの画面を覚えさせる (Projector が消えたらここへ黒を出す)
+    };
+    const fitExternal = () => {
+      if(child.isDestroyed() || win.isDestroyed() || isFs()) return;
+      const d = screen.getDisplayMatching(child.getBounds());
+      if(d.id === screen.getDisplayMatching(win.getBounds()).id){ child.__noAutoFs = false; return; }   // メインの画面へ戻したら、また自動で全画面に
+      if(!child.__noAutoFs) goFull(d);
+    };
+    const last = projDisplayId != null && screen.getAllDisplays().find(d => d.id === projDisplayId);
+    if(last && last.id !== screen.getDisplayMatching(win.getBounds()).id) goFull(last);
+    let moveT = null;
+    child.on('move', () => { clearTimeout(moveT); moveT = setTimeout(fitExternal, 40); });
+    child.on('moved', fitExternal);
+    const toWindow = () => {
+      hideMenuBar(false);
+      hc.restore();
+      if(child.isSimpleFullScreen()) child.setSimpleFullScreen(false); else child.setFullScreen(false);
+      projDisplayId = null;   // 自分で窓に戻したら、次に開くときは自動で全画面にしない
+      bd.setDisplay(null);
+      child.__noAutoFs = true;   // メインの画面へ戻すまで、動かしても全画面にしない (外部画面から引き戻せるように)
+    };
+    child.webContents.on('before-input-event', (e, input) => {
+      if(input.type !== 'keyDown') return;
+      if(input.key === 'Escape' && isFs()){ e.preventDefault(); toWindow(); }
+      else if((input.key === 'f' || input.key === 'F') && !input.meta && !input.control && !input.alt){   // F = この窓のフルスクリーン ⇄ 窓 (Projector 窓がアクティブなときだけ)
+        e.preventDefault();
+        if(isFs()) toWindow(); else goFull(screen.getDisplayMatching(child.getBounds()));
+      }
+    });
     child.on('close', (e) => {
       if(app._quitting || child.__confirmedClose) return;
       let intended = false;
@@ -225,6 +297,27 @@ async function createWindow(){
       });
       if(r === 1){ child.__confirmedClose = true; child.close(); }
     });
+    // 閉じた: 自分で閉じたなら下敷きも引っ込める。落ちて消えたなら display を残す = 下敷きが黒を出す
+    child.on('closed', () => {
+      hideMenuBar(false);
+      if(projChild === child) projChild = null;
+      let intended = !!child.__confirmedClose;
+      try{ intended = intended || /closing/.test(child.__lastTitle || ''); }catch(_){}
+      if(intended || app._quitting){ projDisplayId = null; bd.setDisplay(null); hc.restore(); }
+      bd.setAlive(false);
+    });
+    child.on('page-title-updated', (e, t) => { child.__lastTitle = t; });
+  });
+  // ページを読み直し始めた (リロード): Projector の絵が止まるので、生の絵が戻るまで下敷きが直前の映像を流す (戻るときはフェード)
+  win.webContents.on('did-start-navigation', (e) => { if(e.isMainFrame && !e.isSameDocument) bd.hold(); });
+  // 落ちて読み直した / 再起動したあと、Projector が全画面だったなら開き直す (下敷きの上に戻る)
+  win.webContents.on('did-finish-load', () => {
+    if(!reopenProj) return;
+    setTimeout(() => {
+      if(!reopenProj || (projChild && !projChild.isDestroyed())) { reopenProj = false; return; }
+      reopenProj = false;
+      win.webContents.executeJavaScript('typeof Projector !== "undefined" && Projector.open()', true).catch(() => {});
+    }, 2000);
   });
 
   // ── クラッシュ自動復旧 ──
@@ -238,6 +331,8 @@ async function createWindow(){
     crashTimes.push(t);
     console.warn('renderer gone:', details && details.reason, '(', crashTimes.length, ')');
     if(crashTimes.length >= 3){ try{ app.relaunch(); }catch(_){} app.exit(0); return; }
+    reopenProj = bd.lastDisplay() != null;
+    bd.hold();   // Projector も一緒に消える。開き直して生の絵が出るまで、下敷きが直前の映像を流す
     try{ win.webContents.reload(); }catch(_){ try{ app.relaunch(); }catch(__){} app.exit(0); }
   });
   // ハング検知: 応答が無い状態が続いたらレンダラを落として上の復旧経路に乗せる。
@@ -245,12 +340,13 @@ async function createWindow(){
   // 正常動作を巻き込まないよう 45 秒と長めに取る。
   let unrespT = null;
   win.webContents.on('unresponsive', () => {
+    bd.hold();   // 止まった Projector の上に直前の映像を重ねる (応答が戻れば外す)
     clearTimeout(unrespT);
     unrespT = setTimeout(() => {
       try{ win.webContents.forcefullyCrashRenderer(); }catch(_){}
     }, 45000);
   });
-  win.webContents.on('responsive', () => { clearTimeout(unrespT); unrespT = null; });
+  win.webContents.on('responsive', () => { clearTimeout(unrespT); unrespT = null; bd.ready(); });
 
   win.loadURL(`http://127.0.0.1:${port}/`);
   if(process.env.SHADER_PROBE){
@@ -353,12 +449,23 @@ function installMenu(){
         try{ fs.unlinkSync(mediaRootFile()); }catch(_){}
         app.relaunch(); app.exit(0);
       } },
+      { label: 'コードも素材フォルダから読む (再ビルド不要)', type: 'checkbox', checked: liveCode, click: (m, w) => {
+        liveCode = m.checked;
+        try{ fs.writeFileSync(liveCodeFile(), liveCode ? '1' : '0'); }catch(_){}
+        if(w) w.reload();
+      } },
     ] },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
-app.on('before-quit', () => { app._quitting = true; });
+app.on('before-quit', (e) => {
+  // Projector を全画面にしているときは、下敷きに直前の映像を残して終わる (次に開くと Projector を開き直してフェードで戻る)。
+  //   下敷きが Projector の上に出るまで少し待ってから終わる (先に Projector が消えるとデスクトップが見える)
+  if(bd && !app._bdKept && bd.keep()){ e.preventDefault(); app._bdKept = true; setTimeout(() => app.quit(), 700); return; }
+  app._quitting = true; if(bd) bd.quit();   // それ以外の普通の終了では下敷きも終わる (app.exit = 落ちて再起動のときは残す)
+  if(hc && hc.pending() && !app._hcRestored){ e.preventDefault(); hc.restore().finally(() => { app._hcRestored = true; app.quit(); }); }   // ホットコーナーを戻してから終わる
+});
 
 // 二重起動を禁止する。2 個目は別ポート (17846…) で起動し、オリジンが変わるため
 // localStorage (前回状態 / プリセットキャッシュ / MIDI learn / ノブ値) が全て空になり、

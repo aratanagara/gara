@@ -316,7 +316,8 @@ const TDCanvas = {
   _stepBake(now){
     const list = this.stamps();
     if(!this._bake){
-      if(peers.TDSurf.status !== 'ready'){ if(this._bakeQ.length) peers.TDSurf.ensure().catch(()=>{}); return; }
+      // Surface の読み込みに失敗している間は毎フレーム ensure() し直さない (fetch と警告の連発を止める)
+      if(peers.TDSurf.status !== 'ready'){ if(peers.TDSurf.status !== 'error' && this._bakeQ.length) peers.TDSurf.ensure().catch(()=>{}); return; }
       let st = null;
       while(this._bakeQ.length && !st){ const c = this._bakeQ.shift(); if(list.includes(c) && this._inst.get(c) && this._inst.get(c)._stamp && this._needsFull(c)) st = c; }
       if(!st) return;
@@ -620,7 +621,8 @@ const TDCanvas = {
     this._changed();
     return true;
   },
-  _changed(){ if(typeof App !== 'undefined' && App._undoSchedule) App._undoSchedule(); if(this._onChange) try{ this._onChange(); }catch(e){} },
+  // 拍の自動 (_beatAuto) で動いた分は操作ではないので、Undo の履歴には積まない (積むと Redo が消える)
+  _changed(){ if(!this._auto && typeof App !== 'undefined' && App._undoSchedule) App._undoSchedule(); if(this._onChange) try{ this._onChange(); }catch(e){} },
 
   // 拍の自動: P の canvasAuto* 拍ごとに 1 回 (拍の番号で数えるので、拍が戻ったときは数え直す)
   _beatAuto(){
@@ -673,7 +675,8 @@ const TDCanvas = {
     this._gunTick();
     // On にしたとき空なら、選んでいるレイアウトで組む (Clear で空にしたときはそのまま)
     if(!this.stamps().length && !this._emptyOk) this.layout(TD.P.canvasLayout || 'hero');
-    this._beatAuto();
+    this._auto = true;
+    try{ this._beatAuto(); }finally{ this._auto = false; }
     // 押したままのドラッグ = 連射 (0.12 秒ごと)
     const g = this._drag;
     if(g && g.gun && performance.now() - this._gunAt > 120){ this._gunAt = performance.now(); this.add(g.u + (Math.random() - 0.5)*0.02, g.v + (Math.random() - 0.5)*0.02); }

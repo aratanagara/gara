@@ -18,6 +18,7 @@ const Layer = {
 
   // ステート (デフォルト値は実機で確認した好みの値)
   P:{
+    folder:'images/manga',   // 画像を読む images/ のフォルダ (Image モードと同じ一覧から選ぶ。Save・プリセットに残る)
     bgColor:[1,1,1],
     bg:1.0,            // 背景の明るさ (0=黒 … 1=白)。下げると Grad Map / 陰影が効きやすい
     count:0,           // プレーン枚数 (0=auto: 画像数と8の大きい方)
@@ -447,27 +448,40 @@ void main(){
     return t;
   },
 
+  // 読み込みの世代。後から始めた読み込みがあれば、先の読み込みの結果は捨てる
+  //   (images/manga の 138 枚の読み込みが、あとから選んだフォルダの読み込みより遅く終わって上書きしていた)
+  _loadGen:0,
+  _dirLoaded:null,   // 読んだ (読んでいる) フォルダ。P.folder と違えば GL のスロット描画 (App.ensureLazyImages) が読み直す
+  _applyLoaded(gen, results){
+    const gl=this.gl;
+    if(gen!==this._loadGen){ results.forEach(r=>gl.deleteTexture(r.t)); return -1; }
+    this.textures.forEach(t=>gl.deleteTexture(t));
+    this.textures=results.map(r=>r.t);
+    this.texAspects=results.map(r=>r.asp);
+    this.texKeyColors=results.map(r=>r.key);
+    this.generateLayout();
+    return this.textures.length;
+  },
+  // images/ のフォルダ (Image モードと同じ一覧。取り込んだフォルダも) を読む。一覧に無ければ従来の自動検出
+  async loadFolder(dir){
+    if(typeof ImageMode !== 'undefined'){
+      await ImageMode.loadFolderIndex();
+      const f=ImageMode._folderByDir(dir);
+      if(f) return this.loadFromUrls(f._urls ? f._urls.slice() : (f.images || []).map(n=>ImageMode.imageURL(f, n)));
+    }
+    return this.autoLoadFromFolder(dir);
+  },
+
   async loadImages(files){
     const gl=this.gl;
     const arr=Array.from(files).filter(f=>f.type && f.type.startsWith('image/'));
     if(!arr.length) return 0;
-    // 既存テクスチャを削除
-    this.textures.forEach(t=>gl.deleteTexture(t));
-    this.textures=[]; this.texAspects=[]; this.texKeyColors=[];
-
+    const gen=++this._loadGen;
     const loads=arr.map(file=>new Promise(res=>{
       const img=new Image();
       const url=URL.createObjectURL(file);
       img.onload=()=>{
-        const t=gl.createTexture();
-        gl.bindTexture(gl.TEXTURE_2D, t);
-        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
-        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        const t=this._texFromImage(img);
         let key=null;
         const isPng = file.type==='image/png' || /\.png$/i.test(file.name||'');
         if(isPng){
@@ -485,15 +499,42 @@ void main(){
       img.src=url;
     }));
     const results=(await Promise.all(loads)).filter(Boolean);
-    this.textures=results.map(r=>r.t);
-    this.texAspects=results.map(r=>r.asp);
-    this.texKeyColors=results.map(r=>r.key);
-    this.generateLayout();
-    return this.textures.length;
+    return this._applyLoaded(gen, results);
+  },
+
+  // 画像を GPU へ上げる。長辺が TEX_MAX を超える画像は縮めてから上げる
+  // (images/manga の 138 枚は長辺最大 3232px・無圧縮で約 1054MB あった。1024px で約 331MB。
+  //  カメラの前を横切る板でも見た目は変わらず、縮小なしで小さく描いていたときのギザつきはむしろ減る)
+  TEX_MAX: 1024,
+  _texFromImage(img){
+    const gl=this.gl;
+    const w=img.naturalWidth||img.width, h=img.naturalHeight||img.height;
+    const k=Math.min(1, this.TEX_MAX/Math.max(1, w, h));
+    let src=img;
+    if(k<1){
+      const c=this._shrinkCv||(this._shrinkCv=document.createElement('canvas'));
+      c.width=Math.max(1, Math.round(w*k)); c.height=Math.max(1, Math.round(h*k));
+      const x=c.getContext('2d');
+      x.imageSmoothingEnabled=true; x.imageSmoothingQuality='high';
+      x.clearRect(0, 0, c.width, c.height);
+      x.drawImage(img, 0, 0, c.width, c.height);
+      src=c;
+    }
+    const t=gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    return t;
   },
 
   clearImages(){
     const gl=this.gl;
+    this._loadGen++;   // 読み込み中のものがあれば捨てる
     this.textures.forEach(t=>gl.deleteTexture(t));
     this.textures=[]; this.texAspects=[]; this.texKeyColors=[];
     this.generateLayout();
@@ -501,9 +542,7 @@ void main(){
 
   // URL 配列から直接ロード (auto-load 用)
   async loadFromUrls(urls){
-    const gl=this.gl;
-    this.textures.forEach(t=>gl.deleteTexture(t));
-    this.textures=[]; this.texAspects=[]; this.texKeyColors=[];
+    const gen=++this._loadGen;
     const loads=urls.map(rawUrl=>new Promise(res=>{
       // URL に空白などを含む場合に備えてエンコード (相対パスのまま使えるよう pathname のみ encode)
       const url = /^(blob:|data:|https?:|file:)/i.test(rawUrl) ? rawUrl : rawUrl.split('/').map(encodeURIComponent).join('/');
@@ -512,15 +551,7 @@ void main(){
       if(/^https?:/i.test(url)){ try{ img.crossOrigin='anonymous'; }catch(e){} }
       img.onload=()=>{
         try{
-          const t=gl.createTexture();
-          gl.bindTexture(gl.TEXTURE_2D, t);
-          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
-          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+          const t=this._texFromImage(img);
           let key=null;
           if(/\.png(\?.*)?$/i.test(url)){
             try{
@@ -537,11 +568,7 @@ void main(){
       img.src=url;
     }));
     const results=(await Promise.all(loads)).filter(Boolean);
-    this.textures=results.map(r=>r.t);
-    this.texAspects=results.map(r=>r.asp);
-    this.texKeyColors=results.map(r=>r.key);
-    this.generateLayout();
-    return this.textures.length;
+    return this._applyLoaded(gen, results);
   },
 
   // images/ フォルダから自動ロード
@@ -928,6 +955,7 @@ Layer.PARAM_GROUPS = [
 ];
 
 Layer.PARAM_HELP = {
+  folder:'画像を読む images/ のフォルダ (Image モードと同じ一覧)。Save で次回もこのフォルダ',
   count:'プレーンの枚数。0 で画像数と 8 の大きい方',
   bg:'背景の明るさ。下げると Grad Map や陰影が効きやすい',
   bgColor:'背景色。明るさは BG で決まる',

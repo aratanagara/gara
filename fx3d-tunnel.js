@@ -203,8 +203,10 @@ Fx3d.EXTRA.tunnel = {
   },
   foldHook: true,
   _trav: 0, _lastT: null, _bPos: null,
+  programs(gl){ return { pr: Fx3d.prog(gl, 'tunnel', VS, FS) }; },
   render(gl, o){
-    const pr = Fx3d.prog(gl, 'tunnel', VS, FS);
+    const { pr } = this.programs(gl);
+    if(pr === Fx3d.PENDING) return Fx3d.PENDING;
     if(!pr) return false;
     const state = this.shapeState(o), {cam, k} = state;
     const M = Fx3d.msaa(gl, o.w, o.h);

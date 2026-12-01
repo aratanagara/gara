@@ -12,16 +12,17 @@
 // 末尾の "Unifont VJ" は全 Unicode をカバーする最終フォールバック (style.css の @font-face)。
 const MT_UNICODE_FB = '"Lucida Sans Unicode VJ","Lucida Sans Unicode","Apple Symbols","Noto Sans Symbols 2","Noto Sans Symbols","Segoe UI Symbol","Unifont VJ"';
 const MT_FONTS = [
-  {name:'DNP / Yu Mincho',  ff:'"yu-mincho-pr6n","dnp-shuei-nmincho-std","Zen Old Mincho","Hiragino Mincho ProN","Yu Mincho",'+MT_UNICODE_FB+',serif'},
-  {name:'DNP Shuei Gothic', ff:'"dnp-shuei-gothic-gin-std","Zen Kaku Gothic New","Noto Sans JP","Yu Gothic",'+MT_UNICODE_FB+',sans-serif'},
+  {name:'游明朝',           ff:'"yu-mincho-pr6n","dnp-shuei-nmincho-std","Zen Old Mincho","Hiragino Mincho ProN","Yu Mincho",'+MT_UNICODE_FB+',serif'},
+  {name:'秀英角ゴ銀',       ff:'"dnp-shuei-gothic-gin-std","Zen Kaku Gothic New","Noto Sans JP","Yu Gothic",'+MT_UNICODE_FB+',sans-serif'},
   {name:'Zen Old Mincho',   ff:'"Zen Old Mincho","Hiragino Mincho ProN",'+MT_UNICODE_FB+',serif'},
   {name:'Noto Sans JP',     ff:'"Noto Sans JP",'+MT_UNICODE_FB+',sans-serif'},
   {name:'Zen Kaku Gothic',  ff:'"Zen Kaku Gothic New",'+MT_UNICODE_FB+',sans-serif'},
-  {name:'MS Gothic',        ff:'"MS Gothic","ＭＳ ゴシック","Osaka-Mono",'+MT_UNICODE_FB+',monospace'},
+  {name:'MS ゴシック',      ff:'"MS Gothic","ＭＳ ゴシック","Osaka-Mono",'+MT_UNICODE_FB+',monospace'},
   {name:'Space Mono',       ff:'"Space Mono",'+MT_UNICODE_FB+',monospace'},
   {name:'EB Garamond',      ff:'"EB Garamond",'+MT_UNICODE_FB+',serif'},
   {name:'Unicode',          ff:MT_UNICODE_FB+',sans-serif'},   // 記号/結合文字向け(最大カバレッジ)
 ];
+MT_FONTS.push(...(typeof vjExtraFonts === 'function' ? vjExtraFonts(MT_FONTS.map(f=>f.name)).map(f=>({name:f.name, ff:f.ff+','+MT_UNICODE_FB+','+(f.serif ? 'serif' : 'sans-serif')})) : []));   // 追加の書体 (mode/localfonts.js = 端末の書体 (アプリ版) と Adobe Fonts)
 const MT_FONT_MINCHO = MT_FONTS[0].ff;
 const MT_FONT_GOTHIC = MT_FONTS[1].ff;
 
@@ -371,10 +372,10 @@ const Ugomeki = {
   PDefaults: null,
   _mdParamStoreKey: 'vj.ugomeki.mdParams',
 
-  /* TextDeform と同じ md プリセット群(name/text)を共有 */
+  /* md プリセット群(name/text) = 既定の文 + 共有の本文 (VJ_TEXTS) から抜き出した 160 字ほどの数文 */
   get mdSources(){
-    if(typeof TextDeform !== 'undefined' && TextDeform.presets) return TextDeform.presets;
-    return [{name:'(builtin)', text: this.P.text}];
+    const builtin = (this.PDefaults || this.P).text;
+    return (typeof VJText !== 'undefined') ? VJText.mdList(builtin, 160) : [{name:'(builtin)', text: builtin}];
   },
 
   // ================= GL =================
@@ -467,17 +468,21 @@ void main(){
     const n = this.mdSources.length; if(!n) return;
     if(this.P.mdMode === 'fixed' && this.mdSources[this.P.mdIndex]){ this.loadPreset(this.P.mdIndex); return; }
     this.P.mdMode = 'random';
-    let i = Math.floor(Math.random()*n);
-    if(n > 1 && i === this._lastPresetI) i = (i+1) % n;
-    this.loadPreset(i);
+    this.loadPreset(this._mdPick());
+  },
+  // Random で引く md (共有の本文 = book は引かない。選んだときだけ使う)
+  _mdPick(){
+    const list = this.mdSources;
+    return (typeof VJText !== 'undefined') ? VJText.mdPick(list, this._lastPresetI) : 0;
   },
 
   // 自動ローテーション用：次のランダム md へ。毎回その md の保存プリセット
   // (md別パラメータ)を完全リロードする(ライブ調整は引き継がない)。
   autoNextMd(){
     const n = this.mdSources.length; if(!n) return;
-    let i = Math.floor(Math.random()*n);
-    if(n > 1 && i === this._lastPresetI) i = (i+1) % n;
+    const cur = this.mdSources[this.P.mdIndex];
+    if(this.P.mdMode === 'fixed' && cur && cur.book){ this.setText(cur.text); this._mdStartBeat = null; return; }   // 本文を選んでいる間は同じ本文の別の箇所へ
+    const i = this._mdPick();
     this.P.mdMode = 'random';
     this.loadPreset(i);              // 既定に戻して保存済みプリセットを適用
   },
@@ -801,7 +806,8 @@ void main(){
     // md がランダムなら「全文を書き終えるたび」別のランダム md へ切り替える。
     let pageIdx = 0, visChars = Infinity;
     const nPages = lay.pages.length;
-    const isRandomMd = (P.mdMode !== 'fixed');
+    const curMd = this.mdSources[P.mdIndex];
+    const isRandomMd = (P.mdMode !== 'fixed') || !!(curMd && curMd.book);   // 本文を選んでいる間も書き終えたら次の箇所へ
     // scroll 時は各ステップの「即表示ぶん(最終行より前)」開始位置
     const stepBase = i => (lay.scroll && lay.scrollStart) ? lay.scrollStart[i] : 0;
     if(P.typeCps <= 0){

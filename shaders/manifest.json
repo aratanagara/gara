@@ -370,6 +370,27 @@
      "file": "bg_whitenoise.frag",
      "func": "bg_whitenoise",
      "name": "White Noise"
+    },
+    {
+     "file": "bg_particle_spectrum.frag",
+     "func": "bg_particle_spectrum",
+     "name": "Particle Spectrum"
+    },
+    {
+     "file": "bg_dnacrystal.frag",
+     "func": "bg_dnacrystal",
+     "name": "DNA Crystal"
+    },
+    {
+     "file": "bg_photo_shards.frag",
+     "func": "bg_photo_shards",
+     "name": "Photo Shards",
+     "ch": [
+      "images/photo/tcpt_001.jpg",
+      "images/photo/fanged_01.jpg",
+      "images/photo/dragon_00.jpg",
+      "images/photo/tubes_01.jpg"
+     ]
     }
    ],
    "exclude": [

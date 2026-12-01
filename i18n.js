@@ -2,11 +2,94 @@
 // Never pass user content through translation or HTML bindings.
 (function () {
   const pairs = {
-  "Tone の現在値を既定値として保存": ["Tone の現在値を既定値として保存", "Save current Tone settings as defaults"],
-  "保存した Tone の既定値へ戻す (保存が無ければ初期値)": ["保存した Tone の既定値へ戻す (保存が無ければ初期値)", "Restore saved Tone defaults, or original values"],
-  "Tone の量・種類・詳細をランダムに変える (色は保持)": ["Tone の量・種類・詳細をランダムに変える (色は保持)", "Randomize Tone amount, type and details; keep ink and paper colors"],
+  "映像の粒を均し、元の色からなめらかな光沢グラデーションを作る": ["映像の粒を均し、元の色からなめらかな光沢グラデーションを作る", "Smooth grain and shape the original colors into a glossy gradient."],
+  "粒を均す範囲。大きくすると広い面がなめらかになる": ["粒を均す範囲。大きくすると広い面がなめらかになる", "Set the smoothing radius. Raise it to blend larger patches of grain."],
+  "光沢の強さ。0 で粒を均す効果だけになる": ["光沢の強さ。0 で粒を均す効果だけになる", "Set the strength of the sheen. At 0 only the smoothing is applied."],
+  "細かな粒を抑えて色の境界を拾い、元の映像に輪郭線を重ねる": ["細かな粒を抑えて色の境界を拾い、元の映像に輪郭線を重ねる", "Overlay contours from color boundaries while suppressing fine grain."],
+  "輪郭に重ねる線の太さ": ["輪郭に重ねる線の太さ", "Set the width of the contour strokes."],
+  "高くすると色の差が大きい境界だけに線が残る": ["高くすると色の差が大きい境界だけに線が残る", "Raise the threshold to trace only stronger color boundaries."],
+  "映像に重ねる輪郭線の色": ["映像に重ねる輪郭線の色", "Choose the color of the contour strokes."],
+  "録画中は解像度を変えられません": ["録画中は解像度を変えられません", "Cannot change the resolution while recording"],
+  "フォルダに画像がありません: ": ["フォルダに画像がありません: ", "No images in folder: "],
+  "選んでいるフォルダを次回の既定にする": ["選んでいるフォルダを次回の既定にする", "Use the selected folder as the default next time"],
+  "保存したフォルダへ戻す": ["保存したフォルダへ戻す", "Return to the saved folder"],
+  "画像を読む images/ のフォルダ (Image モードと同じ一覧)。Save で次回もこのフォルダ": ["画像を読む images/ のフォルダ (Image モードと同じ一覧)。Save で次回もこのフォルダ", "The images/ folder to load (same list as Image mode). Save keeps it for next time"],
+  "アプリ本体 (desktop/) が差分ビルドで更新されています。押すと状態を保存して GARA を開き直します": ["アプリ本体 (desktop/) が差分ビルドで更新されています。押すと状態を保存して GARA を開き直します", "The app (desktop/) was updated by a diff build. Click to save the state and restart GARA"],
+  "GARA を開き直して、アプリ本体の更新を反映しますか？ (いまの状態は保存されます)": ["GARA を開き直して、アプリ本体の更新を反映しますか？ (いまの状態は保存されます)", "Restart GARA to apply the app update? (The current state is saved)"],
+  "開き直せませんでした": ["開き直せませんでした", "Could not restart"],
+  "desktop/ を書き換えたので差分ビルドします。反映は上部バーの Restart で開き直したとき: ": ["desktop/ を書き換えたので差分ビルドします。反映は上部バーの Restart で開き直したとき: ", "desktop/ changed, running a diff build. Apply it with Restart in the top bar: "],
+  "フォルダの外へ戻る (タイルを落とすとフォルダから出す)": ["フォルダの外へ戻る (タイルを落とすとフォルダから出す)", "Back out of the folder (drop a tile here to remove it from the folder)"],
+  "フォルダ名を変更": ["フォルダ名を変更", "Rename folder"],
+  "フォルダ名": ["フォルダ名", "Folder name"],
+  "フォルダを削除 (中身は消えません)": ["フォルダを削除 (中身は消えません)", "Delete folder (items are kept)"],
+  "フォルダを削除しますか (中身はフォルダの外へ戻ります): ": ["フォルダを削除しますか (中身はフォルダの外へ戻ります): ", "Delete folder? (items move out of the folder): "],
+  "新しいフォルダの名前": ["新しいフォルダの名前", "New folder name"],
+  "フォルダへ入れる / 出す": ["フォルダへ入れる / 出す", "Move into / out of a folder"],
+  "フォルダから出す": ["フォルダから出す", "Remove from folder"],
+  "新しいフォルダ": ["新しいフォルダ", "New folder"],
+  "新しいフォルダを作る": ["新しいフォルダを作る", "Create a new folder"],
+  "ディザ配列の横方向の位相。0 = 従来の配列": ["ディザ配列の横方向の位相。0 = 従来の配列", "Horizontal dither phase. 0 preserves the original matrix."],
+  "ディザ配列の縦方向の位相。0 = 従来の配列": ["ディザ配列の縦方向の位相。0 = 従来の配列", "Vertical dither phase. 0 preserves the original matrix."],
+  "ノイズ配列の種。0 = 従来の配列": ["ノイズ配列の種。0 = 従来の配列", "Noise seed. 0 preserves the original pattern."],
+  "青色ノイズの粒と塊の比率。0 = 従来の分布": ["青色ノイズの粒と塊の比率。0 = 従来の分布", "Balance fine noise against clusters. 0 preserves the original distribution."],
+  "誤差を配った後の階調カーブ。0 = 従来の濃淡": ["誤差を配った後の階調カーブ。0 = 従来の濃淡", "Tone curve after error distribution. 0 preserves the original tones."],
+  "誤差拡散の粒へ不規則なノイズを混ぜる": ["誤差拡散の粒へ不規則なノイズを混ぜる", "Mix irregular grain into the diffusion pattern."],
+  "網点の縦横比。0 = 従来の円": ["網点の縦横比。0 = 従来の円", "Dot aspect ratio. 0 preserves circular dots."],
+  "網点の太り。0 = 従来の面積率": ["網点の太り。0 = 従来の面積率", "Dot weight. 0 preserves the original coverage."],
+  "線の太り。0 = 従来の線幅": ["線の太り。0 = 従来の線幅", "Line weight. 0 preserves the original width."],
+  "線のかすれと途切れ。0 = 連続線": ["線のかすれと途切れ。0 = 連続線", "Broken ink along the lines. 0 keeps continuous strokes."],
+  "縦線と横線の太さの比率。0 = 均等": ["縦線と横線の太さの比率。0 = 均等", "Balance vertical and horizontal line weight. 0 = equal."],
+  "交差線の太り。0 = 従来の線幅": ["交差線の太り。0 = 従来の線幅", "Crosshatch weight. 0 preserves the original width."],
+  "同心円の中心の横位置。0 = 画面中央": ["同心円の中心の横位置。0 = 画面中央", "Horizontal ring center. 0 = screen center."],
+  "同心円の中心の縦位置。0 = 画面中央": ["同心円の中心の縦位置。0 = 画面中央", "Vertical ring center. 0 = screen center."],
+  "点の配置の乱れ。0 = 従来の配置幅": ["点の配置の乱れ。0 = 従来の配置幅", "Dot position jitter. 0 preserves the original spread."],
+  "不規則な網点の種。0 = 従来の配列": ["不規則な網点の種。0 = 従来の配列", "Irregular dot seed. 0 preserves the original pattern."],
+  "線のうねりの振幅。0 = 直線": ["線のうねりの振幅。0 = 直線", "Wave amplitude. 0 = straight lines."],
+  "線に沿ううねりの細かさ": ["線に沿ううねりの細かさ", "Frequency of waves along each line."],
+  "明暗で変わる線幅の基準": ["明暗で変わる線幅の基準", "Base weight of lines that widen in dark areas."],
+  "銅版画の平行線の太さ": ["銅版画の平行線の太さ", "Weight of parallel engraved strokes."],
+  "画像の濃淡の輪郭に沿って線を曲げる量": ["画像の濃淡の輪郭に沿って線を曲げる量", "Bend lines along image luminance contours."],
+  "彫り線の濃淡カーブ。0 = 中立": ["彫り線の濃淡カーブ。0 = 中立", "Engraved tone curve. 0 = neutral."],
+  "走り書き線のうねりと手ぶれ": ["走り書き線のうねりと手ぶれ", "Waviness and hand jitter of scribbled strokes."],
+  "走り書き線の太さ": ["走り書き線の太さ", "Weight of scribbled strokes."],
+  "手描き線の配置の種": ["手描き線の配置の種", "Seed for hand drawn stroke placement."],
+  "帯の固定幅。明暗は帯の間隔で表す": ["帯の固定幅。明暗は帯の間隔で表す", "Fixed band width. Tone is represented by spacing."],
+  "斜めの帯の間隔の倍率": ["斜めの帯の間隔の倍率", "Spacing multiplier for diagonal bands."],
+  "階段状の縁を作るブロックの大きさ。Cell に対する倍率": ["階段状の縁を作るブロックの大きさ。Cell に対する倍率", "Block size for stepped edges, relative to Cell."],
+  "ブロックの縁のギザギザの強さ": ["ブロックの縁のギザギザの強さ", "Strength of jagged block edges."],
+  "重ねるノイズの段数。最大 4 段": ["重ねるノイズの段数。最大 4 段", "Noise octave count, up to four."],
+  "階段状ノイズの種": ["階段状ノイズの種", "Seed for stepped noise."],
+  "フィルム粒の大きさ。Cell に対する倍率": ["フィルム粒の大きさ。Cell に対する倍率", "Film grain size relative to Cell."],
+  "粒が集まってできる濃淡の塊": ["粒が集まってできる濃淡の塊", "Clustering of film grains."],
+  "フィルム粒の種。時間で変化しない": ["フィルム粒の種。時間で変化しない", "Film grain seed; stable over time."],
+  "矩形ブロックの縦横比": ["矩形ブロックの縦横比", "Aspect ratio of rectangular blocks."],
+  "行ごとの矩形の横ずれ": ["行ごとの矩形の横ずれ", "Horizontal displacement of block rows."],
+  "矩形の配置と濃度の種": ["矩形の配置と濃度の種", "Seed for block layout and density."],
+  "明暗で変わる格子線の太さ": ["明暗で変わる格子線の太さ", "Weight of grid lines that widen in dark areas."],
+  "格子の縦横比。0 = 正方形": ["格子の縦横比。0 = 正方形", "Mesh aspect ratio. 0 = square."],
+  "格子をひし形に傾ける量": ["格子をひし形に傾ける量", "Shear the mesh into a diamond pattern."],
+  "渦巻きの巻き数。Cell = 6 が基準": ["渦巻きの巻き数。Cell = 6 が基準", "Spiral turns at the reference Cell size of 6."],
+  "渦巻きの中心の横位置。0 = 画面中央": ["渦巻きの中心の横位置。0 = 画面中央", "Horizontal spiral center. 0 = screen center."],
+  "渦巻きの中心の縦位置。0 = 画面中央": ["渦巻きの中心の縦位置。0 = 画面中央", "Vertical spiral center. 0 = screen center."],
+  "三角形の縦横比。0 = 等倍": ["三角形の縦横比。0 = 等倍", "Triangle aspect ratio. 0 = unchanged."],
+  "三角形の角を丸くする量": ["三角形の角を丸くする量", "Round the corners of triangular marks."],
+  "三角形の行を交互にずらす量": ["三角形の行を交互にずらす量", "Alternating horizontal offset of triangle rows."],
+  "このブロックの現在値を既定値として保存": ["このブロックの現在値を既定値として保存", "Save this block's current values as defaults"],
+  "保存したこのブロックの既定値へ戻す (保存が無ければ初期値)": ["保存したこのブロックの既定値へ戻す (保存が無ければ初期値)", "Restore this block's saved defaults, or original values"],
+  "このブロックの値をランダムに変える": ["このブロックの値をランダムに変える", "Randomize this block's values"],
+  "現在の値をこの欄のデフォルトとして保存 (この欄の値だけ)": [
+    "現在の値をこの欄のデフォルトとして保存 (この欄の値だけ)",
+    "Save current values of this section as defaults (this section only)"
+  ],
+  "この欄だけ、いまの Look の値に戻す (保存は Look の Overwrite)": [
+    "この欄だけ、いまの Look の値に戻す (保存は Look の Overwrite)",
+    "Restore only this block to the current Look (saved with the Look's Overwrite)"
+  ],
+  "Novel / Tone の現在値を既定値として保存": ["Novel / Tone の現在値を既定値として保存", "Save current Novel / Tone settings as defaults"],
+  "保存した Novel / Tone の既定値へ戻す (保存が無ければ初期値)": ["保存した Novel / Tone の既定値へ戻す (保存が無ければ初期値)", "Restore saved Novel / Tone defaults, or original values"],
+  "Novel か Tone の量をランダムに変える (色は保持)": ["Novel か Tone の量をランダムに変える (色は保持)", "Randomize the Novel or Tone amount; keep colors"],
   "ディザ・網点・線の種類。Blue Noise と Error Diffusion はテクスチャ不要の近似": ["ディザ・網点・線の種類。Blue Noise と Error Diffusion はテクスチャ不要の近似", "Dither and screen patterns. Blue Noise and Error Diffusion are texture-free approximations."],
-  "輝度をディザやトーンに変える量。0 = OFF。Audio のあと、Color の前に適用": ["輝度をディザやトーンに変える量。0 = OFF。Audio のあと、Color の前に適用", "Convert luminance to dither or screen tones. 0 = Off. Applied after Audio and before Color."],
+  "輝度をディザやトーンに変える量。0 = OFF。既定の順では Novel のあと、Audio の前に適用": ["輝度をディザやトーンに変える量。0 = OFF。既定の順では Novel のあと、Audio の前に適用", "Convert luminance to dither or screen tones. 0 = Off. By default applied after Novel and before Audio."],
   "模様のセルサイズ (描画解像度の px)。ディザは 1 ドット、網点・線は 1 周期の大きさ": ["模様のセルサイズ (描画解像度の px)。ディザは 1 ドット、網点・線は 1 周期の大きさ", "Pattern cell size in render pixels: one dither dot or one screen period."],
   "格子・網点・線の角度 (度)。同心円には影響しない": ["格子・網点・線の角度 (度)。同心円には影響しない", "Grid, dot and line angle in degrees. Does not affect concentric rings."],
   "しきい値の偏り。0 = 中立、正 = 暗く、負 = 明るく": ["しきい値の偏り。0 = 中立、正 = 暗く、負 = 明るく", "Threshold bias: 0 = neutral, positive = darker, negative = lighter."],
@@ -15,27 +98,66 @@
   "トーンのインク色": ["トーンのインク色", "Tone ink color"],
   "トーンの紙色": ["トーンの紙色", "Tone paper color"],
   "0 = Ink/Paper の色。1 = 元の色を紙にして Ink を重ねる": ["0 = Ink/Paper の色。1 = 元の色を紙にして Ink を重ねる", "0 = Ink/Paper colors. 1 = use original colors as paper and overlay Ink."],
-  "tone.help": ["Tone は Audio のあとに適用。通常の Grad Map で再彩色できます。A BG = None / @gradmask の Grad Map は合成段のままです。", "Tone follows Audio and can be recolored with normal Grad Map. With A BG = None or @gradmask, Grad Map remains in the composite stage."],
+  "tone.help": ["Tone は Novel のあと、Audio の前に適用。通常の Grad Map で再彩色できます。A BG = None / @gradmask の Grad Map は合成段のままです。", "Tone follows Novel and comes before Audio. It can be recolored with normal Grad Map. With A BG = None or @gradmask, Grad Map remains in the composite stage."],
   "高さ": ["高さ", "Height"],
   "分け方": ["分け方", "Partition"],
   "凹凸": ["凹凸", "Relief"],
   "形": ["形", "Shape"],
-  "複製・場": ["複製・場", "Copies / Field"],
+  "複製・場": ["複製・場", "Copies & Field"],
   "Stack": ["Stack", "Stack"],
   "Build": ["Build", "Build"],
   "Chain": ["Chain", "Chain"],
   "組み立て": ["組み立て", "Build"],
   "絵の連鎖": ["絵の連鎖", "Chain"],
   "重ね方。Build = 高さ・分け方・形を組み立てる / Chain = 前の段の絵を次の段に貼る (従来の見え方)": ["重ね方。Build = 高さ・分け方・形を組み立てる / Chain = 前の段の絵を次の段に貼る (従来の見え方)", "Stack mode. Build combines height, partitions and shape; Chain maps each rendered image onto the next effect (legacy appearance)."],
+  "立体の輪郭線 (3D 段の最後に 1 回。深度の段差と折れ目から引く。Quality 欄の Outline = 画面全体とは別)": ["立体の輪郭線 (3D 段の最後に 1 回。深度の段差と折れ目から引く。Quality 欄の Outline = 画面全体とは別)", "Outline of the 3D object, drawn once after the 3D stage from depth steps and creases. Separate from the screen-wide Outline in Quality"],
+  "輪郭線の太さ (1〜4px)": ["輪郭線の太さ (1〜4px)", "Outline thickness (1-4 px)"],
+  "輪郭線の色": ["輪郭線の色", "Outline color"],
+  "面の向きによる陰影 (全 3D FX 共通の光)。正面向きの面は元の色のまま": ["面の向きによる陰影 (全 3D FX 共通の光)。正面向きの面は元の色のまま", "Shading by surface direction with one light shared by all 3D FX. Faces toward the camera keep their color"],
+  "光の向き 左右 (-1 = 左 / +1 = 右)。Shade / Spec / Rim が使う": ["光の向き 左右 (-1 = 左 / +1 = 右)。Shade / Spec / Rim が使う", "Light direction, horizontal (-1 left / +1 right). Used by Shade, Spec and Rim"],
+  "光の向き 上下 (-1 = 下 / +1 = 上)。Shade / Spec / Rim が使う": ["光の向き 上下 (-1 = 下 / +1 = 上)。Shade / Spec / Rim が使う", "Light direction, vertical (-1 down / +1 up). Used by Shade, Spec and Rim"],
+  "すき間・奥まった所を暗くする (簡易 AO。周りの 6 点の深度から)": ["すき間・奥まった所を暗くする (簡易 AO。周りの 6 点の深度から)", "Darken crevices and recesses (simple AO from 6 depth taps around each pixel)"],
+  "奥ほど霧の色に溶かす": ["奥ほど霧の色に溶かす", "Fade farther parts of the object into the fog color"],
+  "霧の色": ["霧の色", "Fog color"],
+  "霧のかかり始め (小さい = 手前から / 大きい = 奥から)": ["霧のかかり始め (小さい = 手前から / 大きい = 奥から)", "Where the fog starts (low = near / high = far)"],
+  "輪郭に沿って光る縁 (逆光)": ["輪郭に沿って光る縁 (逆光)", "Rim light along the silhouette (backlight)"],
+  "面の光沢 (ハイライト)": ["面の光沢 (ハイライト)", "Specular highlight on faces"],
+  "物体だけに掛かる色 (背景には掛けない)": ["物体だけに掛かる色 (背景には掛けない)", "Color applied to the object only, not the background"],
+  "Tint の色": ["Tint の色", "Tint color"],
   "画像フォルダを構成主義の配置で組む。取り込み済み・臨時ドロップのフォルダも選べます。": ["画像フォルダを構成主義の配置で組む。取り込み済み・臨時ドロップのフォルダも選べます。", "Arrange a folder of images in constructivist compositions, including imported and temporary dropped folders."],
   "FUDE と共有する構成: Axis / Hero / Grid / Frame / Diagonal / Stairs / Cross / Radial。": ["FUDE と共有する構成: Axis / Hero / Grid / Frame / Diagonal / Stairs / Cross / Radial。", "Shared FUDE compositions: Axis / Hero / Grid / Frame / Diagonal / Stairs / Cross / Radial."],
+  "Look は配置と投影 (Layout / Projection) だけを決め、Images 以降の値は全 Look 共通で切り替えても保持します。Random は構図を引き直すたび、直前と異なる Look を選びます。": ["Look は配置と投影 (Layout / Projection) だけを決め、Images 以降の値は全 Look 共通で切り替えても保持します。Random は構図を引き直すたび、直前と異なる Look を選びます。", "A Look sets only the layout and projection (Layout / Projection); everything from Images down is shared by all Looks and kept when switching. Random selects a different Look for each new arrangement."],
+  "今の配置 (Layout / Projection) を、選んでいる Look に上書き保存します。Clear で Look の元の値に戻します。保存した Look は Random・Auto でも使います。": ["今の配置 (Layout / Projection) を、選んでいる Look に上書き保存します。Clear で Look の元の値に戻します。保存した Look は Random・Auto でも使います。", "Overwrite the selected Look with the current layout (Layout / Projection). Clear restores the original Look. Saved Looks are also used by Random and Auto."],
+  "Look を選ぶと上書きできます": ["Look を選ぶと上書きできます", "Select a Look to overwrite it"],
   "Flat は画面に平らに、Iso は床と左右の壁に画像を貼ります。": ["Flat は画面に平らに、Iso は床と左右の壁に画像を貼ります。", "Flat places images on the screen. Iso places them on the floor and the two walls."],
   "1 枚を置く拍数。Redraw は構図全体の切替間隔。Drone も BPM に合わせて進みます。": ["1 枚を置く拍数。Redraw は構図全体の切替間隔。Drone も BPM に合わせて進みます。", "Beats per image, or per full arrangement in Redraw. Drone also advances at the current BPM."],
   "全部を置いたあと、次の構図まで保持する拍数。": ["全部を置いたあと、次の構図まで保持する拍数。", "Beats to hold the completed arrangement before composing the next one."],
   "Auto で構成プリセットを切り替える拍数。画像フォルダは変えません。": ["Auto で構成プリセットを切り替える拍数。画像フォルダは変えません。", "Beats between automatic composition presets. Keeps the selected image folder."],
   "Crop は切り抜き、Contain は縦横比を保って全体表示、Stretch は枠に合わせて伸縮。": ["Crop は切り抜き、Contain は縦横比を保って全体表示、Stretch は枠に合わせて伸縮。", "Crop fills the frame, Contain shows the whole image with its aspect ratio, Stretch fills by resizing."],
-  "余白の紙を表示。Off では画像の外側と透明な画素を透過します。": ["余白の紙を表示。Off では画像の外側と透明な画素を透過します。", "Show paper behind images and margins. Off keeps margins and transparent image pixels clear."],
+  "余白の紙を表示。Off では画像の外側を透過します。透過のある画像 (PNG など) は透明な所を抜き、Padding = 輪郭に沿った紙の縁、Frame = その外側の枠になります。": ["余白の紙を表示。Off では画像の外側を透過します。透過のある画像 (PNG など) は透明な所を抜き、Padding = 輪郭に沿った紙の縁、Frame = その外側の枠になります。", "Show the paper margin. Off makes the area outside the image transparent. Images with transparency (PNG etc.) are cut out: Padding becomes a paper border along the outline and Frame the line outside it."],
+  "配置の軸に沿って帯・線・棒・円・円弧・点を加えます。既定は Off。Look を切り替えても保持します。": ["配置の軸に沿って帯・線・棒・円・円弧・点を加えます。既定は Off。Look を切り替えても保持します。", "Add bands, lines, bars, circles, arcs and dots along the layout axis. Off by default; preserved when switching Looks."],
+  "図形の不透明度。0% は描画なし。": ["図形の不透明度。0% は描画なし。", "Shape opacity. 0% skips rendering."],
+  "図形の数。0% はなし、100% は最大 25 個。Place では Write Beats ごとに画像と図形を交互に 1 つずつ置きます。": ["図形の数。0% はなし、100% は最大 25 個。Place では Write Beats ごとに画像と図形を交互に 1 つずつ置きます。", "Shape density. 0% adds none; 100% adds up to 25. Place alternates shapes and images, one per Write Beats interval."],
+  "線の太さ (0.0 = 最細、1.0 = 最太)。主軸の帯は 4 倍、短い棒は 2 倍。": ["線の太さ (0.0 = 最細、1.0 = 最太)。主軸の帯は 4 倍、短い棒は 2 倍。", "Line width (0.0 = thinnest, 1.0 = thickest). The main band is 4 times wider; short bars are twice as wide."],
+  "Ink は黒、Accent は差し色・黒・紙、Palette は Look の差し色・紙・背景色、Constructivist は赤・黒・クリームを使います。": ["Ink は黒、Accent は差し色・黒・紙、Palette は Look の差し色・紙・背景色、Constructivist は赤・黒・クリームを使います。", "Ink uses black; Accent uses the accent color, black and paper; Palette uses the Look's accent, paper and background; Constructivist uses red, black and cream."],
+  "図形の種類。Mixed は帯・線・棒・円・円弧・点、Constructivist は帯・棒・三角・円・円弧・線、Bars は帯・線・棒だけ、Round は円・円弧・点だけ、Triangles は三角だけ。": ["図形の種類。Mixed は帯・線・棒・円・円弧・点、Constructivist は帯・棒・三角・円・円弧・線、Bars は帯・線・棒だけ、Round は円・円弧・点だけ、Triangles は三角だけ。", "Shape types. Mixed: band, line, bar, circle, arc, dot. Constructivist: band, bar, triangle, circle, arc, line. Bars: band, line, bar only. Round: circle, arc, dot only. Triangles: triangles only."],
+  "図形を置く軸。Axis は画像の配置の軸、Diagonal は画面中央を通る 45° の対角線、Orthogonal は軸を縦横のどちらかにそろえます。": ["図形を置く軸。Axis は画像の配置の軸、Diagonal は画面中央を通る 45° の対角線、Orthogonal は軸を縦横のどちらかにそろえます。", "Axis the shapes follow. Axis uses the image layout axis; Diagonal uses a 45\u00b0 line through the screen center; Orthogonal snaps the axis to horizontal or vertical."],
+  "円・三角・棒の大きさ (100% = 既定)。": ["円・三角・棒の大きさ (100% = 既定)。", "Size of circles, triangles and bars (100% = default)."],
+  "図形の傾きの刻み。Layout は Snap に従い、15° / 45° / 90° は図形だけをその刻みにそろえます。": ["図形の傾きの刻み。Layout は Snap に従い、15° / 45° / 90° は図形だけをその刻みにそろえます。", "Shape rotation step. Layout follows Snap; 15\u00b0 / 45\u00b0 / 90\u00b0 snap the shapes only."],
+  "図形ごとの傾きのばらつき。100% で最大 ±90° (Shape Snap の刻みに丸めます)。": ["図形ごとの傾きのばらつき。100% で最大 ±90° (Shape Snap の刻みに丸めます)。", "Per-shape rotation variation. 100% gives up to \u00b190\u00b0, rounded to the Shape Snap step."],
+  "Behind は図形を画像の背後に、Front は画像の上に重ねます。": ["Behind は図形を画像の背後に、Front は画像の上に重ねます。", "Behind puts shapes behind the images; Front overlays them on top."],
   "画像を読み込み中…": ["画像を読み込み中…", "Loading images…"],
+  "Source〜Projection の値をランダムに変える (Look を引き直し、配置・投影だけ当てる。Images 以降は変えない)": ["Source〜Projection の値をランダムに変える (Look を引き直し、配置・投影だけ当てる。Images 以降は変えない)", "Randomize Source to Projection (re-roll the Look and apply only its layout and projection; Images and below are kept)"],
+  "画像ごとの大きさのばらつき。0% は従来どおり、100% は各画像を 0.5〜2 倍にします。構図を引き直すまで固定。": ["画像ごとの大きさのばらつき。0% は従来どおり、100% は各画像を 0.5〜2 倍にします。構図を引き直すまで固定。", "Per-image size variation. 0% preserves the layout sizes; 100% scales each image by 0.5–2×. Fixed until the next arrangement."],
+  "画像ごとの縦横比のばらつき。100% は Aspect の 0.5〜2 倍。構図を引き直すまで固定。": ["画像ごとの縦横比のばらつき。100% は Aspect の 0.5〜2 倍。構図を引き直すまで固定。", "Per-image aspect variation. 100% scales Aspect by 0.5–2×. Fixed until the next arrangement."],
+  "画像ごとの傾きのばらつき。100% で最大 ±90°。Snap の刻みに従い、Off なら自由な角度になります。": ["画像ごとの傾きのばらつき。100% で最大 ±90°。Snap の刻みに従い、Off なら自由な角度になります。", "Per-image angle variation, up to ±90° at 100%. Follows Snap; Off allows free angles."],
+  "画像ごとの位置のずれ。100% で縦横それぞれ画面の高さの ±25%。構図を引き直すまで固定。": ["画像ごとの位置のずれ。100% で縦横それぞれ画面の高さの ±25%。構図を引き直すまで固定。", "Per-image position variation. At 100%, each axis can shift by ±25% of the screen height. Fixed until the next arrangement."],
+  "最大の 1 枚の大きさ。ほかの画像の大きさ (中央値) に対する倍率で、1.00 で同じ、2.00 で 2 倍。全 Look 共通で、Look を切り替えても保持します。": ["最大の 1 枚の大きさ。ほかの画像の大きさ (中央値) に対する倍率で、1.00 で同じ、2.00 で 2 倍。全 Look 共通で、Look を切り替えても保持します。", "Size of the largest image as a multiple of the other images (median): 1.00 = the same, 2.00 = twice. Shared by all Looks and preserved when switching Looks."],
+  "Hero の大きさのばらつき。100% で 0.5〜2 倍。構図を引き直すまで固定。": ["Hero の大きさのばらつき。100% で 0.5〜2 倍。構図を引き直すまで固定。", "Hero size variation. 100% scales it 0.5–2×. Fixed until the next arrangement."],
+  "画像の登場アニメーション。Off は従来どおり即時表示。Auto は床・横長の画像を中心からポップ、壁に立つ・縦長の画像を下から伸ばします。Pop / Grow / Fade / Drop は全画像に同じ動き。": ["画像の登場アニメーション。Off は従来どおり即時表示。Auto は床・横長の画像を中心からポップ、壁に立つ・縦長の画像を下から伸ばします。Pop / Grow / Fade / Drop は全画像に同じ動き。", "Entrance animation for images. Off shows them instantly as before. Auto pops floor / landscape images from the center and grows wall / portrait images up from the bottom. Pop / Grow / Fade / Drop apply the same motion to every image."],
+  "登場アニメーションの長さ (拍)。": ["登場アニメーションの長さ (拍)。", "Length of the entrance animation (beats)."],
+  "図形の登場アニメーション。Off は従来どおり即時表示。Auto は帯・線・棒・弧を端から描き、円・点・三角を中心からポップします。Draw は端から、Center は中心から両側へ伸び、Pop / Grow / Fade は画像と同じ動き。": ["図形の登場アニメーション。Off は従来どおり即時表示。Auto は帯・線・棒・弧を端から描き、円・点・三角を中心からポップします。Draw は端から、Center は中心から両側へ伸び、Pop / Grow / Fade は画像と同じ動き。", "Entrance animation for shapes. Off shows them instantly as before. Auto draws bands / lines / bars / arcs from one end and pops circles / dots / triangles from the center. Draw grows from one end, Center grows both ways from the middle, and Pop / Grow / Fade match the image motions."],
+  "図形の登場アニメーションの長さ (拍)。": ["図形の登場アニメーションの長さ (拍)。", "Length of the shape entrance animation (beats)."],
 
   "Columns": ["Columns", "Columns"],
   "格子の列数 (1〜16)。Tile は格子全体の繰り返し倍率": ["格子の列数 (1〜16)。Tile は格子全体の繰り返し倍率", "Number of grid columns (1–16). Tile repeats the entire grid."],
@@ -89,6 +211,102 @@
     "設定",
     "Settings"
   ],
+  "素材フォルダ (": [
+    "素材フォルダ (",
+    "Media folder ("
+  ],
+  ") のファイルを Claude Code が書き換えます。シェル・push・デプロイはしません。": [
+    ") のファイルを Claude Code が書き換えます。シェル・push・デプロイはしません。",
+    ") files are edited by Claude Code. No shell, push or deploy."
+  ],
+  "Claude Code を使えません (claude コマンドか素材フォルダが見つかりません)": [
+    "Claude Code を使えません (claude コマンドか素材フォルダが見つかりません)",
+    "Claude Code is unavailable (claude command or media folder not found)"
+  ],
+  "Claude Code を使えません (アプリ版だけの機能です)": [
+    "Claude Code を使えません (アプリ版だけの機能です)",
+    "Claude Code is unavailable (app only)"
+  ],
+  "依頼の宛先": [
+    "依頼の宛先",
+    "Request target"
+  ],
+  "依頼の宛先: このアプリで Claude Code を動かす / Reason Network で作業中のセッションへ送る": [
+    "依頼の宛先: このアプリで Claude Code を動かす / Reason Network で作業中のセッションへ送る",
+    "Request target: run Claude Code in this app / send to a working session over Reason Network"
+  ],
+  "このアプリで実行 (Claude Code)": [
+    "このアプリで実行 (Claude Code)",
+    "Run in this app (Claude Code)"
+  ],
+  "セッションの一覧を読み直す": [
+    "セッションの一覧を読み直す",
+    "Reload the session list"
+  ],
+  "セッションの一覧を読めません: ": [
+    "セッションの一覧を読めません: ",
+    "Cannot read the session list: "
+  ],
+  "送りました。返事を待っています…": [
+    "送りました。返事を待っています…",
+    "Sent. Waiting for a reply…"
+  ],
+  "書き換えがあれば Reload Page で反映します。": [
+    "書き換えがあれば Reload Page で反映します。",
+    "If files were edited, use Reload Page to apply them."
+  ],
+  "Grad / Blend プレビューバーを描き直す間隔 (拍)。長いほど軽い。Grad Map・Hue・Invert を変えたときとスロットを切り替えたときは、間隔を待たずに描き直す": [
+    "Grad / Blend プレビューバーを描き直す間隔 (拍)。長いほど軽い。Grad Map・Hue・Invert を変えたときとスロットを切り替えたときは、間隔を待たずに描き直す",
+    "How often the Grad / Blend preview bars are redrawn (beats). Longer is lighter. Changing Grad Map, Hue or Invert, or switching slots, redraws right away"
+  ],
+  "Pollock の量。0 より大きくすると現フレームを捕獲して徐々に描く (0 = 効果なし)": [
+    "Pollock の量。0 より大きくすると現フレームを捕獲して徐々に描く (0 = 効果なし)",
+    "Pollock amount. Above 0 it captures the current frame and paints it gradually (0 = off)"
+  ],
+  "Pollock の種類 (同時に掛けるのは 1 種類。詳細値は全種類で共通)": [
+    "Pollock の種類 (同時に掛けるのは 1 種類。詳細値は全種類で共通)",
+    "Pollock type (one at a time; the detail values are shared by all types)"
+  ],
+  "実行中…": [
+    "実行中…",
+    "Running…"
+  ],
+  "失敗: ": [
+    "失敗: ",
+    "Failed: "
+  ],
+  "書き換えたファイル: ": [
+    "書き換えたファイル: ",
+    "Edited files: "
+  ],
+  "素材の一覧は読み直しました。json などは Reload Page で反映します。": [
+    "素材の一覧は読み直しました。json などは Reload Page で反映します。",
+    "Media lists reloaded. Use Reload Page to apply JSON and other files."
+  ],
+  "終了コード ": [
+    "終了コード ",
+    "Exit code "
+  ],
+  "Claude Code への依頼": [
+    "Claude Code への依頼",
+    "Request to Claude Code"
+  ],
+  "例: presets/xxx.json の speed を 0.5 に (Cmd+Enter で送信)": [
+    "例: presets/xxx.json の speed を 0.5 に (Cmd+Enter で送信)",
+    "e.g. set speed in presets/xxx.json to 0.5 (Cmd+Enter to send)"
+  ],
+  "状態を保存してページを読み直す (書き換えたファイルを反映)": [
+    "状態を保存してページを読み直す (書き換えたファイルを反映)",
+    "Save the state and reload the page (applies edited files)"
+  ],
+  "開発者ツールを開く / 閉じる": [
+    "開発者ツールを開く / 閉じる",
+    "Open / close the developer tools"
+  ],
+  "Console: Claude Code に素材フォルダの微修正を頼む / 開発者ツール (アプリ版のみ)": [
+    "Console: Claude Code に素材フォルダの微修正を頼む / 開発者ツール (アプリ版のみ)",
+    "Console: ask Claude Code for small edits in the media folder / developer tools (app only)"
+  ],
   "設定 (右のパネルに表示 / もう一度押すと戻る)": [
     "設定 (右のパネルに表示 / もう一度押すと戻る)",
     "Show Settings in the side panel; click again to return"
@@ -121,13 +339,17 @@
     "Draw フリーズ (Space)",
     "Freeze animation (Space)"
   ],
-  "パラメータを保存値・初期値へリセット (R。スロットは保持)": [
-    "パラメータを保存値・初期値へリセット (R。スロットは保持)",
-    "Reset parameters to saved defaults (R); keep slots"
+  "A+B = 最後に読んだプリセットを読み直す (無ければ保存値・初期値へ) / Slot A・B = そのスロットをリセット (R)": [
+    "A+B = 最後に読んだプリセットを読み直す (無ければ保存値・初期値へ) / Slot A・B = そのスロットをリセット (R)",
+    "A+B: reload the last loaded preset (or reset to saved defaults) / Slot A or B: reset that slot (R)"
   ],
-  "IMAGON / Manga をクリア + Pan・Zoom リセット + 初期フレームへ (C)": [
-    "IMAGON / Manga をクリア + Pan・Zoom リセット + 初期フレームへ (C)",
-    "Clear IMAGON / Manga, reset Pan / Zoom and return to the first frame (C)"
+  "html.undoRow": [
+    "Undo / <kbd>Cmd/Ctrl + Shift + Z</kbd>・<kbd>Cmd/Ctrl + Y</kbd> Redo。保存プリセットの削除は Undo で戻せる (上書きは戻らない)",
+    "Undo / <kbd>Cmd/Ctrl + Shift + Z</kbd> or <kbd>Cmd/Ctrl + Y</kbd> Redo. Deleting a saved preset can also be undone (overwrites are not)"
+  ],
+  "IMAGON / Manga をクリア + Pan・Zoom リセット + 初期フレームへ (A+B 選択中の Backspace)": [
+    "IMAGON / Manga をクリア + Pan・Zoom リセット + 初期フレームへ (A+B 選択中の Backspace)",
+    "Clear IMAGON / Manga, reset Pan / Zoom and return to the first frame (Backspace with A+B selected)"
   ],
   "全スロットをなしにして全パラメータをリセット (Esc。Live Lock 中は無効)": [
     "全スロットをなしにして全パラメータをリセット (Esc。Live Lock 中は無効)",
@@ -145,9 +367,13 @@
     "検索…",
     "Search…"
   ],
-  "アクティブスロットの形式": [
-    "アクティブスロットの形式",
-    "Active slot format"
+  "素材 (動画・画像フォルダ) の一覧を読み直す": [
+    "素材 (動画・画像フォルダ) の一覧を読み直す",
+    "Reload the media lists (movies and image folders)"
+  ],
+  "素材の一覧を読み直しました": [
+    "素材の一覧を読み直しました",
+    "Media lists reloaded"
   ],
   "新規": [
     "新規",
@@ -161,9 +387,9 @@
     "Crossfade / Blend / Auto mode の現在値をデフォルトとして保存",
     "Save Crossfade / Blend / Auto mode as defaults"
   ],
-  "保存したデフォルトを削除して初期値へ戻す": [
-    "保存したデフォルトを削除して初期値へ戻す",
-    "Delete saved defaults and restore original values"
+  "保存したデフォルトへ戻す (保存が無ければ初期値)": [
+    "保存したデフォルトへ戻す (保存が無ければ初期値)",
+    "Restore saved defaults, or original values if none are saved"
   ],
   "Normal=通常クロスフェード, 他はブレンドモード (Opacity で適用強度)": [
     "Normal=通常クロスフェード, 他はブレンドモード (Opacity で適用強度)",
@@ -228,10 +454,6 @@
   "いまの Look・文字の出どころ・版面をこの Visual のデフォルトとして保存": [
     "いまの Look・文字の出どころ・版面をこの Visual のデフォルトとして保存",
     "Save this Look, text source and layout as this Visual's defaults"
-  ],
-  "ライブ調整を捨てて「デフォルト保存」した内容へ戻す (保存が無ければ初期値)": [
-    "ライブ調整を捨てて「デフォルト保存」した内容へ戻す (保存が無ければ初期値)",
-    "Restore saved defaults, or original values if none are saved"
   ],
   "表示する文字 (改行可)。入力すると Custom に切り替わる": [
     "表示する文字 (改行可)。入力すると Custom に切り替わる",
@@ -577,9 +799,9 @@
     "現在のパラメータ値をこのシェーダのデフォルトとして保存(次回そのシェーダを呼ぶと反映)",
     "Save these parameters as this shader's defaults for future loads"
   ],
-  "保存したデフォルトを削除してシェーダ本来の値へ戻す": [
-    "保存したデフォルトを削除してシェーダ本来の値へ戻す",
-    "Delete saved defaults and restore this shader's original values"
+  "保存したデフォルトへ戻す (保存が無ければシェーダ本来の値)": [
+    "保存したデフォルトへ戻す (保存が無ければシェーダ本来の値)",
+    "Restore saved defaults, or this shader's original values if none are saved"
   ],
   "現在の値をデフォルトとして保存": [
     "現在の値をデフォルトとして保存",
@@ -653,25 +875,49 @@
     "円筒の本棚タワーの中を巡る。カメラ (距離・画角・上下の振れ・高さ・傾き)、光 (方位・仰角・主光源・環境光・階段の光・霧・背表紙の色)、棚の形 (本の隙間・幅・高さ・棚の間隔・階段の勾配・中央の柱) を変えられる。形の列は動かして止めると作り直す。光と色の列は通常表示 (Slot A・Dark OFF) だけに効く。Shift で Dark。",
     "Explore a cylindrical library tower. Adjust camera, lighting and shelf geometry. Geometry rebuilds when you stop dragging; light and color apply in Slot A with Dark off. Shift toggles Dark."
   ],
-  "流れ場に乗って舞う紙片の群れ。表=ブルー / 裏=クローム。数・大きさ・広がり、流れ・はためき・回転・ねじれ・反り、カメラ (距離・高さ・回遊)、遠近のかすみ、面の色を変えられる。背景色は Option のスポイトで入れる。": [
-    "流れ場に乗って舞う紙片の群れ。表=ブルー / 裏=クローム。数・大きさ・広がり、流れ・はためき・回転・ねじれ・反り、カメラ (距離・高さ・回遊)、遠近のかすみ、面の色を変えられる。背景色は Option のスポイトで入れる。",
-    "Paper pieces drift through a flow field, blue in front and chrome behind. Adjust count, scale, spread, motion, camera, haze and colors. Use Option eyedropper for background color."
+  "流れ場に乗って舞う紙片の群れ。表=ブルー / 裏=クローム。数・大きさ・広がり、流れ・はためき・回転・ねじれ・反り、カメラ (距離・高さ・回遊)、遠近のかすみ、面の色を変えられる。": [
+    "流れ場に乗って舞う紙片の群れ。表=ブルー / 裏=クローム。数・大きさ・広がり、流れ・はためき・回転・ねじれ・反り、カメラ (距離・高さ・回遊)、遠近のかすみ、面の色を変えられる。",
+    "Paper pieces drift through a flow field, blue in front and chrome behind. Adjust count, scale, spread, motion, camera, haze and colors."
+  ],
+  "上下左右の辺・四隅・中心に字を置くシンメトリーなフレーム。お札のような地紋 (ギョーシェ)・円・線を描き、拍に合わせて字をスクランブルしながら打ち替える。中心は大きな hero の字。": [
+    "上下左右の辺・四隅・中心に字を置くシンメトリーなフレーム。お札のような地紋 (ギョーシェ)・円・線を描き、拍に合わせて字をスクランブルしながら打ち替える。中心は大きな hero の字。",
+    "A symmetric frame with characters on the edges, corners and center. Guilloche patterns, circles and lines are drawn, and the characters are scrambled and retyped on each beat. A large hero character sits at the center."
+  ],
+  "SVG のパスを頂点にして、頂点シェーダで動かす・押し出す。翼の付け根を支点に羽がポーズで羽ばたく (文字は静止)。": [
+    "SVG のパスを頂点にして、頂点シェーダで動かす・押し出す。翼の付け根を支点に羽がポーズで羽ばたく (文字は静止)。",
+    "Turns SVG paths into vertices and moves or extrudes them in the vertex shader. Feathers flap in poses around the wing root; the lettering stays still."
   ],
   "入力した文字を、穴の開いた有機的な塊に押し出して回す。文字は溶けてつながり (Smooth / Merge / Melt X)、太いところにボロノイの穴が開き (Holes)、横へヒレ (Fins)、奥と手前に重なるヒレ層 (Layers)、下へ枝分かれする根 (Tendrils) が伸びる。Style で 読める / 既定 / 紋章 をまとめて切り替え。Material は マット (石膏)・クローム・黒クローム・赤など (Surface = 石膏像の肌: 細かいざらつき・気泡の穴・粉っぽい柔らかな陰。Matte で入る)、Texture で images/ の画像を正面・三面・映り込みに貼れる。Tilt 60° 前後で寝かせた見え方になる。beat モードは Spin Step で拍ごとに回り、Kick で拍に膨らむ。Reverse で逆回転、Random Rev でランダムな拍数 (2〜16 拍) ごとに反転 (どちらも拍の頭で切り替わる)、Attack Rev で音のアタックを拾うたびにその場で反転 (音声入力が要る。拾う音は Audio の Attack / プリセットで決まる)。Typing を On にすると presets/chrometype.md の文字列を 1 字ずつ打ち、全文にすると打たずに Hold 拍ごとに丸ごと入れ替える (beat モードは拍に合わせ、drone モードは時間で。Rate = 速さ / Hold = 打ち終えて止まる拍数 / End = 消し方 / Morph = 1 字ごとに形を溶かしてつなぐ時間 (1 字の間隔に対する %、0 で切り替え))。": [
     "入力した文字を、穴の開いた有機的な塊に押し出して回す。文字は溶けてつながり (Smooth / Merge / Melt X)、太いところにボロノイの穴が開き (Holes)、横へヒレ (Fins)、奥と手前に重なるヒレ層 (Layers)、下へ枝分かれする根 (Tendrils) が伸びる。Style で 読める / 既定 / 紋章 をまとめて切り替え。Material は マット (石膏)・クローム・黒クローム・赤など (Surface = 石膏像の肌: 細かいざらつき・気泡の穴・粉っぽい柔らかな陰。Matte で入る)、Texture で images/ の画像を正面・三面・映り込みに貼れる。Tilt 60° 前後で寝かせた見え方になる。beat モードは Spin Step で拍ごとに回り、Kick で拍に膨らむ。Reverse で逆回転、Random Rev でランダムな拍数 (2〜16 拍) ごとに反転 (どちらも拍の頭で切り替わる)、Attack Rev で音のアタックを拾うたびにその場で反転 (音声入力が要る。拾う音は Audio の Attack / プリセットで決まる)。Typing を On にすると presets/chrometype.md の文字列を 1 字ずつ打ち、全文にすると打たずに Hold 拍ごとに丸ごと入れ替える (beat モードは拍に合わせ、drone モードは時間で。Rate = 速さ / Hold = 打ち終えて止まる拍数 / End = 消し方 / Morph = 1 字ごとに形を溶かしてつなぐ時間 (1 字の間隔に対する %、0 で切り替え))。",
     "Extrude text into rotating organic forms. Smooth / Merge / Melt X join letters; Holes, Fins, Layers and Tendrils shape them. Style sets legibility; Material and Texture set the surface. Tilt near 60° lays text down. Spin Step and Kick follow beats. Reverse, Random Rev and Attack Rev change direction. Typing reads presets/chrometype.md character by character or as full text; Rate, Hold, End and Morph control timing and transitions."
   ],
-  "保存したデフォルトに戻す (保存がなければ初期値)": [
-    "保存したデフォルトに戻す (保存がなければ初期値)",
-    "Restore saved defaults, or original values if none are saved"
-  ],
   "パラメータをランダムに変える (文字・書体・材質・テクスチャ・大きさは変えない)": [
     "パラメータをランダムに変える (文字・書体・材質・テクスチャ・大きさは変えない)",
     "Randomize parameters; keep text, font, material, texture and size"
   ],
-  "Aratana などの書体で、ドゥルーズの引用をスイス・タイポグラフィのグリッドに組み、ランダムな記号や英数字がスクランブルしながら確定していくグリッチタイピングで打ち続ける。引用ごとに Layout (Hero / Column / Stack / Split / Rotate) を組み替える。": [
-    "Aratana などの書体で、ドゥルーズの引用をスイス・タイポグラフィのグリッドに組み、ランダムな記号や英数字がスクランブルしながら確定していくグリッチタイピングで打ち続ける。引用ごとに Layout (Hero / Column / Stack / Split / Rotate) を組み替える。",
-    "Set Deleuze quotes in Swiss-style grids with fonts such as Aratana. Random symbols scramble into each character. Layout changes between quotes."
+  "Aratana などの書体で、Nick Land「Cybergothic」(Source でドゥルーズの引用にも切替) をスイス・タイポグラフィのグリッドに組み、ランダムな記号や英数字がスクランブルしながら確定していくグリッチタイピングで打ち続ける。引用ごとに Layout (Hero / Column / Stack / Split / Rotate) を組み替える。": [
+    "Aratana などの書体で、Nick Land「Cybergothic」(Source でドゥルーズの引用にも切替) をスイス・タイポグラフィのグリッドに組み、ランダムな記号や英数字がスクランブルしながら確定していくグリッチタイピングで打ち続ける。引用ごとに Layout (Hero / Column / Stack / Split / Rotate) を組み替える。",
+    "Set Nick Land's \"Cybergothic\" (or Deleuze quotes via Source) in Swiss-style grids with fonts such as Aratana. Random symbols scramble into each character. Layout (Hero / Column / Stack / Split / Rotate) changes between quotes."
+  ],
+  "大きさのばらつき (0 = 全部 Pop Size / 1 = 1px〜Pop Size でランダム / 2 = 1px〜Pop Size の 4 倍でランダム)": [
+    "大きさのばらつき (0 = 全部 Pop Size / 1 = 1px〜Pop Size でランダム / 2 = 1px〜Pop Size の 4 倍でランダム)",
+    "Size variation (0 = all Pop Size / 1 = random 1px to Pop Size / 2 = random 1px to 4x Pop Size)"
+  ],
+  "形のばらつき (0 = 全部 Pop Sides / 上げるほど、その割合の図形が 2〜12 角のランダムな形になる)": [
+    "形のばらつき (0 = 全部 Pop Sides / 上げるほど、その割合の図形が 2〜12 角のランダムな形になる)",
+    "Shape variation (0 = all Pop Sides / higher = more shapes become random 2 to 12-sided polygons)"
+  ],
+  "表示中の動画の設定として保存。次にその動画を選んだときに反映": [
+    "表示中の動画の設定として保存。次にその動画を選んだときに反映",
+    "Save as this video's settings; applied the next time it is selected"
+  ],
+  "全体 (どの動画にも共通) の設定として保存。動画ごとの保存が無い動画に反映": [
+    "全体 (どの動画にも共通) の設定として保存。動画ごとの保存が無い動画に反映",
+    "Save as the shared setting for all videos. Applies to videos without their own saved setting"
+  ],
+  "表示中の動画の保存設定を消して、全体の値 (保存が無ければ初期値) へ戻す": [
+    "表示中の動画の保存設定を消して、全体の値 (保存が無ければ初期値) へ戻す",
+    "Delete this video's saved settings and return to the shared values (or original values)"
   ],
   "パラメータをランダムに変える (文字・書体・大きさは変えない)": [
     "パラメータをランダムに変える (文字・書体・大きさは変えない)",
@@ -684,6 +930,14 @@
   "パラメータをランダムに変える (色は変えない)": [
     "パラメータをランダムに変える (色は変えない)",
     "Randomize parameters; keep colors"
+  ],
+  "パラメータをランダムに変える (文字・書体は変えない)": [
+    "パラメータをランダムに変える (文字・書体は変えない)",
+    "Randomize parameters (text and typefaces are kept)"
+  ],
+  "パラメータをランダムに変える": [
+    "パラメータをランダムに変える",
+    "Randomize parameters"
   ],
   "入力した文字の骨格を取り出し、筆で書き直す。太さ・はらい・かすれ・にじみは全部ライブで動く。Write=Loop で一画ずつ書いていく (C で一画目へ)。Ease は 1 画の、Ease All は文章全体の速度カーブで、強さは Ease Pow。Beat Write で A: Beat ごとに 1 筆 / B: 1 文字 / C: 全文字列 を選べる (間隔は Beat Rate、Attack を上げるとその拍の中で筆で書く)。beat モードは Bar Beats (既定 4 拍) の中で全部を書き切って次のセットへ移る (Off は C と同じ。A / B は Beat Rate で進み、収まらなければ詰める)。drone モードは選んだとおりで、Off は Write の設定で書く。Text Pick で Word Set (1 行 1 文字列、/ で改行。空なら既定のセット) からランダムか順番に読む。Exit でフェード / 一気に消える / 1 筆・1 文字ずつ を選ぶ。Color で指定色 / セットから選ぶ / セットからランダム / 完全ランダム を選ぶ。1 筆・1 文字ずつは Beat Write の A / B で効き、書いた順に消えて、消えきった拍で次のセットが始まる。C や Off ではフェードになる。Set Trans を入れると、セットが変わるときに Transition が掛かる (演出は Trans Style、既定は Mix の設定)。このとき文字は Exit に関わらず切替まで残る。beat モードのフェードも切替まで文字を残す。Reseed=毎回変える なら周回・C・読込のたびに Seed を引き直して別の書きぶりになる (幅は Vary)。気に入ったら Reseed を固定にするとその Seed で止まる。Style で楷書 / 行書 / 草書 / 隷書 / 篆書 のパラメータと筆運び (Ease・画の間・速さのばらつき) をまとめて入れられる (そのあと個別に動かせる)。Font はこの端末で使えるものだけ出る。Layout は横組 / 縦組 / ランダム配置と、それをセットごとに選び直す毎回ランダムで、ランダム配置は Placement=構成 ならポスターの型 16 種で組む (大きい字は画面の外へ出る)。1 文字ごとの位置・ずらし・傾き・大きさも指定できる (Size Min と Max を離すと大きさがばらける)。Aspect は文字の縦横比で、Aspect Rand / Slant Rand で 1 文字ごとにばらせる。Random Unit で書体・フォント・筆・配置の変わる単位を 1 文字ごと / 1 セットごと (文章を 1 回書く間) から選ぶ。セットは Reseed=毎回変える なら文章を 1 回書くごとに切り替わる。線が崩れる書体は Smooth / Spur / Merge で骨格を調整する。Random は筆・毛・墨だけを引き直す。": [
     "入力した文字の骨格を取り出し、筆で書き直す。太さ・はらい・かすれ・にじみは全部ライブで動く。Write=Loop で一画ずつ書いていく (C で一画目へ)。Ease は 1 画の、Ease All は文章全体の速度カーブで、強さは Ease Pow。Beat Write で A: Beat ごとに 1 筆 / B: 1 文字 / C: 全文字列 を選べる (間隔は Beat Rate、Attack を上げるとその拍の中で筆で書く)。beat モードは Bar Beats (既定 4 拍) の中で全部を書き切って次のセットへ移る (Off は C と同じ。A / B は Beat Rate で進み、収まらなければ詰める)。drone モードは選んだとおりで、Off は Write の設定で書く。Text Pick で Word Set (1 行 1 文字列、/ で改行。空なら既定のセット) からランダムか順番に読む。Exit でフェード / 一気に消える / 1 筆・1 文字ずつ を選ぶ。Color で指定色 / セットから選ぶ / セットからランダム / 完全ランダム を選ぶ。1 筆・1 文字ずつは Beat Write の A / B で効き、書いた順に消えて、消えきった拍で次のセットが始まる。C や Off ではフェードになる。Set Trans を入れると、セットが変わるときに Transition が掛かる (演出は Trans Style、既定は Mix の設定)。このとき文字は Exit に関わらず切替まで残る。beat モードのフェードも切替まで文字を残す。Reseed=毎回変える なら周回・C・読込のたびに Seed を引き直して別の書きぶりになる (幅は Vary)。気に入ったら Reseed を固定にするとその Seed で止まる。Style で楷書 / 行書 / 草書 / 隷書 / 篆書 のパラメータと筆運び (Ease・画の間・速さのばらつき) をまとめて入れられる (そのあと個別に動かせる)。Font はこの端末で使えるものだけ出る。Layout は横組 / 縦組 / ランダム配置と、それをセットごとに選び直す毎回ランダムで、ランダム配置は Placement=構成 ならポスターの型 16 種で組む (大きい字は画面の外へ出る)。1 文字ごとの位置・ずらし・傾き・大きさも指定できる (Size Min と Max を離すと大きさがばらける)。Aspect は文字の縦横比で、Aspect Rand / Slant Rand で 1 文字ごとにばらせる。Random Unit で書体・フォント・筆・配置の変わる単位を 1 文字ごと / 1 セットごと (文章を 1 回書く間) から選ぶ。セットは Reseed=毎回変える なら文章を 1 回書くごとに切り替わる。線が崩れる書体は Smooth / Spur / Merge で骨格を調整する。Random は筆・毛・墨だけを引き直す。",
@@ -725,21 +979,9 @@
     "縦の周期 (横に対する %)",
     "Vertical cycle length relative to horizontal (%)"
   ],
-  "現在のフォルダ・送り拍・順序・フィットをデフォルトとして保存": [
-    "現在のフォルダ・送り拍・順序・フィットをデフォルトとして保存",
-    "Save folder, beat interval, order and fit as defaults"
-  ],
-  "いまの設定 (Order / Beats / Fit / Trans / Style) を選択中のフォルダ/画像に保存。次に選んだとき自動で適用される (md と同方式)": [
-    "いまの設定 (Order / Beats / Fit / Trans / Style) を選択中のフォルダ/画像に保存。次に選んだとき自動で適用される (md と同方式)",
-    "Save Order / Beats / Fit / Trans / Style for this folder or image; apply on its next load"
-  ],
-  "このフォルダ/画像の保存設定を削除": [
-    "このフォルダ/画像の保存設定を削除",
-    "Delete saved settings for this folder or image"
-  ],
-  "beat モード時に何拍ごとに次の画像へ送るか (drone モードでは自動送りなし)": [
-    "beat モード時に何拍ごとに次の画像へ送るか (drone モードでは自動送りなし)",
-    "Beats between images; no automatic advance in drone mode"
+  "何拍ごとに次の画像へ送るか (drone モードでは Drone Every が 0 のときだけ)": [
+    "何拍ごとに次の画像へ送るか (drone モードでは Drone Every が 0 のときだけ)",
+    "Beats per image advance (in drone mode, only when Drone Every is 0)"
   ],
   "Sequential/Random=自動送り / Single=自動送りなし (Prev/Next で選んだ 1 枚を固定表示)": [
     "Sequential/Random=自動送り / Single=自動送りなし (Prev/Next で選んだ 1 枚を固定表示)",
@@ -833,17 +1075,65 @@
     "画像の縁のぼかし (%)。画像の外は透明",
     "Edge softness (%); outside the image is transparent"
   ],
-  "Drone の基本ズーム (%)": [
-    "Drone の基本ズーム (%)",
-    "Base Drone zoom (%)"
+  "Drone の基本ズーム。0.0 で等倍、+ で寄り (1.0 で 1.6 倍)、- で引き (-1.0 で 0.4 倍、余白は透明)": [
+    "Drone の基本ズーム。0.0 で等倍、+ で寄り (1.0 で 1.6 倍)、- で引き (-1.0 で 0.4 倍、余白は透明)",
+    "Base Drone zoom. 0.0 is 1x, + zooms in (1.0 = 1.6x), - zooms out (-1.0 = 0.4x, margins transparent)"
   ],
   "Drone の寄り引きの振れ幅 (%)": [
     "Drone の寄り引きの振れ幅 (%)",
     "Drone zoom range (%)"
   ],
+  "全フォルダ共通の値 (C009) として保存 (表示中のフォルダ / 画像・Order / Beats / Fit / Trans / Look / Drone)。どのフォルダを開いてもこの値が当たる": [
+    "全フォルダ共通の値 (C009) として保存 (表示中のフォルダ / 画像・Order / Beats / Fit / Trans / Look / Drone)。どのフォルダを開いてもこの値が当たる",
+    "Save as the value shared by all folders (C009), including the shown folder / image, Order / Beats / Fit / Trans / Look / Drone; every folder uses it"
+  ],
+  "ライブ調整を捨てて保存値 (無ければ初期値) へ戻す": [
+    "ライブ調整を捨てて保存値 (無ければ初期値) へ戻す",
+    "Discard live changes and return to the saved values (or factory values)"
+  ],
+  "保存設定を消して全体の値へ戻しました: ": [
+    "保存設定を消して全体の値へ戻しました: ",
+    "Saved settings deleted, back to the global values: "
+  ],
   "Drone の漂いの大きさ (%)": [
     "Drone の漂いの大きさ (%)",
     "Drone drift range (%)"
+  ],
+  "Drone モードの動き (ズーム・パン・傾き) の量と速さ。0 で従来どおり": [
+    "Drone モードの動き (ズーム・パン・傾き) の量と速さ。0 で従来どおり",
+    "Drone motion (zoom, pan, tilt) amount and speed; 0 keeps the previous look"
+  ],
+  "Drone のポーズ間の移動のイージング。0 でなめらか、1 で素早く動いて長く留まる": [
+    "Drone のポーズ間の移動のイージング。0 でなめらか、1 で素早く動いて長く留まる",
+    "Easing between Drone poses; 0 is smooth, 1 moves quickly and rests longer"
+  ],
+  "Drone のばらつき。区間の長さ・送りの間隔・振れ幅。0 で毎回同じ": [
+    "Drone のばらつき。区間の長さ・送りの間隔・振れ幅。0 で毎回同じ",
+    "Drone variation in segment length, advance interval and range; 0 repeats exactly"
+  ],
+  "Drone モードの自動送りの平均間隔 (秒)。Beat は Every Beats の拍で送る": [
+    "Drone モードの自動送りの平均間隔 (秒)。Beat は Every Beats の拍で送る",
+    "Average seconds between Drone auto-advances; Beat advances by Every Beats"
+  ],
+  "Drone の自動送りで画像が替わるときの演出。Random は毎回選ぶ": [
+    "Drone の自動送りで画像が替わるときの演出。Random は毎回選ぶ",
+    "Effect when Drone auto-advance changes the image; Random picks each time"
+  ],
+  "Drone のカメラを拍に合わせる。Drone = drone モードで / Drone+Beat = beat モードでもカメラを動かす / Off = 拍に依らない": [
+    "Drone のカメラを拍に合わせる。Drone = drone モードで / Drone+Beat = beat モードでもカメラを動かす / Off = 拍に依らない",
+    "Sync the Drone camera to the beat. Drone = in drone mode / Drone+Beat = also move the camera in beat mode / Off = free-running"
+  ],
+  "拍に合わせるとき、何拍ごとに次のポーズへ移るか": [
+    "拍に合わせるとき、何拍ごとに次のポーズへ移るか",
+    "When synced, how many beats per camera pose"
+  ],
+  "Drone のカメラを拍に合わせる": [
+    "Drone のカメラを拍に合わせる",
+    "Sync the Drone camera to the beat"
+  ],
+  "画像の外。Clear = 透明 (従来) / Mirror = 上下左右に反転した画像を並べる": [
+    "画像の外。Clear = 透明 (従来) / Mirror = 上下左右に反転した画像を並べる",
+    "Outside the image. Clear = transparent (as before) / Mirror = flipped copies on every side"
   ],
   "画像を切り替えるときの内蔵クロスフェードの長さ (Trans がカット以外のとき)": [
     "画像を切り替えるときの内蔵クロスフェードの長さ (Trans がカット以外のとき)",
@@ -1229,9 +1519,9 @@
     "抽出色でもう片方のスロットを再彩色 (Grad Map より先に適用)",
     "Recolor the other slot with sampled colors, before Grad Map"
   ],
-  "正=B を A のパレットへ / 負=A を B のパレットへ / 0=なし (ホットキー: A = アクティブスロットへ適用)": [
-    "正=B を A のパレットへ / 負=A を B のパレットへ / 0=なし (ホットキー: A = アクティブスロットへ適用)",
-    "Positive: map B to A's palette. Negative: map A to B. 0: off. A applies to the active slot."
+  "Slot A / B 選択中: 正 = 選んだスロットをもう片方のパレットへ / 負 = もう片方を選んだスロットのパレットへ。A+B: 正 = B を A のパレットへ / 負 = A を B のパレットへ。0 = なし": [
+    "Slot A / B 選択中: 正 = 選んだスロットをもう片方のパレットへ / 負 = もう片方を選んだスロットのパレットへ。A+B: 正 = B を A のパレットへ / 負 = A を B のパレットへ。0 = なし",
+    "With Slot A / B selected: positive maps the selected slot to the other's palette, negative maps the other slot to the selected one's. A+B: positive maps B to A, negative maps A to B. 0: off."
   ],
   "自然な彩度: 低彩度ほど強く持ち上げ、既に鮮やかな色とハイライトは保護(負で控えめに脱色)": [
     "自然な彩度: 低彩度ほど強く持ち上げ、既に鮮やかな色とハイライトは保護(負で控えめに脱色)",
@@ -1268,6 +1558,14 @@
   "表示する項目 (隠した項目の値もそのまま掛かる)": [
     "表示する項目 (隠した項目の値もそのまま掛かる)",
     "Visible controls; hidden settings still apply"
+  ],
+  "ON の間だけ Visual タブの Shader / Code / Movie のタイル右上に × を出す (取り込んだ動画は保存ごと削除、ほかは一覧から隠す)": [
+    "ON の間だけ Visual タブの Shader / Code / Movie のタイル右上に × を出す (取り込んだ動画は保存ごと削除、ほかは一覧から隠す)",
+    "While on, shows a × at the top right of Shader / Code / Movie tiles in the Visual tab (imported videos are deleted with their data; others are only hidden from the list)"
+  ],
+  "Delete Mode の × で隠した Shader / Code / Movie を Visual タブへ戻す (全端末で共通)": [
+    "Delete Mode の × で隠した Shader / Code / Movie を Visual タブへ戻す (全端末で共通)",
+    "Restore Shader / Code / Movie items hidden with the Delete Mode × to the Visual tab (shared by all devices)"
   ],
   "色相の帯ごとに色相を回す": [
     "色相の帯ごとに色相を回す",
@@ -1513,9 +1811,17 @@
     "光源が回る速さ (0 = 止める)",
     "Light rotation speed (0 = stop)"
   ],
-  "小説化: 画面を字のマス目に割り、明るさに応じて C007 の本文の字で描き直す。3D FX の前に掛かるので紙の柄として一緒に折れる": [
-    "小説化: 画面を字のマス目に割り、明るさに応じて C007 の本文の字で描き直す。3D FX の前に掛かるので紙の柄として一緒に折れる",
-    "Novel: redraw brightness as a grid of characters from C007 text. Applied before 3D FX, so it folds with the paper."
+  "小説化: 画面を字のマス目に割り、明るさに応じて C007 の本文の字で描き直す。既定の順では FB の残像の取り込みのあと、Tone の前に掛かる": [
+    "小説化: 画面を字のマス目に割り、明るさに応じて C007 の本文の字で描き直す。既定の順では FB の残像の取り込みのあと、Tone の前に掛かる",
+    "Novel: redraw brightness as a grid of characters from C007 text. By default applied after the feedback trail capture and before Tone."
+  ],
+  "字に使う本文。C007 = 既定の本文 / Le Petit Prince など = 共有の本文 (presets/ の md。公開版などで読めなければ C007)": [
+    "字に使う本文。C007 = 既定の本文 / Le Petit Prince など = 共有の本文 (presets/ の md。公開版などで読めなければ C007)",
+    "Text used for the characters. C007 = default text; Le Petit Prince etc. = shared texts (md files in presets/; C007 where they cannot be read)"
+  ],
+  "字に使う本文。C007 = 既定の本文 / Le Petit Prince など = 共有の本文 (読めない配信では C007)": [
+    "字に使う本文。C007 = 既定の本文 / Le Petit Prince など = 共有の本文 (読めない配信では C007)",
+    "Text used for the characters. C007 = default text; Le Petit Prince etc. = shared texts (C007 where unreadable)"
   ],
   "字の大きさ (マスの大きさ)": [
     "字の大きさ (マスの大きさ)",
@@ -1533,8 +1839,8 @@
     "本文が流れる速さ (0 = 止める)",
     "Text scroll speed (0 = stop)"
   ],
-  "地: 0 = Slot A 背景色 (Option のカラーサークル / スポイトで変わる色) / 1 = 元の画面": [
-    "地: 0 = Slot A 背景色 (Option のカラーサークル / スポイトで変わる色) / 1 = 元の画面",
+  "地: 0 = Slot A 背景色 / 1 = 元の画面": [
+    "地: 0 = Slot A 背景色 / 1 = 元の画面",
     "Background: 0 = Slot A background color; 1 = source image"
   ],
   "1 = 縦組み (右から左へ) / 0 = 横組み": [
@@ -1581,18 +1887,6 @@
     "3D の形を残す量: 元のシェーダの深度 (3D Mode) から面の向きを出して字に陰影をつけ、深度の段に輪郭線を引き、物体の外の字を沈める (深度を出すシェーダ + FX の 3D Depth が 0 より大きいとき)",
     "Preserve 3D form with depth-based shading, contour lines and dimmed outside text; requires depth and 3D Depth > 0"
   ],
-  "Pollock をオン / オフ (量と詳細値は保持)": [
-    "Pollock をオン / オフ (量と詳細値は保持)",
-    "Turn Pollock on or off (keep amount and detail settings)"
-  ],
-  "Pollock の種類 (詳細値は全種類で共通)": [
-    "Pollock の種類 (詳細値は全種類で共通)",
-    "Pollock type (all types share the detail settings)"
-  ],
-  "Pollock の量。オンのとき現フレームを捕獲して徐々に描く (0 = 効果なし)": [
-    "Pollock の量。オンのとき現フレームを捕獲して徐々に描く (0 = 効果なし)",
-    "Pollock amount: capture the frame and gradually paint it when on (0 = no effect)"
-  ],
   "筆の太さ (0.5 = 従来)": [
     "筆の太さ (0.5 = 従来)",
     "Brush width (0.5 = original)"
@@ -1633,9 +1927,9 @@
     "Extrude: 画面の絵を形に沿って厚みのある立体に押し出し、カメラを少し傾けて見せる。形 = 背景が透過のフレーム (3D Target = Object で深度を出す Visual など) は透けていない所、それ以外は地 (画面の縁の色) と違う所。地は押し出しの奥に床として残る。値=厚み・傾き (0=元画像→1=全開)",
     "Extrude the image into a solid with a tilted camera. Uses opaque areas when transparent, otherwise differences from the edge color. The background remains as a floor. 0 = original; 1 = full depth and tilt."
   ],
-  "Flat = 形を一律の厚みで押し出す / Depth = 表示中のシェーダ・Code の深度 (3D Depth と同じもの) に応じた高さで押し出す (深度が無いときは形の濃さ)。Depth は手前ほど高い地形になり、Depth の値が高さの最大。Rock = 表示中のシェーダの SDF (S035 Flowing Metal) をそのまま閉じたポリゴンの岩にして、縦軸まわりに回るカメラで横・裏まで見せる S091 SigInt Bands は 16 本の帯を厚みのある板 (厚み = Extrude Depth、前の面は波形で凹凸) にして並べる。どちらでもないシェーダは Depth と同じ)": [
-    "Flat = 形を一律の厚みで押し出す / Depth = 表示中のシェーダ・Code の深度 (3D Depth と同じもの) に応じた高さで押し出す (深度が無いときは形の濃さ)。Depth は手前ほど高い地形になり、Depth の値が高さの最大。Rock = 表示中のシェーダの SDF (S035 Flowing Metal) をそのまま閉じたポリゴンの岩にして、縦軸まわりに回るカメラで横・裏まで見せる S091 SigInt Bands は 16 本の帯を厚みのある板 (厚み = Extrude Depth、前の面は波形で凹凸) にして並べる。どちらでもないシェーダは Depth と同じ)",
-    "Flat: uniform thickness. Depth: height from shader / Code depth, or shape intensity if unavailable; nearer areas rise higher. Rock: closed SDF geometry for S035 Flowing Metal, or 16 thick waveform bands for S091 SigInt Bands. Other shaders use Depth behavior."
+  "Flat = 形を一律の厚みで押し出す / Depth = 表示中のシェーダ・Code の深度 (3D Depth と同じもの) に応じた高さで押し出す (深度が無いときは形の濃さ)。Depth は手前ほど高い地形になり、Depth の値が高さの最大。Rock = 表示中のシェーダの SDF (S035 Flowing Metal) をそのまま閉じたポリゴンの岩にして、縦軸まわりに回るカメラで横・裏まで見せる。S091 SigInt Bands は 16 本の帯を厚みのある板 (厚み = Extrude Depth、前の面は波形で凹凸) にして並べる。どちらでもないシェーダは、映っている形の太さに応じた厚みで前後にふくらむ塊 (太い所ほど厚い。厚み = Extrude Depth) にする": [
+    "Flat = 形を一律の厚みで押し出す / Depth = 表示中のシェーダ・Code の深度 (3D Depth と同じもの) に応じた高さで押し出す (深度が無いときは形の濃さ)。Depth は手前ほど高い地形になり、Depth の値が高さの最大。Rock = 表示中のシェーダの SDF (S035 Flowing Metal) をそのまま閉じたポリゴンの岩にして、縦軸まわりに回るカメラで横・裏まで見せる。S091 SigInt Bands は 16 本の帯を厚みのある板 (厚み = Extrude Depth、前の面は波形で凹凸) にして並べる。どちらでもないシェーダは、映っている形の太さに応じた厚みで前後にふくらむ塊 (太い所ほど厚い。厚み = Extrude Depth) にする",
+    "Flat: uniform thickness. Depth: height from shader / Code depth, or shape intensity if unavailable; nearer areas rise higher. Rock: closed SDF geometry for S035 Flowing Metal, 16 thick waveform bands for S091 SigInt Bands, or a bulging solid sized by the visible shape for other shaders."
   ],
   "押し出しの厚み": [
     "押し出しの厚み",
@@ -1785,6 +2079,98 @@
     "羽根の開き角 (0.5 = 従来、0 / 1 で ±90° 開いたまま)",
     "Slat opening angle (0.5 = original; 0 / 1 = held open at ±90°)"
   ],
+  "箱の数 (横に並べる数。縦は縦横比で決まる。1 = 従来の画面全体で 1 個)": [
+    "箱の数 (横に並べる数。縦は縦横比で決まる。1 = 従来の画面全体で 1 個)",
+    "Number of boxes across (rows follow the aspect ratio; 1 = original single box)"
+  ],
+  "転がる速さ (0 = 止まる / 0.5 = 従来 / 1 = 2 倍)": [
+    "転がる速さ (0 = 止まる / 0.5 = 従来 / 1 = 2 倍)",
+    "Roll speed (0 = stop; 0.5 = original; 1 = double)"
+  ],
+  "転がる向き (0 = 横へだけ / 0.5 = 従来 (縦横半々) / 1 = 縦へだけ)": [
+    "転がる向き (0 = 横へだけ / 0.5 = 従来 (縦横半々) / 1 = 縦へだけ)",
+    "Roll direction (0 = sideways only; 0.5 = original mix; 1 = vertical only)"
+  ],
+  "箱の厚み (0.5 = 従来 / 0 = 1/4 / 1 = 4 倍)": [
+    "箱の厚み (0.5 = 従来 / 0 = 1/4 / 1 = 4 倍)",
+    "Box depth (0.5 = original; 0 = 1/4; 1 = 4x)"
+  ],
+  "転がる間の縮み (0 = 縮まない / 0.5 = 従来 / 1 = 2 倍)": [
+    "転がる間の縮み (0 = 縮まない / 0.5 = 従来 / 1 = 2 倍)",
+    "Shrink while rolling (0 = none; 0.5 = original; 1 = double)"
+  ],
+  "転がる間とヒットで手前へ出る量 (0 = 出ない / 0.5 = 従来 / 1 = 2 倍)": [
+    "転がる間とヒットで手前へ出る量 (0 = 出ない / 0.5 = 従来 / 1 = 2 倍)",
+    "Push toward the camera while rolling and on hits (0 = none; 0.5 = original; 1 = double)"
+  ],
+  "転がる時間 (0 = すばやく / 0.5 = 従来 / 1 = 拍いっぱい)": [
+    "転がる時間 (0 = すばやく / 0.5 = 従来 / 1 = 拍いっぱい)",
+    "Roll duration (0 = quick; 0.5 = original; 1 = whole beat)"
+  ],
+  "箱どうしのすき間 (0 = 従来)。箱が 2 個以上のとき効く": [
+    "箱どうしのすき間 (0 = 従来)。箱が 2 個以上のとき効く",
+    "Gap between boxes (0 = original). Works with 2 or more boxes"
+  ],
+  "隣の面を反転して貼る (1 = 左右の面は左右反転、上下の面は上下反転。面の境目で絵がつながる)": [
+    "隣の面を反転して貼る (1 = 左右の面は左右反転、上下の面は上下反転。面の境目で絵がつながる)",
+    "Mirror adjacent faces (1 = side faces flipped horizontally, top/bottom faces flipped vertically, so the image continues across edges)"
+  ],
+  "Page Curl: 拍ごとに紙の角から円筒状にめくれて裏返り、下から同じ絵が出る。折り系 (Needle / Origami / Drape) と同じ紙に乗る。値 = めくる量 (1 未満 = 途中までめくって戻る / 1 = めくり切る)": [
+    "Page Curl: 拍ごとに紙の角から円筒状にめくれて裏返り、下から同じ絵が出る。折り系 (Needle / Origami / Drape) と同じ紙に乗る。値 = めくる量 (1 未満 = 途中までめくって戻る / 1 = めくり切る)",
+    "Page Curl: each beat the page curls up from a corner like a cylinder and flips over, revealing the same image underneath. Shares the paper with the folds (Needle / Origami / Drape). Value = how far it curls (below 1 = curls partway and back; 1 = turns the page fully)"
+  ],
+  "めくれる筒の太さ (0.5 = 標準)": [
+    "めくれる筒の太さ (0.5 = 標準)",
+    "Thickness of the curl (0.5 = standard)"
+  ],
+  "めくる向き (0〜1 = 0〜360°。0.85〜0.9 = 右下の角から左上へ)": [
+    "めくる向き (0〜1 = 0〜360°。0.85〜0.9 = 右下の角から左上へ)",
+    "Curl direction (0–1 = 0–360°; 0.85–0.9 = from the bottom-right corner toward the top-left)"
+  ],
+  "めくる向きのばらつき (0 = Angle に固定 / 0.5 = ±90° / 1 = どの向きからも)": [
+    "めくる向きのばらつき (0 = Angle に固定 / 0.5 = ±90° / 1 = どの向きからも)",
+    "Direction variation (0 = fixed at Angle; 0.5 = ±90°; 1 = any direction)"
+  ],
+  "めくる間隔 (0〜4 = 1 / 2 / 4 / 8 / 16 拍に 1 枚)": [
+    "めくる間隔 (0〜4 = 1 / 2 / 4 / 8 / 16 拍に 1 枚)",
+    "Interval (0–4 = one page per 1 / 2 / 4 / 8 / 16 beats)"
+  ],
+  "めくる速さ (間隔のうちめくっている時間。0 = すばやく / 1 = 間隔いっぱい)": [
+    "めくる速さ (間隔のうちめくっている時間。0 = すばやく / 1 = 間隔いっぱい)",
+    "Curl speed (share of the interval spent curling; 0 = quick; 1 = the whole interval)"
+  ],
+  "Page = 角からめくって裏返し、下から同じ絵が出る / Scroll = 上下左右・斜めのどれかの端を手前か奥へ渦巻きで巻き、半回転して反対へ伸ばす (量 1 で裏返った紙を次へ持ち越す)。紙は回りながら見下ろす": [
+    "Page = 角からめくって裏返し、下から同じ絵が出る / Scroll = 上下左右・斜めのどれかの端を手前か奥へ渦巻きで巻き、半回転して反対へ伸ばす (量 1 で裏返った紙を次へ持ち越す)。紙は回りながら見下ろす",
+    "Page = curls from a corner and flips over, revealing the same image underneath / Scroll = rolls one edge (top, bottom, left, right or diagonal) toward or away from you in a spiral, turns half over and unrolls the other way (at 1 the flipped page carries over). The paper is viewed from above while turning"
+  ],
+  "何重に巻くか (Scroll。0 = 1 周 / 1 = 8 周。1.45 周を超える分は紙を伸ばして巻く)": [
+    "何重に巻くか (Scroll。0 = 1 周 / 1 = 8 周。1.45 周を超える分は紙を伸ばして巻く)",
+    "How many times to roll (Scroll; 0 = one turn / 1 = eight turns. Beyond 1.45 turns the paper is stretched to wrap)"
+  ],
+  "巻く向きの刻み (Scroll。Curl Angle を基準に、Curl Random でこの刻みの中からランダムに選ぶ。Free = 刻みなし)": [
+    "巻く向きの刻み (Scroll。Curl Angle を基準に、Curl Random でこの刻みの中からランダムに選ぶ。Free = 刻みなし)",
+    "Roll direction step (Scroll; Curl Random picks among these steps from Curl Angle. Free = no step)"
+  ],
+  "ひねり (Scroll。巻物の軸に沿って紙をねじる。0 = ねじらない)": [
+    "ひねり (Scroll。巻物の軸に沿って紙をねじる。0 = ねじらない)",
+    "Twist (Scroll; twists the paper along the roll axis. 0 = no twist)"
+  ],
+  "周期ごとに何重に巻くかをランダムに揺らす (Scroll)": [
+    "周期ごとに何重に巻くかをランダムに揺らす (Scroll)",
+    "Randomly varies how many turns each cycle (Scroll)"
+  ],
+  "周期ごとにひねりの強さを揺らし、ときどき向きを反転する (Scroll)": [
+    "周期ごとにひねりの強さを揺らし、ときどき向きを反転する (Scroll)",
+    "Varies the twist strength each cycle and sometimes reverses it (Scroll)"
+  ],
+  "周期ごとに巻物の太さをランダムに揺らす (Scroll)": [
+    "周期ごとに巻物の太さをランダムに揺らす (Scroll)",
+    "Randomly varies the roll thickness each cycle (Scroll)"
+  ],
+  "紙が回る速さ (Scroll。0 = 止まる)": [
+    "紙が回る速さ (Scroll。0 = 止まる)",
+    "How fast the paper turns (Scroll; 0 = still)"
+  ],
   "羽根の間のすき間 (0 = 従来)": [
     "羽根の間のすき間 (0 = 従来)",
     "Gap between slats (0 = original)"
@@ -1921,34 +2307,6 @@
     "カメラの揺れ (0 = 正面で固定 / 0.5 = 従来)",
     "Camera sway (0 = fixed front view; 0.5 = original)"
   ],
-  "Roll: 紙を端から巻物のように巻き取る。折り系 (Needle / Origami / Drape) と同じ紙に乗る。値=巻き取った量 (0=元画像→1=全巻き)": [
-    "Roll: 紙を端から巻物のように巻き取る。折り系 (Needle / Origami / Drape) と同じ紙に乗る。値=巻き取った量 (0=元画像→1=全巻き)",
-    "Roll: curl paper from an edge into a scroll, sharing the folded surface with Needle / Origami / Drape. 0 = original; 1 = fully rolled."
-  ],
-  "巻いた筒の太さ (0.5 = 従来)": [
-    "巻いた筒の太さ (0.5 = 従来)",
-    "Scroll diameter (0.5 = original)"
-  ],
-  "どこまで巻き取るか (0 = 浅く / 0.5 = 従来 / 1 = 深く)": [
-    "どこまで巻き取るか (0 = 浅く / 0.5 = 従来 / 1 = 深く)",
-    "Roll depth (0 = shallow; 0.5 = original; 1 = deep)"
-  ],
-  "巻く向き (0〜1 = 0〜360°)": [
-    "巻く向き (0〜1 = 0〜360°)",
-    "Roll direction (0–1 = 0–360°)"
-  ],
-  "巻く向きが回る速さ (0 = Angle の向きに固定 / 0.5 = 従来)": [
-    "巻く向きが回る速さ (0 = Angle の向きに固定 / 0.5 = 従来)",
-    "Roll direction rotation speed (0 = fixed Angle; 0.5 = original)"
-  ],
-  "平らな側のゆるい反り (0 = まっすぐ / 0.5 = 従来)": [
-    "平らな側のゆるい反り (0 = まっすぐ / 0.5 = 従来)",
-    "Gentle bend on the flat side (0 = straight; 0.5 = original)"
-  ],
-  "筒を斜めから見下ろす構図の強さ (0 = 正面から / 0.5 = 従来)": [
-    "筒を斜めから見下ろす構図の強さ (0 = 正面から / 0.5 = 従来)",
-    "Oblique overhead view (0 = front view; 0.5 = original)"
-  ],
   "Passage (旧 Flames。VitalRiverFlames l3sXW4 を元に): 映像をねじれた四角い通路の壁に貼り、その中を進む。映像は面の上を川のように流れる。値 = 平面 (元の映像) → ねじれた構造。重め": [
     "Passage (旧 Flames。VitalRiverFlames l3sXW4 を元に): 映像をねじれた四角い通路の壁に貼り、その中を進む。映像は面の上を川のように流れる。値 = 平面 (元の映像) → ねじれた構造。重め",
     "Passage: travel through a twisted square tunnel with the image flowing along its walls. Based on VitalRiverFlames l3sXW4. Flat image to full structure; demanding."
@@ -2065,20 +2423,20 @@
     "設定中の 3D FX 全体の量に掛ける倍率。1 = そのまま / 0.5 = 半分 / 0 = 3D FX なし。各 FX の設定値は保持する",
     "Scale all configured 3D FX amounts. 1 = unchanged; 0.5 = half; 0 = no 3D FX. Individual FX settings are preserved."
   ],
-  "立体を描くシェーダ (深度を出すもの) のとき、Origami / Drape / Roll / Uzumaki / Gravity / Needle が紙をその深度で持ち上げてから折る = 立体のまま 3D FX が重なる。0 = 平らな紙 (従来どおり)": [
-    "立体を描くシェーダ (深度を出すもの) のとき、Origami / Drape / Roll / Uzumaki / Gravity / Needle が紙をその深度で持ち上げてから折る = 立体のまま 3D FX が重なる。0 = 平らな紙 (従来どおり)",
-    "Lift paper using shader depth before folding with Origami / Drape / Roll / Uzumaki / Gravity / Needle. 0 = flat paper."
+  "立体を描くシェーダ (深度を出すもの) のとき、Origami / Drape / Page Curl / Uzumaki / Gravity / Needle が紙をその深度で持ち上げてから折る = 立体のまま 3D FX が重なる。0 = 平らな紙 (従来どおり)": [
+    "立体を描くシェーダ (深度を出すもの) のとき、Origami / Drape / Page Curl / Uzumaki / Gravity / Needle が紙をその深度で持ち上げてから折る = 立体のまま 3D FX が重なる。0 = 平らな紙 (従来どおり)",
+    "Lift paper using shader depth before folding with Origami / Drape / Page Curl / Uzumaki / Gravity / Needle. 0 = flat paper."
   ],
-  "3D FX と折り (Needle / Origami / Drape / Roll / Uzumaki / Gravity) の頂点を横方向に伸び縮みさせる。0 = 等倍 / +1 = 4 倍 / -1 = 1/4": [
-    "3D FX と折り (Needle / Origami / Drape / Roll / Uzumaki / Gravity) の頂点を横方向に伸び縮みさせる。0 = 等倍 / +1 = 4 倍 / -1 = 1/4",
+  "3D FX と折り (Needle / Origami / Drape / Page Curl / Uzumaki / Gravity) の頂点を横方向に伸び縮みさせる。0 = 等倍 / +1 = 4 倍 / -1 = 1/4": [
+    "3D FX と折り (Needle / Origami / Drape / Page Curl / Uzumaki / Gravity) の頂点を横方向に伸び縮みさせる。0 = 等倍 / +1 = 4 倍 / -1 = 1/4",
     "Horizontal stretch for 3D FX and folds (0 = normal; +1 = 4×; −1 = ¼×)"
   ],
-  "3D FX と折り (Needle / Origami / Drape / Roll / Uzumaki / Gravity) の頂点を縦方向に伸び縮みさせる。0 = 等倍 / +1 = 4 倍 / -1 = 1/4": [
-    "3D FX と折り (Needle / Origami / Drape / Roll / Uzumaki / Gravity) の頂点を縦方向に伸び縮みさせる。0 = 等倍 / +1 = 4 倍 / -1 = 1/4",
+  "3D FX と折り (Needle / Origami / Drape / Page Curl / Uzumaki / Gravity) の頂点を縦方向に伸び縮みさせる。0 = 等倍 / +1 = 4 倍 / -1 = 1/4": [
+    "3D FX と折り (Needle / Origami / Drape / Page Curl / Uzumaki / Gravity) の頂点を縦方向に伸び縮みさせる。0 = 等倍 / +1 = 4 倍 / -1 = 1/4",
     "Vertical stretch for 3D FX and folds (0 = normal; +1 = 4×; −1 = ¼×)"
   ],
-  "3D FX と折り (Needle / Origami / Drape / Roll / Uzumaki / Gravity) の頂点を奥行き方向に伸び縮みさせる。0 = 等倍 / +1 = 4 倍 / -1 = 1/4": [
-    "3D FX と折り (Needle / Origami / Drape / Roll / Uzumaki / Gravity) の頂点を奥行き方向に伸び縮みさせる。0 = 等倍 / +1 = 4 倍 / -1 = 1/4",
+  "3D FX と折り (Needle / Origami / Drape / Page Curl / Uzumaki / Gravity) の頂点を奥行き方向に伸び縮みさせる。0 = 等倍 / +1 = 4 倍 / -1 = 1/4": [
+    "3D FX と折り (Needle / Origami / Drape / Page Curl / Uzumaki / Gravity) の頂点を奥行き方向に伸び縮みさせる。0 = 等倍 / +1 = 4 倍 / -1 = 1/4",
     "Depth stretch for 3D FX and folds (0 = normal; +1 = 4×; −1 = ¼×)"
   ],
   "3D FX と折りのカメラを寄せる / 引く (遠近の付き方は変えずに望遠のように)。0 = 等倍 / +1 = 4 倍に寄る / -1 = 1/4 に引く": [
@@ -2097,8 +2455,16 @@
     "頂点を持つ Code (現状 41/49 Tower) を 1 枚だけ表示しているとき、折り系 (Needle / Origami / Drape) を 3D の形のまま掛ける試験機能。端末ごとの設定 (Random・プリセット・MIDI の対象外)",
     "Experimental geometry folding for a single supported Code Visual (currently 41/49 Tower). Device setting; excluded from Random, presets and MIDI."
   ],
-  "3D 欄 (Photo〜Globe・Needle / Origami / Drape / Roll・Uzumaki) で画面の外と、3D Target = Object で抜いた背景の所に見える背景 (背景には 3D FX が掛からない)。Auto = 元の画面を大きくぼかして沈めた絵 / Color = Params の背景色 (シェーダの uBgColor → エンジンの背景 → Slot A 背景色)": [
-    "3D 欄 (Photo〜Globe・Needle / Origami / Drape / Roll・Uzumaki) で画面の外と、3D Target = Object で抜いた背景の所に見える背景 (背景には 3D FX が掛からない)。Auto = 元の画面を大きくぼかして沈めた絵 / Color = Params の背景色 (シェーダの uBgColor → エンジンの背景 → Slot A 背景色)",
+  "頂点データ (mode/svgvertex/) がありません": [
+    "頂点データ (mode/svgvertex/) がありません",
+    "Vertex data (mode/svgvertex/) not found"
+  ],
+  "頂点データを読み込み中…": [
+    "頂点データを読み込み中…",
+    "Loading vertex data..."
+  ],
+  "3D 欄 (Photo〜Globe・Needle / Origami / Drape / Page Curl・Uzumaki) で画面の外と、3D Target = Object で抜いた背景の所に見える背景 (背景には 3D FX が掛からない)。Auto = 元の画面を大きくぼかして沈めた絵 / Color = Params の背景色 (シェーダの uBgColor → エンジンの背景 → Slot A 背景色)": [
+    "3D 欄 (Photo〜Globe・Needle / Origami / Drape / Page Curl・Uzumaki) で画面の外と、3D Target = Object で抜いた背景の所に見える背景 (背景には 3D FX が掛からない)。Auto = 元の画面を大きくぼかして沈めた絵 / Color = Params の背景色 (シェーダの uBgColor → エンジンの背景 → Slot A 背景色)",
     "Background outside 3D objects, unaffected by 3D FX. Auto = dark, blurred source; Color = shader uBgColor, engine background or Slot A background."
   ],
   "3D 欄の FX を掛けるスロット。Both = 映っている画面全体 (従来どおり) / A = Slot A だけを 3D にし、Slot B は平らなまま後ろに残す / B = Slot B だけを 3D にし、Slot A は平らなまま後ろに残す。両方のスロットが映っているときに効く (選んだスロットが隠れているときは 3D FX は掛からない)。3D Target (Object / All) は選んだスロットに掛かる": [
@@ -2109,8 +2475,8 @@
     "Slot A / B がどちらも深度を出す Visual のとき (3D Slot = Both)、両方の深度をどう合わせるか。Front = 手前優先 (同じ場所では手前の物体の深度を使う。クロスフェードの中ほどでは両方を全量で使い、端で片方へ消える) / Blend = クロスフェードの比で深度を混ぜる (中ほどでは両方とも半分の高さ)。3D Target = Object なら両方の物体を 3D にし、背景は平らなまま残す。片方だけが深度を出すときは、そのスロットの物体だけを 3D にし、もう一方は平らなまま後ろに残す",
     "Combine A/B depth with 3D Slot = Both. Front favors the nearer object at full depth around the crossfade midpoint; Blend mixes heights by crossfade. Object keeps backgrounds flat. If only one slot has depth, only its objects become 3D."
   ],
-  "3D 欄 (Photos〜Globe・Needle / Origami / Drape / Roll・Passage・Uzumaki) を掛ける範囲。Object = 深度を出す Visual では物体 (深度 > 0、透過で抜ける Visual は透けていない所) だけに掛け、背景の所には 3D BG を敷く (両スロットが映っているときは 3D Mix を参照) / All = 背景も含めた画面全体に掛ける。深度を出さない Visual はどちらでも全体": [
-    "3D 欄 (Photos〜Globe・Needle / Origami / Drape / Roll・Passage・Uzumaki) を掛ける範囲。Object = 深度を出す Visual では物体 (深度 > 0、透過で抜ける Visual は透けていない所) だけに掛け、背景の所には 3D BG を敷く (両スロットが映っているときは 3D Mix を参照) / All = 背景も含めた画面全体に掛ける。深度を出さない Visual はどちらでも全体",
+  "3D 欄 (Photos〜Globe・Needle / Origami / Drape / Page Curl・Passage・Uzumaki) を掛ける範囲。Object = 深度を出す Visual では物体 (深度 > 0、透過で抜ける Visual は透けていない所) だけに掛け、背景の所には 3D BG を敷く (両スロットが映っているときは 3D Mix を参照) / All = 背景も含めた画面全体に掛ける。深度を出さない Visual はどちらでも全体": [
+    "3D 欄 (Photos〜Globe・Needle / Origami / Drape / Page Curl・Passage・Uzumaki) を掛ける範囲。Object = 深度を出す Visual では物体 (深度 > 0、透過で抜ける Visual は透けていない所) だけに掛け、背景の所には 3D BG を敷く (両スロットが映っているときは 3D Mix を参照) / All = 背景も含めた画面全体に掛ける。深度を出さない Visual はどちらでも全体",
     "3D Target: Object applies FX to objects with depth or opacity and fills the rest with 3D BG; All includes the background. Visuals without depth use the whole frame."
   ],
   "3D 欄の FX が掛かっている間だけ、画面の外 (片側この割合) まで実際の絵と深度を描いておく。紙を回す・折る・傾けたときに画面の端で絵が切れたりミラーになったりしない。3D 対応の Visual (深度を出すシェーダ・Code) のスロットと、3D FX の素材が対象。0% (既定) = 従来どおり (余白なし)。Uzumaki 単体では使わない。描く面積が (1 + 2 × 割合)² 倍になるので、重いときは下げる": [
@@ -2133,9 +2499,9 @@
     "横の帯ごとに映像を左右へずらして切り裂く。値=ずれの大きさ。帯のパターンは拍ごとに変わる",
     "Tear the image by shifting horizontal strips; controls shift distance. Pattern changes each beat."
   ],
-  "境界線の太さ (0 = 線なし / 0.5 = 従来 1px / 1 = 2px)": [
-    "境界線の太さ (0 = 線なし / 0.5 = 従来 1px / 1 = 2px)",
-    "Boundary width (0 = none; 0.5 = 1 px; 1 = 2 px)"
+  "境界線の太さ (0 = 線なし / 0.5 = 従来 1px / 1 = 8px)": [
+    "境界線の太さ (0 = 線なし / 0.5 = 従来 1px / 1 = 8px)",
+    "Boundary width (0 = none; 0.5 = 1 px; 1 = 8 px)"
   ],
   "帯の数 (0 = 少なく太く / 0.5 = 従来 / 1 = 多く細かく)": [
     "帯の数 (0 = 少なく太く / 0.5 = 従来 / 1 = 多く細かく)",
@@ -2601,9 +2967,9 @@
     "現在のブラシモードの値をデフォルトとして保存",
     "Save current brush mode values as defaults"
   ],
-  "現在のブラシモードを初期値へ戻す": [
-    "現在のブラシモードを初期値へ戻す",
-    "Reset this brush mode to original values"
+  "現在のブラシモードを保存したデフォルトへ戻す (保存が無ければ初期値)": [
+    "現在のブラシモードを保存したデフォルトへ戻す (保存が無ければ初期値)",
+    "Restore this brush mode's saved defaults, or original values"
   ],
   "筆先の形状(丸筆 / 平筆=ランダム角のリボン / Gペン / 指先)": [
     "筆先の形状(丸筆 / 平筆=ランダム角のリボン / Gペン / 指先)",
@@ -2797,9 +3163,9 @@
     "起動時のサーバー取得 (defaults.json・保存デフォルト・S 番号・プリセット・グラデ) を待つ時間。時間切れ・失敗はローカルの値で起動する。Offline = 保存デフォルト・プリセット・グラデのサーバー取得と書き込みをせず、ローカルだけで動く。次回起動から効く",
     "Startup server wait for defaults, IDs, presets and gradients. On timeout, use local values. Offline skips server reads and writes for saved defaults, presets and gradients. Takes effect next launch."
   ],
-  "デフォルト保存をサーバー経由で全端末と共有するか。この端末だけ = 起動時の取得も保存時のアップロードもしない (リハーサル用端末向け)。次回起動から効く": [
-    "デフォルト保存をサーバー経由で全端末と共有するか。この端末だけ = 起動時の取得も保存時のアップロードもしない (リハーサル用端末向け)。次回起動から効く",
-    "Share defaults across devices via the server. This device only skips both downloads and uploads, useful for rehearsals. Takes effect next launch."
+  "デフォルト保存と MIDI マップをサーバー経由で全端末と共有するか。この端末だけ = 起動時の取得も保存時のアップロードもしない (リハーサル用端末向け)。次回起動から効く": [
+    "デフォルト保存と MIDI マップをサーバー経由で全端末と共有するか。この端末だけ = 起動時の取得も保存時のアップロードもしない (リハーサル用端末向け)。次回起動から効く",
+    "Share saved defaults and the MIDI map across devices via the server. This device only skips both downloads and uploads (for rehearsals). Takes effect next launch."
   ],
   "Visual ごとのデフォルト (Params のエンジン別パラメータ・Shader Params) を基準値 (defaults_visual.json) に戻す。全端末共通。Mix / Transition / Post / Audio の保存値は変わらない": [
     "Visual ごとのデフォルト (Params のエンジン別パラメータ・Shader Params) を基準値 (defaults_visual.json) に戻す。全端末共通。Mix / Transition / Post / Audio の保存値は変わらない",
@@ -2813,9 +3179,9 @@
     "Backspace でアクティブスロットを「なし(透明)」にする",
     "Backspace clears the active slot to transparent"
   ],
-  "ON の間は Esc 全リセット・Backspace・プリセット / グラデ / Bank の削除と上書き・Shift+X (Slot A ⇄ B 交換) を止めてトーストで知らせる。プリセット切替とパラメータ操作は通る": [
-    "ON の間は Esc 全リセット・Backspace・プリセット / グラデ / Bank の削除と上書き・Shift+X (Slot A ⇄ B 交換) を止めてトーストで知らせる。プリセット切替とパラメータ操作は通る",
-    "Live Lock blocks Esc reset, Backspace, preset / gradient / Bank deletion and overwrite, and Shift+X swap. Preset loading and parameter changes remain available."
+  "ON の間は Esc 全リセット・R (リセット)・Backspace・プリセット / グラデ / Bank の削除と上書き・Shift+X (Slot A ⇄ B 交換) を止めてトーストで知らせる。プリセット切替とパラメータ操作は通る": [
+    "ON の間は Esc 全リセット・R (リセット)・Backspace・プリセット / グラデ / Bank の削除と上書き・Shift+X (Slot A ⇄ B 交換) を止めてトーストで知らせる。プリセット切替とパラメータ操作は通る",
+    "Live Lock blocks Esc reset, R (reset), Backspace, preset / gradient / Bank deletion and overwrite, and Shift+X swap. Preset loading and parameter changes remain available."
   ],
   "フルスクリーン (Shift+F) のあいだ、ステージ上のマウスカーソルを隠す": [
     "フルスクリーン (Shift+F) のあいだ、ステージ上のマウスカーソルを隠す",
@@ -2933,17 +3299,9 @@
     "動画・画像も含む全ファイルを ZIP でダウンロード (大容量)",
     "Download all files including media as ZIP (large)"
   ],
-  "すべての Save 値を JSON で書き出す": [
-    "すべての Save 値を JSON で書き出す",
-    "Export all saved defaults as JSON"
-  ],
   "アクティブスロットのビジュアルの Save 値だけを書き出す": [
     "アクティブスロットのビジュアルの Save 値だけを書き出す",
     "Export saved defaults for the active Visual only"
-  ],
-  "JSON の Save 値を確認して読み込む": [
-    "JSON の Save 値を確認して読み込む",
-    "Review and import saved defaults from JSON"
   ],
   "html.718": [
     "<span class=\"t-fine\">クリック</span><span class=\"t-coarse\">タップ</span>=<b>呼出</b> / <b>⟳</b>=現在の状態で更新 / <b>✎</b>=名前変更 / <b>×</b>=削除 <span style=\"color:var(--dim)\">(数字キー <kbd>1</kbd>〜<kbd>9</kbd> = Grad Preset / <kbd>0</kbd> = 解除)</span>",
@@ -2958,8 +3316,8 @@
     "<span class=\"t-fine\">Click</span><span class=\"t-coarse\">Tap</span> to load into the active slot. <b>Drag &amp; drop</b> video here or use the “+ Video” tile. Local mode saves files in movies/ for future sessions."
   ],
   "html.721": [
-    "フォルダを<span class=\"t-fine\">クリック</span><span class=\"t-coarse\">タップ</span>で Slot にロード。サムネは中身を 3×2 表示。beat モードで自動送り / <kbd>C</kbd> で次へ。drone は送りなし。<br>画像・フォルダをここへドラッグ&amp;ドロップするか「＋ 画像」「＋ フォルダ」タイルで読み込みます。",
-    "<span class=\"t-fine\">Click</span><span class=\"t-coarse\">Tap</span> a folder to load it into a slot. Thumbnails show a 3×2 preview. Beat mode advances automatically; <kbd>C</kbd> advances manually. Drone stays on one image.<br>Drag &amp; drop images or folders here, or use “+ Image” / “+ Folder”."
+    "フォルダを<span class=\"t-fine\">クリック</span><span class=\"t-coarse\">タップ</span>で Slot にロード。サムネは中身を 3×2 表示。beat モードで自動送り。drone は送りなし。<br>画像・フォルダをここへドラッグ&amp;ドロップするか「＋ 画像」「＋ フォルダ」タイルで読み込みます。",
+    "<span class=\"t-fine\">Click</span><span class=\"t-coarse\">Tap</span> a folder to load it into a slot. Thumbnails show a 3×2 preview. Beat mode advances automatically. Drone stays on one image.<br>Drag &amp; drop images or folders here, or use “+ Image” / “+ Folder”."
   ],
   "html.722": [
     "<b>DRONE</b>: 滑らかにパン+ズーム、たまにキャンバスを一掃 / <b>BEAT</b>: 拍ごとに中央へ panel をスポーン",
@@ -2990,8 +3348,8 @@
     "Generate imagon.app brush shapes in sync with VJ beats."
   ],
   "html.729": [
-    "ブラシは <b>始点周辺の画面ピクセル</b> をテクスチャとして拾い、ブラシ形状で歪めて再投影します。<br> <b>Search Time/Amp/Freq</b> で「探る」モーションの長さ・ぶれ幅・速さを制御。<br> <b>Paint Mode</b> ON でフェードせず蓄積、シェーダ下のアニメは継続。<br> <b>Trigger</b> で 1 拍あたりの発生頻度を細分化。<br> キャンバス消去: <kbd>C</kbd> キー or <b>Clear Canvas</b> ボタン",
-    "Brushes sample <b>pixels near the start point</b>, distort them and project them through the brush shape.<br><b>Search Time / Amp / Freq</b> controls search duration, range and speed.<br><b>Paint Mode</b> keeps strokes without fading; the shader keeps animating underneath.<br><b>Trigger</b> sets strokes per beat.<br>Clear with <kbd>C</kbd> or <b>Clear Canvas</b>."
+    "ブラシは <b>始点周辺の画面ピクセル</b> をテクスチャとして拾い、ブラシ形状で歪めて再投影します。<br> <b>Search Time/Amp/Freq</b> で「探る」モーションの長さ・ぶれ幅・速さを制御。<br> <b>Paint Mode</b> ON でフェードせず蓄積、シェーダ下のアニメは継続。<br> <b>Trigger</b> で 1 拍あたりの発生頻度を細分化。<br> キャンバス消去: A+B 選択中の <kbd>Backspace</kbd> or <b>Clear Canvas</b> ボタン",
+    "Brushes sample <b>pixels near the start point</b>, distort them and project them through the brush shape.<br><b>Search Time / Amp / Freq</b> controls search duration, range and speed.<br><b>Paint Mode</b> keeps strokes without fading; the shader keeps animating underneath.<br><b>Trigger</b> sets strokes per beat.<br>Clear with <kbd>Backspace</kbd> (A+B selected) or <b>Clear Canvas</b>."
   ],
   "html.730": [
     "Layer モードなど独自パラメータを持つエンジンの動きを切替えます。",
@@ -3018,28 +3376,28 @@
     "Logs errors, WebGL context loss, memory and FPS across reloads. Export after a crash to investigate."
   ],
   "html.736": [
-    "Save したパラメータを JSON で保存・復元します。画像・動画・プリセット一覧・端末固有の設定は対象外です。Import はファイル内のキーだけを上書きし、現在のビジュアルが含まれていれば保存値を反映します。",
-    "Export / restore saved parameters as JSON. Excludes media, preset lists and device settings. Import overwrites only keys in the file and applies saved values if the active Visual is included."
+    "全プリセットと全 Save 値を 1 つの JSON (gara-backup) で書き出し・復元します。動画を使うプリセット、画像・動画のファイル、端末固有の設定は含みません。Import は旧形式 (Save 値だけ) も読めます。プリセットは安定 id で突き合わせ、同じ id は上書き・無いものは追加します (一覧は減らさず、削除済みは戻しません)。この版に無い Visual のプリセットは飛ばします。書き込めない配信 (公開版) では、この端末のプリセット一覧にだけ入ります。Current は表示中のビジュアルの Save 値だけを書き出します。",
+    "Export / restore all presets and all saved defaults as one JSON (gara-backup). Excludes presets that use video, image / video files and device settings. Import also reads the old format (saved defaults only). Presets are matched by stable id: same id is overwritten, others are added (the list never shrinks; deleted ones are not restored). Presets using a Visual missing from this build are skipped. On read-only deployments (public build) they go only into this device's preset list. Current exports only the active Visual's saved defaults."
   ],
   "html.737": [
     "Draw フリーズ (シェーダ類の時間更新 ON/OFF。描画は継続)",
     "Freeze shader animation time; rendering continues"
   ],
   "html.738": [
-    "全スロットを「なし(透明)」に + 各パラメータを保存値/初期値へリセット (Settings の Esc Reset で二度押し・無効に変更可)。Settings / Help を開いているときは閉じるだけ",
-    "Clear all slots to transparent and reset parameters to saved / original defaults. Settings → Esc Reset can require a double press or disable it. In Settings / Help, only closes the panel."
+    "二度押し (1 秒以内) で全スロットを「なし(透明)」に + 各パラメータを保存値/初期値へリセット (Settings の Esc Reset で無効にできる)。Settings / Help を開いているときは閉じるだけ",
+    "Press twice within 1 second to clear all slots to transparent and reset parameters to saved / original defaults. Settings → Esc Reset can disable it. In Settings / Help, only closes the panel."
   ],
   "html.739": [
-    "FX / Params / Transition / Code / IMAGON / Pan・Zoom を保存値・初期値へリセット (スロットは保持)",
-    "Reset FX / Params / Transition / Code / IMAGON / Pan / Zoom to saved or original defaults; keep slots"
+    "FX / Params / Transition / Code / IMAGON / Pan・Zoom を保存値・初期値へリセット (スロットは保持)。Slot A / B を選んでいる間は、そのスロットのもの (スロット別の Color / Novel / Tone・その Visual の Params・Pan / Zoom) だけを戻す。A+B を選んで <kbd>R</kbd> = 最後に読んだ保存プリセットを読み直す (プリセットを読んでいなければ全部を保存値・初期値へ)",
+    "Reset FX / Params / Transition / Code / IMAGON / Pan / Zoom to saved or original defaults; keep slots. While Slot A / B is selected, only that slot is reset (its own Color / Novel / Tone, its Visual's Params, Pan / Zoom); with A+B selected, <kbd>R</kbd> reloads the last loaded saved preset (or resets everything to saved / original defaults if none was loaded)"
   ],
   "html.740": [
     "パネルのタブ送り (Preset → Visual → Params → … / <kbd>Shift + Tab</kbd> で逆順)",
     "Cycle panel tabs (Preset → Visual → Params → …); <kbd>Shift + Tab</kbd> goes backward"
   ],
   "html.741": [
-    "表示中パネルの検索バーへフォーカス (もう一度押すと解除。何も打たずに 2 回押すと検索欄を空にする) / Manga スロット時はマシンガン配置",
-    "Focus the current panel's search; press again to blur. Two presses without typing clear it. In Manga, triggers machine-gun placement."
+    "FX / Params の仮置きがあれば、まとめて確定 / それ以外は表示中パネルの検索バーへフォーカス (もう一度押すと解除。何も打たずに 2 回押すと検索欄を空にする) / Manga スロット時はマシンガン配置",
+    "Apply staged FX / Params all at once; otherwise focus the current panel's search (press again to blur; two presses without typing clear it). In Manga, triggers machine-gun placement."
   ],
   "html.742": [
     "タッチ",
@@ -3050,16 +3408,16 @@
     "Double-tap to reset defaults; MIDI assignment requires a computer"
   ],
   "html.744": [
-    "操作中のスロットを切替 / <kbd>Shift + X</kbd> Slot A ⇄ B 交換 (Live Lock 中は無効)",
-    "Switch the active slot; <kbd>Shift + X</kbd> swaps A and B (disabled by Live Lock)"
+    "操作中のスロットを切替 / <kbd>Shift + X</kbd> Slot A ⇄ B 交換 (絵と、スロット別の Color / Novel / Tone も入れ替わる。Live Lock 中は無効)",
+    "Switch the active slot; <kbd>Shift + X</kbd> swaps A and B (the pictures and each slot's own Color / Novel / Tone; disabled by Live Lock)"
   ],
   "html.745": [
     "Slot A / B の表示 ON/OFF / <kbd>\\</kbd> クロスフェードのフリップ",
     "Show / hide Slot A / B; <kbd>\\</kbd> flips crossfade"
   ],
   "html.746": [
-    "操作中のスロットを透明に (Settings の Backspace Clear で無効にできる) / <kbd>Shift + Backspace</kbd> Visual 固有の操作",
-    "Clear the active slot to transparent (disable via Backspace Clear in Settings); <kbd>Shift + Backspace</kbd> runs the Visual's action"
+    "FX / Params の仮置きがあれば破棄 / それ以外は操作中のスロットを透明に (Settings の Backspace Clear で無効にできる)。A+B 選択中は IMAGON / Manga キャンバスと吹き出しをクリア + User Pan/Zoom リセット + 初期フレームに戻す / <kbd>Shift + Backspace</kbd> Visual 固有の操作",
+    "Discard staged FX / Params if any; otherwise clear the active slot to transparent (disable via Backspace Clear in Settings). With A+B selected, clears IMAGON / Manga and placed balloons, resets Pan / Zoom and returns to the first frame; <kbd>Shift + Backspace</kbd> runs the Visual's action"
   ],
   "html.747": [
     "<kbd>Shift</kbd> 単押し",
@@ -3074,12 +3432,12 @@
     "A/B tiles"
   ],
   "html.750": [
-    "クリック = そのスロットを操作対象に (合成プレビューのクリックでは変わらない) / ダブルクリック = 表示切替 / もう一方へドラッグ = A ⇄ B 交換",
-    "Click to select a slot; double-click to show / hide; drag to the other tile to swap A and B. Clicking the composite does not select a slot."
+    "クリック = そのスロットを操作対象に (合成プレビューをクリックすると A+B) / ダブルクリック = 表示切替 / もう一方へドラッグ = A ⇄ B 交換",
+    "Click to select a slot; double-click to show / hide; drag to the other tile to swap A and B. Clicking the composite selects A+B."
   ],
   "html.751": [
-    "IMAGON / Manga キャンバスとドラッグで置いた吹き出しをクリア + User Pan/Zoom リセット + 初期フレームに戻す",
-    "Clear IMAGON / Manga and placed balloons; reset Pan / Zoom and return to the first frame"
+    "A+B を選択 (Color / Novel / Tone は全体の値へ。Visual の読み込みと Params は掛けない)",
+    "Select A+B (Color / Novel / Tone edit the overall values; Visual loading and Params are not applied)"
   ],
   "html.752": [
     "左ドラッグ",
@@ -3106,20 +3464,16 @@
     "Toggle Invert (brightness only; keeps hue)"
   ],
   "html.758": [
-    "Auto Map トグル (操作中のスロットへ適用 — A なら A ← B / B なら B ← A)",
-    "Toggle Auto Map for the active slot: A ← B or B ← A"
+    "Slot A / Slot B を選択 (Color / Novel / Tone を触ったときの値の行き先がそのスロットになる。絵は変わらない)",
+    "Select Slot A / Slot B (Color / Novel / Tone edits go to that slot; the picture does not change)"
+  ],
+  "A+B: FX (Color) を両方のスロットへ。Visual の読み込みと Params は掛けない (C)": [
+    "A+B: FX (Color) を両方のスロットへ。Visual の読み込みと Params は掛けない (C)",
+    "A+B: apply FX (Color) to both slots. Visual loading and Params are not applied (C)"
   ],
   "html.759": [
-    "短押し = カラーサークル / 長押し = スポイト (押している間プレビュー、クリックで確定。押したまま動かすと追従し離した位置で確定。確定せずに離すと元の色へ)",
-    "Tap for the color wheel; hold for the eyedropper. Click to confirm; drag and release to pick. Release without confirming to restore the original color."
-  ],
-  "html.760": [
-    "<kbd>Option</kbd>+クリック",
-    "<kbd>Option</kbd> + click"
-  ],
-  "html.761": [
-    "Visual タブのタイル: その絵から Grad Map を生成して適用",
-    "On a Visual tile, generate and apply a Grad Map from its image"
+    "+ クリック: Visual / Preset のタイル上 = そのタイルの絵から Grad Map を生成 / FX タブの欄の上 = 仮置き (右クリックと同じ)。押しながら MIDI = 仮置き",
+    "+ click: on a Visual / Preset tile, builds a Grad Map from it; on an FX control, stages the value (same as right-click). Hold while using MIDI to stage."
   ],
   "html.762": [
     "代理モード (離席): 安全なプリセットを 30〜60 秒ごとにフェードで切り替え、fps が落ちたら軽いものへ逃がす。何かキー・クリック・ホイール・MIDI を触ると即停止 (上部の Away ボタン・画面左下のバッジのクリックでも切替/停止)",
@@ -3214,8 +3568,8 @@
     "How do I reset a value?"
   ],
   "html.785": [
-    "スライダーはダブルクリックでデフォルト値に戻ります。各欄の Reset はその欄を保存したデフォルトへ、<kbd>R</kbd> は FX / Params / Transition などをまとめて戻します (スロットは残ります)。直前の操作は <kbd>Cmd/Ctrl + Z</kbd> で取り消せます。",
-    "Double-click a slider to restore its default. Each section's Reset restores saved defaults; <kbd>R</kbd> resets FX / Params / Transition together while keeping slots. <kbd>Cmd/Ctrl + Z</kbd> undoes the last change."
+    "スライダーはダブルクリックでデフォルト値に戻ります。各欄の Reset はその欄を保存したデフォルトへ (保存が無ければ初期値。保存は消えません)、FX タブの Reset All FX は FX だけをまとめて、<kbd>R</kbd> は FX / Params / Transition などをまとめて戻します (スロットは残ります。Slot A / B を選んでいる間はそのスロットだけ)。直前の操作は <kbd>Cmd/Ctrl + Z</kbd> で取り消せます。",
+    "Double-click a slider to restore its default. Each section's Reset restores its saved defaults, or original values if none are saved (saved defaults are kept); Reset All FX on the FX tab resets only FX; <kbd>R</kbd> resets FX / Params / Transition together while keeping slots (only the selected slot while Slot A / B is selected). <kbd>Cmd/Ctrl + Z</kbd> undoes the last change."
   ],
   "html.786": [
     "今の状態を残したい",
@@ -3225,13 +3579,37 @@
     "Preset タブの「+ Save Current」で、全体の状態をプリセットにします。各欄の Save は、その欄の起動時のデフォルトを保存します。Settings の Restore を ON にすると、次回の起動で前回の状態に戻ります。",
     "Use “+ Save Current” in Preset to save the whole state. Each section's Save sets its startup defaults. Enable Restore in Settings to resume the last state next launch."
   ],
+  "html.796": [
+    "FX を試してから確定したい",
+    "Stage FX before committing"
+  ],
+  "html.797": [
+    "FX タブと Params タブ (Visual の欄) の欄を右クリック (または <kbd>Option</kbd> + クリック) すると、出力には掛けずに仮置きになり、ステージの右半分に仮置きを足した絵が出ます。<kbd>Enter</kbd> でまとめて確定、<kbd>Backspace</kbd> で破棄します。",
+    "Right-click an FX control or a Visual control on the Params tab (or <kbd>Option</kbd> + click) to stage a value without applying it to the output; the right half of the stage shows the picture with the staged changes. <kbd>Enter</kbd> commits them all; <kbd>Backspace</kbd> discards them."
+  ],
+  "html.798": [
+    "よく使う行をまとめたい",
+    "Keep favorite controls together"
+  ],
+  "html.799": [
+    "Params タブで行ラベルの左のチェック (ピン) を入れると、その行の写しが Pinned 欄に出ます (Shader Params とエンジンの欄)。写しを動かすと元の行も動きます。ピンは全端末で共通です。",
+    "In the Params tab, tick the checkbox left of a row label (pin) to show a copy of the row in a Pinned section (for Shader Params and for engine sections). Moving the copy moves the original. Pins are shared by all devices."
+  ],
+  "html.802": [
+    "自分用の保存先を使いたい (User)",
+    "Use my own saved settings (User)"
+  ],
+  "html.803": [
+    "Settings の User を自分の名前にします (URL に <code>?user=名前</code> でも可)。保存デフォルトと MIDI の割り当ては人ごとに分かれます。User が別の人のままだと、その人の保存値を上書きします。初めて開いた端末では、起動時に User を選びます。",
+    "Set User in Settings to your name (or add <code>?user=name</code> to the URL). Saved defaults and MIDI mappings are kept per person. Leaving User as someone else overwrites that person's saved values. On a device opened for the first time, you choose User at startup."
+  ],
   "html.788": [
     "MIDI コントローラで動かしたい",
     "How do I use a MIDI controller?"
   ],
   "html.789": [
-    "スライダーかチェックボックスを右クリックしてから、つまみやボタンを動かすと割り当てられます。もう一度右クリックで解除します。Shader Params は各行右の MIDI ボタンでも割り当てられます。",
-    "Right-click a slider or checkbox, then move a knob or press a controller button to assign it. Right-click again to remove it. Shader Params also has a MIDI button on each row."
+    "スライダーやボタン (チェックボックス・セレクト) を長押ししたまま、つまみを回すか MIDI コンのボタンを押すと割り当てられます。離すと待ちは解除されます。Shader Params は各行右の MIDI ボタンでも割り当てられます。",
+    "Press and hold a slider or button (checkbox / select), then turn a knob or press a controller button to assign it. Releasing cancels the wait. Shader Params also has a MIDI button on each row."
   ],
   "html.790": [
     "外部ディスプレイに出したい",
@@ -3421,13 +3799,21 @@
     "Off (Look の書体)",
     "Off (Look font)"
   ],
-  "ゴシック (Aratana + 秀英角ゴ銀)": [
-    "ゴシック (Aratana + 秀英角ゴ銀)",
-    "Sans (Aratana + Shuei)"
+  "ゴシック": [
+    "ゴシック",
+    "Sans"
   ],
-  "明朝 (Garamond + にじみ明朝)": [
-    "明朝 (Garamond + にじみ明朝)",
-    "Serif (Garamond + Nijimi)"
+  "明朝": [
+    "明朝",
+    "Serif"
+  ],
+  "秀英明朝": [
+    "秀英明朝",
+    "Shuei Mincho"
+  ],
+  "MS ゴシック": [
+    "MS ゴシック",
+    "MS Gothic"
   ],
   "にじみ明朝": [
     "にじみ明朝",
@@ -3950,8 +4336,8 @@
     "Use <kbd>1</kbd>–<kbd>9</kbd> for Grad Preset colors and <b>FX</b> for effects. The <b>Color</b> section appears first but runs last, after 3D, Glitch, trails and blur."
   ],
   "help.start.4": [
-    "画面上部のクイック行: <b>Freeze</b> (<kbd>Space</kbd>) / <b>↶ ↷</b> (Undo / Redo) / <b>Reset</b> (<kbd>R</kbd>) / <b>Clear</b> (<kbd>C</kbd>) / <b>All Off</b> (<kbd>Esc</kbd>。スマホでは二度押し)。",
-    "Quick controls: <b>Freeze</b> (<kbd>Space</kbd>) / <b>↶ ↷</b> (Undo / Redo) / <b>Reset</b> (<kbd>R</kbd>) / <b>Clear</b> (<kbd>C</kbd>) / <b>All Off</b> (<kbd>Esc</kbd>; double press on mobile)."
+    "画面上部のクイック行: <b>Freeze</b> (<kbd>Space</kbd>) / <b>↶ ↷</b> (Undo / Redo) / <b>Reset</b> (<kbd>R</kbd>) / <b>Clear</b> (A+B 選択中の <kbd>Backspace</kbd>) / <b>All Off</b> (<kbd>Esc</kbd>。スマホでは二度押し)。",
+    "Quick controls: <b>Freeze</b> (<kbd>Space</kbd>) / <b>↶ ↷</b> (Undo / Redo) / <b>Reset</b> (<kbd>R</kbd>) / <b>Clear</b> (A+B 選択中の <kbd>Backspace</kbd>) / <b>All Off</b> (<kbd>Esc</kbd>; double press on mobile)."
   ],
   "help.start.5": [
     "<b>3D FX</b> (FX タブの 3D 欄: Photo / Slicer / Layers / Needle / Origami / Drape / Passage / Uzumaki): 量 0 から元の画面とつながり、重ねがけできる。重いときは <b>3D Res</b> を下げる。",
@@ -3984,10 +4370,6 @@
   "日本語": [
     "日本語",
     "Japanese"
-  ],
-  "秀英角ゴシック銀": [
-    "秀英角ゴシック銀",
-    "Shuei Gothic Gin"
   ],
   "天明朝アンティーク": [
     "天明朝アンティーク",
@@ -4033,6 +4415,102 @@
     "ドロップ",
     "Drop"
   ],
+  " 件を読み込みました (このセッション限り)": [
+    " 件を読み込みました (このセッション限り)",
+    " files loaded (this session only)"
+  ],
+  " 件を読み込みました (このブラウザに保存。リロードしても残ります)": [
+    " 件を読み込みました (このブラウザに保存。リロードしても残ります)",
+    " files loaded (saved in this browser; kept after reload)"
+  ],
+  " (このブラウザに保存、リロードしても残る)": [
+    " (このブラウザに保存、リロードしても残る)",
+    " (saved in this browser; kept after reload)"
+  ],
+  " (このセッション限り)": [
+    " (このセッション限り)",
+    " (this session only)"
+  ],
+  "画像と動画はこのブラウザに保存されます (×で削除)。": [
+    "画像と動画はこのブラウザに保存されます (×で削除)。",
+    "Images and videos are saved in this browser (× deletes them)."
+  ],
+  "画像と動画はこのセッション限りです (リロードで消えます)。": [
+    "画像と動画はこのセッション限りです (リロードで消えます)。",
+    "Images and videos are kept for this session only (gone after reload)."
+  ],
+  "削除 (このブラウザの保存から消えます)": [
+    "削除 (このブラウザの保存から消えます)",
+    "Remove (deleted from this browser’s storage)"
+  ],
+  " (このブラウザの保存から消えます)": [
+    " (このブラウザの保存から消えます)",
+    " (deleted from this browser’s storage)"
+  ],
+  "ブラウザの保存容量が足りません": [
+    "ブラウザの保存容量が足りません",
+    "Not enough browser storage"
+  ],
+  "このブラウザでは保存できません (プライベートモードなど)": [
+    "このブラウザでは保存できません (プライベートモードなど)",
+    "This browser cannot store images (private mode, etc.)"
+  ],
+  "保存できません (このセッション限り): ": [
+    "保存できません (このセッション限り): ",
+    "Could not save (this session only): "
+  ],
+  "隠した Visual を {0} 件戻しました": [
+    "隠した Visual を {0} 件戻しました",
+    "Restored {0} hidden visuals"
+  ],
+  "誰が使いますか？ 保存デフォルトと MIDI マップの保存先になります (あとで Settings の User で変えられます)": [
+    "誰が使いますか？ 保存デフォルトと MIDI マップの保存先になります (あとで Settings の User で変えられます)",
+    "Who is using this? Saved defaults and the MIDI map are stored per user (you can change it later in Settings → User)"
+  ],
+  "User を {0} に切り替えて読み直します": [
+    "User を {0} に切り替えて読み直します",
+    "Switch User to {0} and reload"
+  ],
+  "まだ送っていない保存を送れなかったので、User を切り替えませんでした": [
+    "まだ送っていない保存を送れなかったので、User を切り替えませんでした",
+    "Unsent saved defaults could not be sent, so the User was not switched"
+  ],
+  "この端末だけに残っている保存が {0} 件あります。切り替えると消えます。切り替えますか？": [
+    "この端末だけに残っている保存が {0} 件あります。切り替えると消えます。切り替えますか？",
+    "{0} saved defaults exist only on this device and will be lost if you switch. Switch anyway?"
+  ],
+  "保存デフォルト (各欄の Save / Reset・Visual の並び順・隠した Visual) と MIDI マップを人ごとに分ける。シェーダ・プリセット・Grad などは全員で共有。切り替えるとこの端末の控えを消して読み直す (URL に ?user=synomare を付けて開いても切り替わる)": [
+    "保存デフォルト (各欄の Save / Reset・Visual の並び順・隠した Visual) と MIDI マップを人ごとに分ける。シェーダ・プリセット・Grad などは全員で共有。切り替えるとこの端末の控えを消して読み直す (URL に ?user=synomare を付けて開いても切り替わる)",
+    "Keeps saved defaults (each panel's Save / Reset, Visual order, hidden Visuals) and the MIDI map per person. Shaders, presets, Grads etc. stay shared. Switching clears this device's copies and reloads (opening with ?user=synomare also switches)"
+  ],
+  "隠した Visual はありません": [
+    "隠した Visual はありません",
+    "No hidden visuals"
+  ],
+  "一覧から隠す": [
+    "一覧から隠す",
+    "Hide from the list"
+  ],
+  " (一覧から隠します。Settings の Hidden Visuals で戻せます)": [
+    " (一覧から隠します。Settings の Hidden Visuals で戻せます)",
+    " (hides it from the list; restore it with Hidden Visuals in Settings)"
+  ],
+  "隠しますか: ": [
+    "隠しますか: ",
+    "Hide: "
+  ],
+  "隠しました: ": [
+    "隠しました: ",
+    "Hidden: "
+  ],
+  "一覧から外す (このセッション)": [
+    "一覧から外す (このセッション)",
+    "Remove from this session"
+  ],
+  " (一覧から外します)": [
+    " (一覧から外します)",
+    " (remove from the list)"
+  ],
   " (臨時)": [
     " (臨時)",
     " (temporary)"
@@ -4049,29 +4527,13 @@
     " (images/ ・ movies/ へ保存、次回起動でも残る)",
     " (saved in images/ or movies/ for future sessions)"
   ],
-  " (このセッション限り。リロードで消えます)": [
-    " (このセッション限り。リロードで消えます)",
-    " (this session only; cleared on reload)"
-  ],
   "画像・フォルダは images/ に保存され、次回起動でも残ります。": [
     "画像・フォルダは images/ に保存され、次回起動でも残ります。",
     "Images and folders are saved in images/ for future sessions."
   ],
-  "このセッション限り。リロードで消えます。": [
-    "このセッション限り。リロードで消えます。",
-    "This session only; cleared on reload."
-  ],
-  "一覧から外す (このセッション)": [
-    "一覧から外す (このセッション)",
-    "Remove from this session"
-  ],
   "削除 (images/_trash へ移す)": [
     "削除 (images/_trash へ移す)",
     "Remove (move to images/_trash)"
-  ],
-  " (一覧から外します)": [
-    " (一覧から外します)",
-    " (remove from the list)"
   ],
   " (images/_trash へ移します)": [
     " (images/_trash へ移します)",
@@ -4092,10 +4554,6 @@
   " 件を取り込みました (": [
     " 件を取り込みました (",
     " files imported ("
-  ],
-  " 件を読み込みました (このセッション限り。リロードで消えます)": [
-    " 件を読み込みました (このセッション限り。リロードで消えます)",
-    " files loaded for this session (cleared on reload)"
   ],
   "共有シートから「写真に保存」を選べます": [
     "共有シートから「写真に保存」を選べます",
@@ -4273,6 +4731,26 @@
     "MIDI Learn 解除",
     "MIDI Learn cleared"
   ],
+  "ピンを外す": [
+    "ピンを外す",
+    "Unpin"
+  ],
+  "ピン留め (Pinned 欄に表示)": [
+    "ピン留め (Pinned 欄に表示)",
+    "Pin (show in the Pinned section)"
+  ],
+  ": 押したままつまみを回して": [
+    ": 押したままつまみを回して",
+    ": hold and turn a knob"
+  ],
+  ": 押したままスイッチ/ボタンを操作": [
+    ": 押したままスイッチ/ボタンを操作",
+    ": hold and press a switch / button"
+  ],
+  "クリックで解除": [
+    "クリックで解除",
+    "Click to clear"
+  ],
   "ON (マウスで操作)": [
     "ON (マウスで操作)",
     "ON (mouse control)"
@@ -4293,6 +4771,22 @@
     "色相反転 (+180°)",
     "Hue rotated 180°"
   ],
+  "編集中のグラデ (タイルの Option + クリックで拾った Grad もここ)": [
+    "編集中のグラデ (タイルの Option + クリックで拾った Grad もここ)",
+    "Current gradient being edited (gradients picked with Option + click on a tile land here)"
+  ],
+  " ・Grad Map はオフのまま": [
+    " ・Grad Map はオフのまま",
+    " · Grad Map stays off"
+  ],
+  "スポイト: 画面のどこからでも色を拾う": [
+    "スポイト: 画面のどこからでも色を拾う",
+    "Eyedropper: pick a color from anywhere on screen"
+  ],
+  "このブラウザはスポイトに対応していません (Chrome / アプリ版で使えます)": [
+    "このブラウザはスポイトに対応していません (Chrome / アプリ版で使えます)",
+    "This browser has no eyedropper (use Chrome or the desktop app)"
+  ],
   "スポイト: 色を拾えませんでした": [
     "スポイト: 色を拾えませんでした",
     "Eyedropper: could not sample a color"
@@ -4312,6 +4806,10 @@
   "リセット対象がありません": [
     "リセット対象がありません",
     "Nothing to reset"
+  ],
+  "サーバーの値は読めず、この端末の Save 値だけです": [
+    "サーバーの値は読めず、この端末の Save 値だけです",
+    "Server values could not be read; only this device's saved values are used"
   ],
   "シェーダスロットではありません": [
     "シェーダスロットではありません",
@@ -4336,6 +4834,10 @@
   "パラメータをリセット (": [
     "パラメータをリセット (",
     "Parameters reset ("
+  ],
+  " をリセット (": [
+    " をリセット (",
+    " reset ("
   ],
   " で戻せます)": [
     " で戻せます)",
@@ -4384,6 +4886,30 @@
   "保存値へ戻しました: audioTransport": [
     "保存値へ戻しました: audioTransport",
     "Defaults restored: Audio Transport"
+  ],
+  "仮置きを破棄": [
+    "仮置きを破棄",
+    "Staged changes discarded"
+  ],
+  "A+B 選択中: Slot A / B を選んでください": [
+    "A+B 選択中: Slot A / B を選んでください",
+    "A+B is selected: choose Slot A or B"
+  ],
+  "字の書体。Default = 明朝 / Ugomeki・Glitch Type と共通の書体 (端末にインストールされた書体と Adobe Fonts を含む)。書体を変えるとアトラスを作り直す": [
+    "字の書体。Default = 明朝 / Ugomeki・Glitch Type と共通の書体 (端末にインストールされた書体と Adobe Fonts を含む)。書体を変えるとアトラスを作り直す",
+    "Glyph typeface. Default = Mincho / the typefaces shared with Ugomeki and Glitch Type (including installed fonts and Adobe Fonts). Changing it rebuilds the atlas"
+  ],
+  "Slot A / B 選択中は、この欄の値 (スロット別の値) を保存できません。A+B を選んでから Save してください": [
+    "Slot A / B 選択中は、この欄の値 (スロット別の値) を保存できません。A+B を選んでから Save してください",
+    "While Slot A / B is selected, this section shows per-slot values, which cannot be saved. Select A+B and then Save"
+  ],
+  "A+B 選択中: Visual の読み込みと Params は止まっています。Slot A / B (下段の A / B のタイルでも可) を選んでください": [
+    "A+B 選択中: Visual の読み込みと Params は止まっています。Slot A / B (下段の A / B のタイルでも可) を選んでください",
+    "A+B selected: loading Visuals and Params are paused. Select Slot A or B (or tap the A / B tile below)"
+  ],
+  "値の行き先 (A+B = 全体 / A・B = そのスロットだけ)": [
+    "値の行き先 (A+B = 全体 / A・B = そのスロットだけ)",
+    "Where values go (A+B = whole output / A or B = that slot only)"
   ],
   "元に戻す": [
     "元に戻す",
@@ -4525,9 +5051,21 @@
     " は空",
     " is empty"
   ],
-  " を上書き — GIF生成中…": [
-    " を上書き — GIF生成中…",
-    " overwritten; generating GIF…"
+  "」を読み直し (": [
+    "」を読み直し (",
+    "\" reloaded ("
+  ],
+  " を上書き (": [
+    " を上書き (",
+    " overwritten ("
+  ],
+  " で戻せます) — GIF生成中…": [
+    " で戻せます) — GIF生成中…",
+    " to undo); generating GIF…"
+  ],
+  "プリセットを上書き前に戻しました: ": [
+    "プリセットを上書き前に戻しました: ",
+    "Preset overwrite undone: "
   ],
   "GIF生成に失敗 (静止画のまま)": [
     "GIF生成に失敗 (静止画のまま)",
@@ -4580,6 +5118,46 @@
   "Save 値を書き出しました (": [
     "Save 値を書き出しました (",
     "Defaults exported ("
+  ],
+  "全プリセット (動画を使うものを除く) と全 Save 値を 1 つの JSON で書き出す": [
+    "全プリセット (動画を使うものを除く) と全 Save 値を 1 つの JSON で書き出す",
+    "Export all presets (excluding those that use video) and all saved defaults as one JSON"
+  ],
+  "Export の JSON (プリセットと Save 値。旧形式の Save 値だけも可) を確認して読み込む": [
+    "Export の JSON (プリセットと Save 値。旧形式の Save 値だけも可) を確認して読み込む",
+    "Review and import an Export JSON (presets and saved defaults; old saved-defaults-only files also work)"
+  ],
+  "バックアップ JSON の形式またはバージョンが不正です": [
+    "バックアップ JSON の形式またはバージョンが不正です",
+    "Invalid backup JSON format or version"
+  ],
+  "書き出せるものがありません": [
+    "書き出せるものがありません",
+    "Nothing to export"
+  ],
+  " サーバーの値は読めず、この端末の Save 値だけです": [
+    " サーバーの値は読めず、この端末の Save 値だけです",
+    " Server values could not be read; only this device's saved defaults are included"
+  ],
+  "読み込めるものがありません": [
+    "読み込めるものがありません",
+    "Nothing to import"
+  ],
+  "バックアップを読み込みますか？ Save 値 {d} 件 (この端末へ上書き。対象外のキー {k} 件は飛ばします) / プリセット 追加 {a} 件・上書き {o} 件・飛ばす {s} 件 (削除済み {x}・動画 {v}・この版に無い Visual {u}・不正 {i})。プリセットの一覧は減らしません。": [
+    "バックアップを読み込みますか？ Save 値 {d} 件 (この端末へ上書き。対象外のキー {k} 件は飛ばします) / プリセット 追加 {a} 件・上書き {o} 件・飛ばす {s} 件 (削除済み {x}・動画 {v}・この版に無い Visual {u}・不正 {i})。プリセットの一覧は減らしません。",
+    "Import this backup? Saved defaults: {d} (overwrite on this device; {k} unsupported keys skipped) / Presets: add {a}, overwrite {o}, skip {s} (deleted {x}, video {v}, Visual missing in this build {u}, invalid {i}). The preset list is never reduced."
+  ],
+  "書き出しました (Save 値 {d} 件・プリセット {p} 件)": [
+    "書き出しました (Save 値 {d} 件・プリセット {p} 件)",
+    "Exported (saved defaults: {d}, presets: {p})"
+  ],
+  "動画のプリセット {v} 件は除きました": [
+    "動画のプリセット {v} 件は除きました",
+    "{v} video presets excluded"
+  ],
+  "読み込みました (Save 値 {d} 件・プリセット 追加 {a} 件・上書き {o} 件・飛ばす {s} 件)": [
+    "読み込みました (Save 値 {d} 件・プリセット 追加 {a} 件・上書き {o} 件・飛ばす {s} 件)",
+    "Imported (saved defaults: {d}; presets: added {a}, overwritten {o}, skipped {s})"
   ],
   "書き出し失敗: ": [
     "書き出し失敗: ",
@@ -4825,17 +5403,9 @@
     "Drive を上げると有効になります (現在 0 = 無効)",
     "Raise Drive to enable this (currently 0 = off)"
   ],
-  "フォルダ/画像を選択してください": [
-    "フォルダ/画像を選択してください",
-    "Select a folder or image"
-  ],
   "設定を保存: ": [
     "設定を保存: ",
     "Settings saved: "
-  ],
-  "保存設定を削除: ": [
-    "保存設定を削除: ",
-    "Saved settings deleted: "
   ],
   "デフォルト保存: image": [
     "デフォルト保存: image",
@@ -4984,6 +5554,10 @@
   "デフォルト共有の設定は次回起動から効きます": [
     "デフォルト共有の設定は次回起動から効きます",
     "Default sharing changes take effect next launch"
+  ],
+  " のGIFサムネを撮り直しますか？ (この Visual を表示して撮ります)": [
+    " のGIFサムネを撮り直しますか？ (この Visual を表示して撮ります)",
+    ": retake the GIF thumbnail? (shows this Visual, then captures)"
   ],
   " のGIFサムネを現在の表示で更新しますか？": [
     " のGIFサムネを現在の表示で更新しますか？",
@@ -5141,6 +5715,14 @@
     "この画像を削除 (images/ から実ファイルを消す)",
     "Delete this image file from images/"
   ],
+  "ほかのブラシからランダムに 1 つ選ぶ (押すたびに選び直す)": [
+    "ほかのブラシからランダムに 1 つ選ぶ (押すたびに選び直す)",
+    "Pick one of the other brushes at random (picks again on each press)"
+  ],
+  "先読みの進捗 (プリセットで使う Code の初期化 / シェーダのコンパイル)。残りが無くなると消える": [
+    "先読みの進捗 (プリセットで使う Code の初期化 / シェーダのコンパイル)。残りが無くなると消える",
+    "Preload progress (initializing the Codes used by presets / compiling shaders). Disappears when nothing is left"
+  ],
   "このセクションのパラメータをランダム化": [
     "このセクションのパラメータをランダム化",
     "Randomize this section's parameters"
@@ -5165,9 +5747,9 @@
     "md を書き換えたあとに押すと読み直す",
     "Reload after editing the md file"
   ],
-  "Custom (空ならドゥルーズの引用。貼った文章を段落ごとに打つ)": [
-    "Custom (空ならドゥルーズの引用。貼った文章を段落ごとに打つ)",
-    "Custom text (blank = Deleuze quotes; types one paragraph at a time)"
+  "Custom (空なら Source の文。貼った文章を段落ごとに打つ)": [
+    "Custom (空なら Source の文。貼った文章を段落ごとに打つ)",
+    "Custom text (blank = the Source text; types one paragraph at a time)"
   ],
   "Random (書くたびに選ぶ)": [
     "Random (書くたびに選ぶ)",

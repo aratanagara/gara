@@ -7,13 +7,13 @@
    k = 0 で回転 0・正面カメラ = 元画面と画素一致。カメラは正面のまま振らない (傾けると画面の外が見えるため)。
    面は 32 × 32 に分割してある (折り系を物体へ掛けたとき折り線が面の中で曲がり、立体シェーダの深度で面を持ち上げたとき物体の形が出るように)。 */
 (function(){
-const SUB = 64;                                    // 1 面の分割 (SUB × SUB マス。立体シェーダの深度で面を持ち上げたとき、頂点が物体の形を拾える細かさ)
-const FV = SUB * SUB * 6;                          // 1 面あたりの頂点数
-const PER = 6 * FV;                                // 1 キューブあたりの頂点数
+const SUB = 64;                                    // 1 面の分割 (SUB × SUB マス。立体シェーダの深度で面を持ち上げたとき、頂点が物体の形を拾える細かさ)。箱が多いときは頂点数が VMAX に収まるまで粗くする (uSub)
+const VMAX = 1500000;
 // キューブ cube (0 .. gx*gy-1) の面 face (0 前 / 1 奥 / 2 +x / 3 -x / 4 +y / 5 -y) の面内座標 ab (0..1) → 位置。uvo = 貼る絵の uv、ctr = キューブの中心
 // 回転は単位立方体 (-1..1) の上で行い、そのあと (hx, hy, hz) へ伸ばす = マスが正方形でなくても 90° 転がると隙間なく前面に収まる
 const SURF = `
 uniform float uAsp, uK, uSel, uBeat, uBeatMode, uT, uHit, uGap;
+uniform float uAxis, uDepth, uShrink, uPush, uDur, uMirror;   // Box のサブパラメータ (既定 = 従来の動き)
 uniform vec2 uCg;
 float h1(float p){ return fract(sin(p * 127.1 + 311.7) * 43758.5453); }
 float easeOut(float x){ float y = 1.0 - x; return 1.0 - y * y * y; }
@@ -23,7 +23,7 @@ vec3 cubeSurf(int cube, int face, vec2 ab, out vec2 uvo, out vec3 ctr){
   vec2 cell = vec2(float(cxi), float(cyi));
   vec2 ex = vec2(uAsp, 1.0) * (1.0 + 2.0 * uOvM);   // 3D Overscan: 箱を素材の余白の分だけ大きく (前面の中央が画面。転がると画面の外の絵が見える)
   vec2 hs = ex / uCg;
-  float hz = sqrt(hs.x * hs.y);
+  float hz = sqrt(hs.x * hs.y) * uDepth;
   vec2 cc = -ex + hs * (2.0 * cell + 1.0);
   float u = ab.x * 2.0 - 1.0, v = ab.y * 2.0 - 1.0;
   // 各面の向き: 90° 転がって前に来たとき u が右・v が上になる (+y 面 = X 軸 +90° / -y 面 = X 軸 -90° / -x 面 = Y 軸 +90° / +x 面 = Y 軸 -90°)
@@ -34,28 +34,31 @@ vec3 cubeSurf(int cube, int face, vec2 ab, out vec2 uvo, out vec3 ctr){
   else if(face == 3) p = vec3(-1.0, v, u);
   else if(face == 4) p = vec3(u, 1.0, -v);
   else p = vec3(u, -1.0, v);
-  uvo = (cc + vec2(u, v) * hs) / (2.0 * vec2(uAsp, 1.0)) + 0.5;
+  // Mirror: 左右の面 (±x) は左右反転、上下の面 (±y) は上下反転で貼る = 面の境目で絵がつながる (奥の面は 2 回反転 = そのまま)
+  vec2 m = vec2(u, v);
+  if(uMirror > 0.5){ if(face == 2 || face == 3) m.x = -m.x; else if(face >= 4) m.y = -m.y; }
+  uvo = (cc + m * hs) / (2.0 * vec2(uAsp, 1.0)) + 0.5;
   // 回転: beat = 拍ごとに選ばれたキューブが 90° 転がる (起点のマスから遅れて波のように伝わる) / drone = 斜めへ流れる波で順に転がり続ける
   float fi = float(cube);
   float tt, bid, delay;
   if(uBeatMode > 0.5){
     bid = floor(uBeat); tt = fract(uBeat);
     vec2 org = floor(vec2(h1(bid * 3.7), h1(bid * 8.1 + 2.3)) * uCg);
-    delay = 0.35 * length(cell - org) / length(uCg);
+    delay = 0.35 * (uDur <= 0.55 ? 1.0 : (1.0 - uDur) / 0.45) * length(cell - org) / length(uCg);   // 転がる時間を延ばしたら、遅れの分を詰めて拍の中で転がり終える
   } else {
     float ph = uT * 0.32 - (cell.x + cell.y) / (uCg.x + uCg.y) * 0.6;
     bid = floor(ph); tt = fract(ph); delay = 0.0;
   }
   float sel = step(h1(fi * 1.31 + bid * 7.7), uSel);
-  float pr = easeOut(clamp((tt - delay) / 0.55, 0.0, 1.0)) * sel;
-  bool axisY = h1(fi * 3.1 + bid * 2.3) < 0.5;
+  float pr = easeOut(clamp((tt - delay) / uDur, 0.0, 1.0)) * sel;
+  bool axisY = h1(fi * 3.1 + bid * 2.3) < 1.0 - uAxis;
   float sgn = (h1(bid * 5.3) < 0.5 ? 1.0 : -1.0) * (h1(fi * 2.9 + bid * 1.7) < 0.3 ? -1.0 : 1.0);
   float ang = 1.5707963 * pr * sgn, c = cos(ang), s = sin(ang);
   vec3 q = axisY ? vec3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c) : vec3(p.x, p.y * c - p.z * s, p.y * s + p.z * c);
   // 転がっている間は縮んで手前へ (隣と刺さらない) + ヒットで押し出し
   float arc = sin(3.14159265 * pr);
-  float sc = uGap * (1.0 - 0.29 * arc);
-  float push = (0.25 * arc + 0.3 * uHit) * uK * hz;
+  float sc = uGap * (1.0 - 0.29 * uShrink * arc);
+  float push = (0.25 * arc + 0.3 * uHit) * uPush * uK * hz;
   ctr = vec3(cc, -hz + push);                         // 前面が z = 0
   return ctr + q * vec3(hs, hz) * sc;
 }
@@ -63,6 +66,7 @@ vec3 cubeSurf(int cube, int face, vec2 ab, out vec2 uvo, out vec3 ctr){
 const VS = `#version 300 es
 precision highp float;
 uniform mat4 uView, uProj;
+uniform int uSub;
 out vec2 vUv; out vec3 vW; out vec3 vN;
 ${SURF}
 // 面内座標 ab の点を、立体シェーダの深度で面の外向きへ持ち上げた位置 (面の法線は差分で求める)
@@ -79,16 +83,17 @@ vec3 liftSurf(int cube, int face, vec2 ab, out vec2 uvo, out vec3 ctr){
   return P;
 }
 void main(){
-  int id = gl_VertexID, cube = id / ${PER}, r = id - cube * ${PER};
-  int face = r / ${FV}, q = r - face * ${FV};
+  int FV = uSub * uSub * 6, PER = 6 * FV;
+  int id = gl_VertexID, cube = id / PER, r = id - cube * PER;
+  int face = r / FV, q = r - face * FV;
   int cell = q / 6, tv = q - cell * 6;
   vec2 ab = (tv == 0 || tv == 3) ? vec2(0.0, 0.0) : (tv == 1) ? vec2(1.0, 0.0) : (tv == 2 || tv == 4) ? vec2(1.0, 1.0) : vec2(0.0, 1.0);
-  int cy = cell / ${SUB}, cx = cell - cy * ${SUB};
-  ab = (vec2(float(cx), float(cy)) + ab) / float(${SUB});
+  int cy = cell / uSub, cx = cell - cy * uSub;
+  ab = (vec2(float(cx), float(cy)) + ab) / float(uSub);
   vec3 ctr;
   vec3 P = liftSurf(cube, face, ab, vUv, ctr);
   {   // 陰影の法線は、隣のマスの持ち上げた位置から頂点ごとに求める (三角形ごとに明るさが変わって網目に見えるのを防ぐ)
-    const float D = 1.0 / float(${SUB});
+    float D = 1.0 / float(uSub);
     vec2 uvd; vec3 c2;
     vec3 N = cross(liftSurf(cube, face, ab + vec2(D, 0.0), uvd, c2) - liftSurf(cube, face, ab - vec2(D, 0.0), uvd, c2),
                    liftSurf(cube, face, ab + vec2(0.0, D), uvd, c2) - liftSurf(cube, face, ab - vec2(0.0, D), uvd, c2));
@@ -149,13 +154,25 @@ Fx3d.EXTRA.cubes = {
   ov: true,
   foldHook: true,
   spikes: true,
-  render(gl, o){
+  programs(gl, spike = !!Fx3d.spikeFrame){
     const pr = Fx3d.prog(gl, 'cubes', VS, FS);
+    const nvp = pr && spike ? Fx3d.prog(gl, 'cubesNeedle', NV_VS, FS) : null;
+    return { pr, nvp };
+  },
+  render(gl, o){
+    const { pr, nvp } = this.programs(gl);
+    if(pr === Fx3d.PENDING || nvp === Fx3d.PENDING) return Fx3d.PENDING;
     if(!pr) return false;
-    const N = 1;   // 画面全体で 1 個の直方体
-    const asp = o.asp, k = o.k, t = o.clock || 0;
-    const gx = 1, gy = 1;
+    const post = o.post || {};
+    // 中央が従来値の項目はデッドゾーンを通さない。Gap だけは 0 が追加効果なし
+    const param = (key, def)=>{ const v = post[key] === undefined ? def : +post[key]; return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : def; };
+    const asp = o.asp, k = o.k;
+    const N = Fx3d.popCount('cubes', Math.max(1, Math.min(12, Math.round(+post.fx3dCubesCount || 1))), false);   // 横に並べる箱の数 (1 = 画面全体で 1 個)。変えると全部縮んでから出直す
+    const gx = N, gy = Math.max(1, Math.round(N / asp));
     const cubes = gx * gy;
+    const sub = Math.max(4, Math.min(SUB, Math.floor(Math.sqrt(VMAX / (36 * cubes)))));
+    const speed = param('fx3dCubesSpeed', 0.5) * 2;
+    const t = (o.clock || 0) * speed;
     // カメラは正面のまま (傾けると画面の外が見える)
     const cam = Fx3d.camera(asp, 0, 0, 1.35 - 0.08 * k);
     const M = Fx3d.msaa(gl, o.w, o.h);
@@ -179,18 +196,25 @@ Fx3d.EXTRA.cubes = {
       gl.uniform2f(uloc(gl, pr, 'uCg'), gx, gy);
       gl.uniform1f(uloc(gl, pr, 'uK'), k);
       gl.uniform1f(uloc(gl, pr, 'uSel'), ss(0.15, 0.7, k));   // 転がるキューブの割合 (全開で全部)
-      gl.uniform1f(uloc(gl, pr, 'uBeat'), o.beat || 0);
+      gl.uniform1f(uloc(gl, pr, 'uBeat'), (o.beat || 0) * speed);
       gl.uniform1f(uloc(gl, pr, 'uBeatMode'), o.beatMode ? 1 : 0);
       gl.uniform1f(uloc(gl, pr, 'uT'), t);
       gl.uniform1f(uloc(gl, pr, 'uHit'), o.hit || 0);
-      gl.uniform1f(uloc(gl, pr, 'uGap'), 1 - 0.04 * ss(0.1, 0.6, k));   // キューブ同士の隙間 (側面がのぞく)
+      gl.uniform1f(uloc(gl, pr, 'uGap'), (1 - 0.04 * ss(0.1, 0.6, k)) * (1 - 0.6 * Math.max(0, Math.min(1, o.dz(param('fx3dCubesGap', 0))))));   // キューブ同士の隙間 (側面がのぞく)。Gap で箱を縮めて広げる
+      gl.uniform1f(uloc(gl, pr, 'uAxis'), param('fx3dCubesAxis', 0.5));                 // 0 = 横へだけ / 0.5 = 従来 (半々) / 1 = 縦へだけ
+      gl.uniform1f(uloc(gl, pr, 'uDepth'), Math.pow(4, (param('fx3dCubesDepth', 0.5) - 0.5) * 2));   // 厚み 1/4〜4 倍
+      gl.uniform1f(uloc(gl, pr, 'uShrink'), param('fx3dCubesShrink', 0.5) * 2);          // 転がる間の縮み 0〜2 倍
+      gl.uniform1f(uloc(gl, pr, 'uPush'), param('fx3dCubesPush', 0.5) * 2);              // 手前への飛び出し 0〜2 倍
+      gl.uniform1f(uloc(gl, pr, 'uMirror'), +post.fx3dCubesMirror > 0.5 ? 1 : 0);    // 隣の面を左右 / 上下反転で貼る
+      gl.uniform1f(uloc(gl, pr, 'uDur'), 0.1 + 0.9 * param('fx3dCubesEase', 0.5));       // 転がる時間 (拍に対する割合。0.5 = 従来の 0.55)
+      if(pr === mainPr) gl.uniform1i(uloc(gl, pr, 'uSub'), sub);
       gl.uniform1f(uloc(gl, pr, 'uShade'), Fx3d.shade(k));
       Fx3d.popUniforms(gl, pr, 'cubes');
       Fx3d.ovUniforms(gl, pr, o);
-      Fx3d.reliefUniforms(gl, pr, [1 / SUB, 1 / SUB]);   // 立体シェーダの深度で面を持ち上げる
+      Fx3d.reliefUniforms(gl, pr, [1 / (sub * gx), 1 / (sub * gy)]);   // 立体シェーダの深度で面を持ち上げる
       Fx3d.fold(gl, pr, cam.proj, 1.35, cam.view);   // 最後の段なら折りを物体へ (それ以外は uFx3dOn = 0)
     };
-    const nvp = Fx3d.spikeFrame ? Fx3d.prog(gl, 'cubesNeedle', NV_VS, FS) : null;
+    const mainPr = pr;
     if(nvp){
       // Needle: 全キューブの 6 面とも針の面で描く (元の面は描かない = 凹みが面に隠れない)。1 面の格子は max(2, round(14 / N))、頂点が多すぎるときは分割を粗くする
       const g = Math.max(2, Math.round(Fx3d.nvScale(14 / N)));
@@ -204,7 +228,7 @@ Fx3d.EXTRA.cubes = {
       gl.drawArrays(gl.TRIANGLES, 0, cubes * 6 * GL.needleCellVerts(g, g, sub));
     } else {
       setU(pr);
-      gl.drawArrays(gl.TRIANGLES, 0, cubes * PER);
+      gl.drawArrays(gl.TRIANGLES, 0, cubes * 36 * sub * sub);
     }
     gl.bindVertexArray(null);
     Fx3d.resolve(gl, o.fbo, o.w, o.h);

@@ -15,11 +15,12 @@
 //   切り替えは入れ替わり: 古い破片が順に一度ふくらんでから縮んで消え、新しい破片が pop で出る。0 で固定。
 //   構図: 三分割の焦点 2 つに主役の大きな破片を主方向で置く (画面の外へ切れる)。
 //   傾きは世代ごとの主方向 / 副方向にそろえる (uAlign)。焦点の近くほど密に大きく、離れるほど抜ける (uCluster)。
-//   Layout = Free (既定) は従来の構図。Axis / Hero / Grid / Frame / Diagonal / Stairs / Cross / Radial は
-//   構造の線へ破片を集める。Structure で間引きと中心の吸着、Line Width で集まる帯の幅を調整する。
+//   Layout = Kandinsky (既定) は斜めの主軸と交わる対軸、主軸の一端の大円とそれを囲む軌道の弧、
+//   反対側から開く扇へ破片を集め、大きな楔を主軸に置く (Composition VIII の骨格)。Axis / Hero / Grid / Frame /
+//   Diagonal / Stairs / Cross / Radial も構造の線へ破片を集める。Free は線に集めない構図。Structure で間引きと中心の吸着、Line Width で集まる帯の幅を調整する。
 //   Axis は斜めの軸上に極端に大きな 1 枚を置き、小片を軸の片側へ寄せる非対称な構成。
 //   Angle Sys は OFF = 45° 刻み、ON = 30° 刻み。Snap で線の向きか直交方向へ傾きを丸める。
-//   軸の角度・位置は世代ごとに引き直す。Auto は世代ごとに 8 種から選ぶ。Center / Rotate / Mirror は共通。
+//   軸の角度・位置は世代ごとに引き直す。Auto は世代ごとに Kandinsky〜Radial の 9 種から選ぶ。Center / Rotate / Mirror は共通。
 //   構成配置では主役を細く、升を細かく保ち、中・小片を線上に増やす。線の外は広く空けて構造を見せる。
 //   色は世代ごとの主色 55% / 差し色 25% / その他 20%。
 //   地色 (uGround = 4): 世代ごとに選んだ色へ、再生成の間隔いっぱいをかけてなめらかに移り、
@@ -32,47 +33,62 @@
 //   bgZoom / bgCamPx でズームとパン。
 // =====================================================
 
+// @group Motion
 // @param uSpeed   0..300  = 60.0 @desc 破片の漂い・回転・大きさの呼吸の速さ (%)。0 で止まる
 // @param uDrift   0..200  = 60.0 @desc 位置の漂いの量 (%)。0 で位置が止まる
 // @param uTurn    0..200  = 40.0 @desc 破片の回転の量 (%)。0 で向きが止まる
 // @param uMorph   0..200  = 100.0 @desc 伸び縮み・角のずれ・剪断の揺れの量 (%)。0 で形が止まる
+// @param uKick    0..200  = 45.0 @desc 拍と音で漂いが増える量 (%)
+
+// @group Generation
 // @param uRegen   0..32   = 8.0 @desc 配置と柄を作り直す間隔 (拍。拍が無ければ秒)。0 で固定
 // @param uVary    0..200  = 100.0 @desc 世代ごとに大きさ・密度・隙間・動きが変わる量 (%)。0 でスライダーの値のまま
 // @param uZoomIn  0..200  = 100.0 @desc 寄る量 (%)。大きさの呼吸と、世代ごとに大きくなる量
 // @param uZoomOut 0..200  = 35.0 @desc 引く量 (%)。大きさの呼吸と、世代ごとに小さくなる量
+// @param uSeed    0..100  = 0.0 @desc 配置と柄の乱数の種。値を変えると別の構図になる
+
+// @group Composition
 // @param uAlign   0..100  = 85.0 @desc 破片の傾きを世代ごとの主方向にそろえる強さ (%)。0 でばらばら
 // @param uCluster 0..100  = 70.0 @desc 密集の偏り (%)。焦点の近くほど密に大きく、離れるほど抜ける。0 で一様
-// @param uLayout 0..9 = 0.0 @desc 構成配置。0 = Free / 1 = Axis / 2 = Hero / 3 = Grid / 4 = Frame / 5 = Diagonal / 6 = Stairs / 7 = Cross / 8 = Radial / 9 = Auto (世代ごと)
-// @param uAngleSys bool = false @when uLayout > 0.5 @desc 配置と傾きの角度の系。OFF = 45° 刻み (0/45/90/135)、ON = 30° 刻み (0/30/60/90/120/150)
-// @param uSnap 0..100 = 100.0 @when uLayout > 0.5 @desc 破片の傾きを配置の線の向きか直交方向へ丸める強さ (%)。100 で回転の揺れもそろう
-// @param uStructure 0..100 = 80.0 @when uLayout > 0.5 @desc 構造の線へ集める強さ (%)。線から遠い升を間引き、中心を升の届く範囲で線へ寄せる
-// @param uLineWidth 10..300 = 100.0 @when uLayout > 0.5 @desc 破片が集まる帯の幅 (%)。100 で標準、上げると線の周囲にも広がる
 // @param uDensity 20..100 = 78.0 @desc 升ごとに破片が置かれる割合 (%)
 // @param uScale   40..200 = 100.0 @desc 破片と升の大きさ (%)。上げると大きく少なくなる
 // @param uGap     0..200  = 0.0 @desc 破片の縁に出る地色の細い縁の幅 (%)。0 で枠線なし
-// @param uGrain   0..200  = 100.0 @desc 紙の目・粒の量 (%)
-// @param uGround  0..4    = 0.0 @desc 地色。0 = クリーム / 1 = セルリアン / 2 = クリムゾン / 3 = 深緑 / 4 = 世代ごとに選びなめらかに移る
-// @param uSeed    0..100  = 0.0 @desc 配置と柄の乱数の種。値を変えると別の構図になる
-// @param uKick    0..200  = 45.0 @desc 拍と音で漂いが増える量 (%)
 // @param uCenterX -100..100 = 0.0 @desc 構図の中心の左右位置 (%)
 // @param uCenterY -100..100 = 0.0 @desc 構図の中心の上下位置 (%)
 // @param uRotate  -180..180 = 0.0 @desc 構図全体の回転 (度)
 // @param uMirrorX 0..100 = 0.0 @desc 左右に折り返す量 (%)。100 で中心から鏡像
 // @param uMirrorY 0..100 = 0.0 @desc 上下に折り返す量 (%)。100 で中心から鏡像
 // @param uBarrel  -100..100 = 0.0 @desc 構図の樽型の歪み (%)。負で糸巻き型
+
+// @group Layout
+// @param uLayout 0..10 = 0.0 @options Kandinsky|Axis|Hero|Grid|Frame|Diagonal|Stairs|Cross|Radial|Auto|Free @desc 構成配置。Kandinsky = 斜めの主軸と対軸・大円とその軌道・扇へ集める (Composition VIII 風) / Auto = 世代ごとに Kandinsky〜Radial から選ぶ / Free = 線に集めない自由な構図
+// @param uAngleSys bool = false @when uLayout < 9.5 @desc 配置と傾きの角度の系。OFF = 45° 刻み (0/45/90/135)、ON = 30° 刻み (0/30/60/90/120/150)
+// @param uSnap 0..100 = 100.0 @when uLayout < 9.5 @desc 破片の傾きを配置の線の向きか直交方向へ丸める強さ (%)。100 で回転の揺れもそろう
+// @param uStructure 0..100 = 80.0 @when uLayout < 9.5 @desc 構造の線へ集める強さ (%)。線から遠い升を間引き、中心を升の届く範囲で線へ寄せる
+// @param uLineWidth 10..300 = 100.0 @when uLayout < 9.5 @desc 破片が集まる帯の幅 (%)。100 で標準、上げると線の周囲にも広がる
+
+// @group Shards
 // @param uShardLong 40..200 = 100.0 @desc 破片の長辺の長さ (%)
 // @param uShardThin 30..250 = 100.0 @desc 破片の短辺の幅 (%)。下げると細い刃、上げると太い板
 // @param uTriShare 0..250 = 100.0 @desc 三角の破片の割合 (%)。0 で三角なし
 // @param uShearMul 0..300 = 100.0 @desc 四角の破片の剪断のゆがみ (%)
 // @param uCellJitter 0..300 = 100.0 @desc 破片の位置のばらつき (%)。0 で升の中央にそろう
+// @param uMidDens 0..200 = 100.0 @desc 中の層の破片の出現率 (%)
+// @param uSmallDens 0..200 = 100.0 @desc 小の層の破片の出現率 (%)
+
+// @group Hero
 // @param uHeroSize 20..250 = 100.0 @desc 主役の大きな破片の長さ (%)
 // @param uHeroThick 30..250 = 100.0 @desc 主役の大きな破片の太さ (%)
 // @param uHeroSpread 0..250 = 100.0 @desc 主役の置き位置を中心から離す量 (%)
-// @param uMidDens 0..200 = 100.0 @desc 中の層の破片の出現率 (%)
-// @param uSmallDens 0..200 = 100.0 @desc 小の層の破片の出現率 (%)
+
+// @group Pattern
 // @param uTexScale 40..250 = 100.0 @desc 柄の細かさ (%)。上げると縞や模様の間隔が詰まる
 // @param uTexTurn -90..90 = 0.0 @desc 柄を破片に対して回す角度 (度)
 // @param uPatternLock 0..7 = 0.0 @desc 柄を 1 種類に固定。0 = 自由 / 1 = ゼブラ / 2 = 等高線 / 3 = 放射 / 4 = インク / 5 = 紙 / 6 = 平塗り / 7 = モアレ
+// @param uGrain   0..200  = 100.0 @desc 紙の目・粒の量 (%)
+
+// @group Color
+// @param uGround  0..4    = 0.0 @desc 地色。0 = クリーム / 1 = セルリアン / 2 = クリムゾン / 3 = 深緑 / 4 = 世代ごとに選びなめらかに移る
 // @param uAccentShift 0..9 = 0.0 @desc 差し色パレットを回す。値で色の組み合わせが変わる
 // @param uShardSat -100..100 = 0.0 @desc 破片の彩度 (%)。-100 で色が抜けて灰色、正で鮮やか
 // @param uShardTint color = #ffffff @desc 破片の色 (掛け算)
@@ -614,12 +630,12 @@ struct sc_Layout {
 
 sc_Layout sc_layoutGen(float seedG){
   sc_Layout c;
-  c.kind = int(clamp(floor(uLayout + 0.5), 1.0, 9.0));
-  if(c.kind == 9) c.kind = 1 + int(floor(sc_h1(seedG * 5.3 + 41.0) * 8.0));
+  c.kind = int(clamp(floor(uLayout + 0.5), 0.0, 9.0));
+  if(c.kind == 9) c.kind = int(floor(sc_h1(seedG * 5.3 + 41.0) * 8.999));
   c.angleStep = uAngleSys > 0.5 ? PI / 6.0 : PI / 4.0;
   float r = sc_h1(seedG * 5.3 + 42.0);
   c.angle = floor(r * (uAngleSys > 0.5 ? 6.0 : 4.0)) * c.angleStep;
-  if(c.kind == 1 || c.kind == 5){
+  if(c.kind <= 1 || c.kind == 5){
     // FUDE Axis と同じく斜めだけ。30° 系では ±30 / ±60°。
     c.angle = (r < 0.5 ? -1.0 : 1.0) * c.angleStep;
     if(uAngleSys > 0.5) c.angle *= 1.0 + floor(sc_h1(seedG * 5.3 + 43.0) * 2.0);
@@ -633,6 +649,12 @@ sc_Layout sc_layoutGen(float seedG){
   if(c.kind == 1) c.origin.x = -c.side * cos(c.angle) * aspect * 0.18;
   c.spacing = mix(0.22, 0.36, sc_h1(seedG * 5.3 + 47.0));
   c.extent = vec2(aspect * 0.34, 0.32);
+  if(c.kind == 0){
+    // Kandinsky: x = 主軸上の大円の中心までの距離、y = 大円の半径。spacing = 扇の要までの距離
+    c.origin *= 0.6;
+    c.extent = vec2(mix(0.26, 0.34, sc_h1(seedG * 5.3 + 48.0)), mix(0.12, 0.16, sc_h1(seedG * 5.3 + 49.0)));
+    c.spacing = mix(0.26, 0.36, sc_h1(seedG * 5.3 + 47.0));
+  }
   if(c.kind == 4){
     // 回った枠も四隅が画面内に入る大きさにする。
     c.origin = clamp(c.origin, -vec2(aspect * 0.04, 0.04), vec2(aspect * 0.04, 0.04));
@@ -651,7 +673,37 @@ vec3 sc_layoutLine(vec2 p, sc_Layout c){
   vec2 q = vec2(dot(delta, c.axis), dot(delta, c.normal));
   vec2 hit = vec2(q.x, 0.0);
   float a = 0.0;
-  if(c.kind == 2){
+  if(c.kind == 0){
+    // 主軸 / 対軸 / 大円 / 軌道の弧 / 扇 の 5 つから最寄りを選ぶ
+    hit = vec2(clamp(q.x, -0.80, 0.80), 0.0);
+    float best = dot(q - hit, q - hit);
+    float cross = 2.0 * c.angleStep;
+    vec2 d2 = vec2(cos(cross), sin(cross));
+    vec2 h = d2 * clamp(dot(q, d2), -0.46, 0.46);
+    float d = dot(q - h, q - h);
+    if(d < best){ best = d; hit = h; a = cross; }
+    vec2 cc = vec2(-c.side * c.extent.x, 0.0);
+    vec2 r = q - cc;
+    float th = dot(r, r) > 1e-10 ? atan(r.y, r.x) : 0.0;
+    h = cc + vec2(cos(th), sin(th)) * c.extent.y;
+    d = dot(q - h, q - h);
+    if(d < best){ best = d; hit = h; a = th + PI * 0.5; }
+    // 軌道は焦点と反対側の半周 (±100°)
+    float t0 = c.side > 0.0 ? PI : 0.0;
+    float ta = t0 + clamp(mod(th - t0 + PI, TAU) - PI, -1.75, 1.75);
+    h = cc + vec2(cos(ta), sin(ta)) * c.extent.y * 1.45;
+    d = dot(q - h, q - h);
+    if(d < best){ best = d; hit = h; a = ta + PI * 0.5; }
+    // 扇: 主軸の反対側の要から 3 本
+    vec2 fa = vec2(c.side * c.spacing, 0.0);
+    for(int k = -1; k <= 1; k++){
+      float fr = cross * 0.5 + float(k) * c.angleStep * 0.5;
+      vec2 ray = vec2(-c.side * cos(fr), sin(fr));
+      h = fa + ray * clamp(dot(q - fa, ray), 0.0, 0.30);
+      d = dot(q - h, q - h);
+      if(d < best){ best = d; hit = h; a = atan(ray.y, ray.x); }
+    }
+  } else if(c.kind == 2){
     hit.x = c.side * clamp(q.x * c.side, -0.30, 0.80);
   } else if(c.kind == 3){
     vec2 grid = floor(q / c.spacing + 0.5) * c.spacing;
@@ -795,7 +847,11 @@ void sc_heroConstruct(int k, vec2 p, float T, float seed, float scl, float drift
   float fk = float(k);
   vec2 pt = vec2(k == 0 ? -0.18 : 0.44, 0.0);
   float sizeK = k == 0 ? 0.18 : 0.14;
-  if(cv.kind == 1){
+  if(cv.kind == 0){
+    // 大きな楔は扇の側から大円を指す。小さな主役は大円の縁に接する
+    pt = k == 0 ? vec2(cv.side * cv.spacing * 0.55, 0.0) : vec2(-cv.side * cv.extent.x, cv.extent.y);
+    sizeK = k == 0 ? 0.40 : 0.14;
+  } else if(cv.kind == 1){
     pt = vec2(k == 0 ? 0.0 : 0.24, 0.0);
     sizeK = k == 0 ? 0.48 : 0.13;
   } else if(cv.kind == 2){
@@ -818,7 +874,7 @@ void sc_heroConstruct(int k, vec2 p, float T, float seed, float scl, float drift
     pt = sc_rot(vec2(k == 0 ? 0.17 : 0.34, 0.0), k == 0 ? 0.0 : 2.0 * cv.angleStep);
     sizeK = k == 0 ? 0.18 : 0.14;
   }
-  if(cv.kind <= 2) pt.x *= cv.side;
+  if(cv.kind == 1 || cv.kind == 2) pt.x *= cv.side;
   pt *= uHeroSpread / 100.0;
   pt = sc_layoutLine(cv.origin + sc_rot(pt, cv.angle), cv).xy;
   float hx = sc_h1(seed * 3.1 + 23.0 + fk * 7.0);
@@ -861,7 +917,7 @@ void sc_heroConstruct(int k, vec2 p, float T, float seed, float scl, float drift
   float by = hw2 * (1.0 + wobMax);
   float bx = hl2 * (1.0 + wobMax) + abs(shear) * by;
   float aspect = resolution.x / max(resolution.y, 1.0);
-  float maxArea = aspect * (cv.kind <= 2 && k == 0 ? 0.22 : 0.025);
+  float maxArea = aspect * (k == 0 ? (cv.kind == 0 ? 0.10 : (cv.kind <= 2 ? 0.22 : 0.025)) : 0.025);
   float fit = min(1.0, sqrt(maxArea / max(4.0 * bx * by, 1e-5)));
   hl2 *= fit;
   hw2 *= fit;
@@ -992,7 +1048,7 @@ vec3 bg_shard_collage(vec2 fc){
     float sd, ang, idf, prio;
     vec2 ctr;
     int typ;
-    if(uLayout > 0.5){
+    if(uLayout < 9.5){
       sc_Layout cv = sc_layoutGen(seedG);
       // 主役 2 枚
       for(int k = 0; k < 2; k++){

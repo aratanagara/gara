@@ -519,6 +519,7 @@ const NovelTerminal = {
   KANA: 0.90, INDENT: "　",
   // 調整可能オプション (Novel Options パネル / デフォルト保存対応)
   P: {
+    text:'',           // 本文: '' = C007 の本文 (PARAS0) / 共有の本文 (VJ_TEXTS のキー)。読み込み中・読めない配信は C007
     scene:'editorial', // 'random' | 'editorial' | 'fluid' | 'melt' | 'columns' | 'vert' | 'typer' | 'render'
     sceneBeats:16,     // scene='random' 時の切替拍数 (beat モードのみ)
     speed:1.0,         // 全体の時間スケール
@@ -609,7 +610,7 @@ const NovelTerminal = {
     ['HUD','fluidHud',0,250,0.01,v=>v<10?'0% ('+v.toFixed(2)+')':v.toFixed(2)+'%','Fluid: 照準線・座標・ブラケットの濃さ'],
     ['Big Glyph','fluidBig',0,250,0.01,v=>v<10?'0% ('+v.toFixed(2)+')':v.toFixed(2)+'%','Fluid: 円の中心の大きな字の濃さ'],
     ['Big Aspect','fluidBigAspect',40,250,0.01,v=>v===100?'100% (正体)':v<100?v.toFixed(2)+'% (長体)':v.toFixed(2)+'% (平体)','Fluid: 大きな字の縦横比'],
-    ['Sharp','fluidSharp',0,100,0.01,v=>v<10?'0% ('+v.toFixed(2)+')':v.toFixed(2)+'%','Fluid: 図形の縁を切り立たせ、ざらつきを消す。三角は正三角形になる'],
+    ['Sharp','fluidSharp',0,100,0.01,v=>v<10?'0.00 ('+(v/100).toFixed(2)+')':(v/100).toFixed(2),'Fluid: 図形の縁を切り立たせ、ざらつきを消す。三角は正三角形になる'],
     ['Char Aspect','fluidAspect',40,250,0.01,v=>v===100?'100% (正体)':v<100?v.toFixed(2)+'% (長体)':v.toFixed(2)+'% (平体)','Fluid: 字の縦横比 (100 = 正体 / 小さいほど長体 = 幅を詰める / 大きいほど平体 = 高さを詰める)。字の送りは変えない'],
     ['Fluid Beats','fluidBeats',0,64,1,v=>v<1?'Time':String(v|0),'Fluid: 構図を切り替える拍数 (Time = Fluid Cycle の時間で切替。drone は 120BPM 換算)'],
   ],
@@ -621,8 +622,9 @@ const NovelTerminal = {
     return [
       ['Default (リュウミン)', null, null, null],
       ...ui,
-      ['MS ゴシック (等幅)', ...one("'MS Gothic','ＭＳ ゴシック','Osaka-Mono',monospace")],
-      ['Unifont (ピクセル)', ...one("'Unifont VJ',monospace")],
+      ['MS ゴシック', ...one("'MS Gothic','ＭＳ ゴシック','Osaka-Mono',monospace")],
+      ['Unifont', ...one("'Unifont VJ',monospace")],
+      ...(typeof vjExtraFonts === 'function' ? vjExtraFonts(ui.map(f => f[0])).map(f => [f.name, ...one(f.ff + (f.serif ? ',serif' : ',sans-serif'))]) : []),   // 追加の書体 (mode/localfonts.js = 端末の書体 (アプリ版) と Adobe Fonts)
     ];
   })(),
   // 書体の解決 (使えるものを選ぶ)。Web フォントは読み込みを頼み、先頭の書体が使えるまで 1 秒ごとに選び直す (10 秒まで)
@@ -1738,10 +1740,10 @@ const NovelTerminal = {
   //   本文に出てくる字を 1 枚のテクスチャに焼き、本文の流れを字番号の列にする。横組み用と縦組み用
   //   (約物の回転・句読点と小書きかなの位置) の 2 本の列を返す。シェーダは画面をマス目に割り、マスの位置から字番号を引いて描く。
   //   返り値: { canvas, cols, rows, cell, count, streamH: Uint16Array, streamV: Uint16Array }
-  buildGlyphAtlas(cell){
+  buildGlyphAtlas(cell, paras, ff){   // paras = 本文の段落 (省略 = C007 の本文 PARAS0) / ff = 書体の font-family (省略 = 既定の明朝 ED_MINCHO)
     cell = cell || 48;
     const textH = [];
-    for(const para of this.PARAS){
+    for(const para of (paras || this.PARAS0)){
       const s = this._indent(para);
       for(const ch of s){ const c = ch.charCodeAt(0); textH.push((c>=0x21 && c<=0x7E) ? String.fromCharCode(c+0xFEE0) : (c===0x20 ? '　' : ch)); }
     }
@@ -1755,7 +1757,7 @@ const NovelTerminal = {
     const cv = document.createElement('canvas'); cv.width = cols*cell; cv.height = rows*cell;
     const x = cv.getContext('2d');
     const fs = Math.round(cell*0.78);
-    x.font = fs + 'px ' + this.ED_MINCHO; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#fff';
+    x.font = fs + 'px ' + (ff || this.ED_MINCHO); x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#fff';
     glyphs.forEach((k, i)=>{
       const cx = (i%cols + 0.5)*cell, cy = (Math.floor(i/cols) + 0.5)*cell;
       const mode = (k.length > 1 && 'rps'.includes(k[0])) ? k[0] : '', ch = mode ? k.slice(1) : k;
@@ -1766,6 +1768,25 @@ const NovelTerminal = {
       else x.fillText(ch, cx, cy);
     });
     return { canvas: cv, cols, rows, cell, count: glyphs.length, streamH, streamV };
+  },
+  // 字のアトラスの書体 (Novel FX の Font)。一覧は Glitch Type と同じ GT_FONTS (MT_FONTS + 端末の書体・Adobe Fonts の全件 = mode/localfonts.js。無ければ MT_FONTS)。'' = 既定の明朝
+  fontList(){ return typeof GT_FONTS !== 'undefined' ? GT_FONTS : typeof MT_FONTS !== 'undefined' ? MT_FONTS : []; },
+  // 書体名 → font-family。和文は代わりの書体 (明朝 / ゴシック) を足す。無い名前 = null (既定の明朝)
+  fontFamily(name){
+    const f = name && this.fontList().find(x => x.name === name);
+    if(!f) return null;
+    const m = /,\s*(serif|sans-serif|monospace)\s*$/.exec(f.ff), g = m ? m[1] : 'sans-serif';
+    return f.ff.replace(/,\s*(serif|sans-serif|monospace)\s*$/, '') + ',' + (g === 'serif' ? this.ED_MINCHO : this.ED_GOTHIC);
+  },
+  // 書体の読み込み (Adobe Fonts など) が終わったか。始めて見たときに読み込みを頼み、終わるまでは false (使う側は既定の書体で描く)
+  fontReady(ff){
+    const c = this._fontReady || (this._fontReady = {});
+    if(c[ff] === undefined){
+      c[ff] = false;
+      const done = () => { c[ff] = true; };
+      if(typeof document !== 'undefined' && document.fonts && document.fonts.load) document.fonts.load('48px ' + ff, '永あアAg').then(done, done); else done();
+    }
+    return c[ff];
   },
   // ===== 入力駆動 (小説化 FX の下準備) =====
   //   映像を小さく読み戻した RGBA (GL.asyncReadPixels の結果。下の行から並ぶ) を渡すと、Fluid の字の配置が
@@ -2295,7 +2316,18 @@ const NovelTerminal = {
     if(!this._scPick) this._scPick = 'fluid';
     return this._scPick;
   },
+  // P.text の本文を PARAS に載せる (変わったときだけ。本文から作った組版のキャッシュを捨てる)
+  _syncText(){
+    const k = (typeof this.P.text === 'string') ? this.P.text : '';
+    if(k === (this._textKey || '')) return;
+    const paras = (k && typeof VJText !== 'undefined') ? VJText.get(k) : [];
+    if(paras === null) return;   // 読み込み中は今の本文のまま
+    this.PARAS = paras.length ? paras : this.PARAS0;
+    this._textKey = k;
+    this._ccOff = this._wrapKey = this._vcKey = this._edLinesKey = this._edKey = this._edHeadList = null;
+  },
   draw(p){
+    this._syncText();
     if(!this.fR) this._resolveFonts();                                   // フォント解決は一度だけ
     const P = this.P || {};
     const csMul = Math.max(0.4, Math.min(2.5, P.charSize || 1));
@@ -2406,6 +2438,7 @@ const NovelTerminal = {
       try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.canvasEl); }
       catch(e){ /* ignore */ }
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);   // 他のアップロードへ持ち越さない
 
       gl.useProgram(this.prog);
       gl.activeTexture(gl.TEXTURE0);
@@ -2420,5 +2453,7 @@ const NovelTerminal = {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 };
+// C007 の本文 (P.text = '' のとき / Novel FX の既定の本文)
+NovelTerminal.PARAS0 = NovelTerminal.PARAS;
 // 工場出荷値は読込時に確定 (state 復元より前。色の配列も複製して共有しない)
 NovelTerminal._PDef = JSON.parse(JSON.stringify(NovelTerminal.P));

@@ -724,10 +724,13 @@ void main(){
       this._noiseH = sh;
     }
     const data = this._noiseData.data;
-    for(let i=0; i<data.length; i+=4){
-      data[i] = 0; data[i + 1] = 0; data[i + 2] = 0;
-      data[i + 3] = Math.min(255, baseA * 255 * (0.35 + this._rand() * 1.40));   // 粉状ムラ付きの部分消去
+    const k = baseA * 255;
+    let s = this._rng;
+    for(let i=3; i<data.length; i+=4){
+      s = (Math.imul(1664525, s) + 1013904223) >>> 0;   // _rand と同じ値 (倍精度の積を 32 ビットへ丸めるより速い)
+      data[i] = Math.min(255, k * (0.35 + (s / 4294967296) * 1.40));   // 粉状ムラ付きの部分消去
     }
+    this._rng = s;
     this.noiseCtx.putImageData(this._noiseData, 0, 0);
     ctx.globalCompositeOperation = 'source-over';
     ctx.filter = 'none';

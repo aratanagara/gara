@@ -37,6 +37,7 @@ const ChromeType = {
   P:{
     text:'GARA',
     typing:0,            // presets/chrometype.md の文字列を出す (beat モードは拍で、drone モードは時間で)。0 = 切 / 1 = 1 字ずつ打つ / 2 = 全文を一度に出し Hold 拍ごとに入れ替える。上の text は使わない
+    tySource:'',         // Typing で打つ文字列: '' = presets/chrometype.md / 共有の本文 (VJ_TEXTS のキー) = その本文の短い文 (24 字以下)
     tyRate:1,            // 打つ速さ (字/拍)
     tyHold:4,            // 打ち終えてから次の文字列へ移るまでの拍数
     tyOrder:1,           // 0 = 順番 / 1 = ランダム
@@ -187,7 +188,13 @@ const ChromeType = {
   _typeStep(beat, clock){
     const P = this.P;
     if(!(P.typing > 0)){ this._ty = null; this._tyT = null; this._tyLastB = null; return; }
-    if(!this._words){ if(!this._wordsReq) this.loadWords(); this._ty = null; return; }
+    let words = this._words;
+    if(P.tySource && typeof VJText !== 'undefined'){
+      const sn = VJText.sentences(P.tySource, 24);
+      if(sn === null){ this._ty = null; return; }   // 読み込み中
+      if(sn.length) words = sn;                      // 読めなければ md の文字列
+    }
+    if(!words){ if(!this._wordsReq) this.loadWords(); this._ty = null; return; }
     const beatMode = (typeof App !== 'undefined' && App.beatMode === 'beat') && beat != null && isFinite(beat);
     const b = beatMode ? beat : (clock != null && isFinite(clock) ? clock*2 : performance.now()/500);
     const d = this._tyLastB == null ? Infinity : b - this._tyLastB;
@@ -196,7 +203,7 @@ const ChromeType = {
     if(jump) this._tyT = beatMode ? b : Math.floor(this._tyT || 0);
     else this._tyT += Math.abs(d);
     const T = this._tyT;
-    const list = this._words.length ? this._words : [String(P.text || ' ')];
+    const list = words.length ? words : [String(P.text || ' ')];
     const rate = Math.max(0.05, +P.tyRate || 1), hold = Math.max(0, +P.tyHold || 0);
     const pick = (prev)=>{
       if(list.length < 2) return 0;
@@ -1479,7 +1486,7 @@ ChromeType.PDefaults = JSON.parse(JSON.stringify(ChromeType.P));
 // Params パネルの欄 (UI.bindEngineHints が欄ごとの .section に分ける。行は data-pkey で探す)
 ChromeType.PARAM_GROUPS = [
     ['Style', ['style', 'font', 'weight']],
-    ['Typing', ['typing', 'tyRate', 'tyHold', 'tyOrder', 'tyErase', 'tyMorph']],
+    ['Typing', ['typing', 'tySource', 'tyRate', 'tyHold', 'tyOrder', 'tyErase', 'tyMorph']],
     ['Shape', ['stretch', 'smooth', 'merge', 'meltX', 'holes', 'holeSize', 'web', 'soft', 'seed', 'taper', 'skew']],
     ['Fins & Roots', ['fins', 'finLen', 'layers', 'finThick', 'spread', 'splay', 'tendrils', 'tenLen']],
     ['Volume', ['thick', 'round', 'puff', 'lumps']],
@@ -1496,6 +1503,7 @@ ChromeType.PARAM_HELP = {
   font:'文字のフォント',
   weight:'文字の太さ (Regular / Bold / Black)',
   typing:'md の文字列を出す。Off は上の欄の文字、On は 1 字ずつ打つ、全文は一度に出す',
+  tySource:'Typing で打つ文字列。md = presets/chrometype.md の行 / 本文 (Le Petit Prince など) = その本文の短い文 (24 字以下)',
   tyRate:'打つ速さ (1 字あたりの拍数)',
   tyHold:'打ち終えてから次の文字列へ移るまでの拍数',
   tyOrder:'次の文字列の選び方。順番かランダムか',
@@ -1576,7 +1584,7 @@ ChromeType.PARAM_HELP = {
 ChromeType.PARAM_NEEDS = {finLen:['fins', 'layers'], finThick:'layers', spread:'layers', splay:'layers', tenLen:'tendrils', holeSize:'holes', web:'holes', liqFreq:'liquid', waveFreq:'waveAmp', contourDens:'contour', texScale:'texAmt', texMode:'texAmt'};
 ChromeType.paramOn = function(key){
   const P = this.P, ty = Math.round(P.typing || 0);
-  if((key === 'tyHold' || key === 'tyOrder' || key === 'tyMorph') && !(ty > 0)) return false;
+  if((key === 'tyHold' || key === 'tyOrder' || key === 'tyMorph' || key === 'tySource') && !(ty > 0)) return false;
   if((key === 'tyRate' || key === 'tyErase') && ty !== 1) return false;
   if((key === 'texAmt' || key === 'texMode' || key === 'texScale' || key === 'texImage') && !P.texFolder) return false;
   return true;

@@ -561,6 +561,7 @@ const CyberUI = {
       try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.canvasEl); }
       catch(e){ /* ignore */ }
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);   // 他のアップロードへ持ち越さない
 
       gl.useProgram(this.prog);
       gl.activeTexture(gl.TEXTURE0);

@@ -11,9 +11,13 @@
 */
 
 const GT_UFB = (typeof MT_UNICODE_FB !== 'undefined') ? MT_UNICODE_FB : '"Unifont VJ"';
-// 書体: Aratana (ラテン + 記号) を先頭に、和文は秀英角ゴ銀へ落とす。ほかは MT_FONTS を共有する
+// 書体: Aratana (ラテン + 記号) を先頭に、和文は秀英角ゴ銀へ落とす。ほかは MT_FONTS を共有し、SYM TYPE と同じ書体 (追加の書体の全件 + Zapfino) を足す
+//   足す書体に無い和文は、明朝ならリュウミン、ほかは秀英角ゴ銀で出す (SYM TYPE の Title / Body Font と同じ)
 const GT_FONTS = [{ name:'Aratana', ff:'"Aratana","dnp-shuei-gothic-gin-std","Zen Kaku Gothic New","Noto Sans JP","Hiragino Sans",' + GT_UFB + ',sans-serif' }]
   .concat(typeof MT_FONTS !== 'undefined' ? MT_FONTS : []);
+GT_FONTS.push(...(typeof VJ_LOCAL_FONTS !== 'undefined' ? VJ_LOCAL_FONTS : []).concat([{ name:'Zapfino', ff:'"Zapfino"', serif:true }])
+  .filter(f=>!GT_FONTS.some(x=>x.name === f.name))
+  .map(f=>({ name:f.name, ff:f.ff + ',' + (f.serif ? '"VJ Ryumin R","a-otf-ryumin-pr6n"' : '"dnp-shuei-gothic-gin-std"') + ',' + GT_UFB + ',' + (f.serif ? 'serif' : 'sans-serif') })));
 
 // スクランブルの字。Aratana が持つ字だけで作る (Katakana だけは和文書体に落ちる)
 const GT_CHARSETS = {
@@ -24,21 +28,29 @@ const GT_CHARSETS = {
   hex:    '0123456789ABCDEF',
   katakana: 'アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワヲン',
 };
+// Source の本文 = 共有の本文 VJ_TEXTS (mode/texts.js。公開版などで読めなければドゥルーズの引用に落ちる)
+const GT_SOURCES = VJ_TEXTS;
+// 全角の字の送りは 1 字分 (かな 90% の書体 (リュウミン・游) は字形だけ縮み、送りは 100% = 等幅)。pad = 足りない分 (字は 1 字分の枠の中央に置く)
+const GT_FW = /[\u3000-\u30ff\u3400-\u9fff\uff01-\uff60\uffe0-\uffe6]/;
 const GT_LAYOUTS = ['hero', 'column', 'stack', 'split', 'rotate', 'giant', 'word', 'bleed', 'poster', 'tower'];
 // Params の欄 (ブロック) ごとの値。Reset はそのブロックの値だけを保存値へ戻す
+//   欄は「全 Layout 共通の値だけ」を先 (text〜wire)、「Layout ごとの値 (GT_LOOK_KEYS)」だけを後 (grid / lines / terminal) に並べ、混ぜない
 const GT_BLOCKS = {
-  text:['flow', 'order', 'lang', 'sub', 'author', 'custom'],
+  text:['flow', 'source', 'order', 'lang', 'sub', 'author', 'custom'],
+  layout:['layout', 'layoutVals', 'layoutEvery', 'seed', 'bandAlign', 'ruleAlign', 'baseline', 'topRuleW', 'botRuleW'],
   type:['font', 'weight', 'upper', 'size', 'leading', 'tracking', 'mainStyle', 'numStyle', 'stroke', 'numStroke'],
-  grid:['layout', 'layoutEvery', 'cols', 'margin', 'bandAlign', 'ruleAlign', 'baseline', 'baseShift', 'meta', 'keyword', 'grid', 'kinetic', 'seed', 'layoutVals'],
-  lines:['topRuleW', 'botRuleW', 'ruleW', 'accentW', 'gaugeW', 'gridW', 'cursorW'],
-  typing:['rate', 'scramble', 'lead', 'scrHz', 'charset', 'flash', 'hold', 'erase', 'eraseBeats', 'cursor'],
   color:['ink', 'paper', 'accent', 'base', 'scrColor'],
-  terminal:['gauge', 'ticker', 'tickRate'],
+  typing:['rate', 'scramble', 'lead', 'scrHz', 'charset', 'flash', 'hold', 'erase', 'eraseBeats', 'tickRate'],
   d3:['depth3D', 'depth'],
+  wire:['wire', 'wireMin', 'wireW'],   // Wireframe (Layout ごとには持たない)
+  grid:['cols', 'margin', 'baseShift', 'grid', 'kinetic', 'meta', 'keyword'],
+  lines:['ruleW', 'accentW', 'gaugeW', 'gridW', 'cursorW'],
+  terminal:['gauge', 'ticker', 'cursor'],
 };
-// Layout ごとに保存する見た目の値 (Layout = Auto のとき、引いた Layout の保存値で描く)
-// 帯の仕切り線 (Top / Bottom Rule) の太さは Layout ごとに持たない (どの Layout でも共通)
-const GT_LOOK_KEYS = GT_BLOCKS.type.concat(['cols', 'margin', 'meta', 'keyword', 'grid', 'kinetic', 'baseShift'], GT_BLOCKS.lines.filter(k=>k !== 'topRuleW' && k !== 'botRuleW'), GT_BLOCKS.color, ['gauge', 'ticker', 'cursor']);
+// Layout ごとに保存する見た目の値 (Layout = Auto のとき、引いた Layout の保存値で描く) = grid / lines / terminal の欄
+// 帯の仕切り線 (Top / Bottom Rule) の太さと Type (書体・太さ・大きさ・字間など) と Color (Text / Background / Key / Base / Scramble) は Layout ごとに持たない (どの Layout でも共通)。
+//   前に Layout ごとに保存した Type や色が layoutVals に残っていても、このキーにないので読まない
+const GT_LOOK_KEYS = [].concat(GT_BLOCKS.grid, GT_BLOCKS.lines, GT_BLOCKS.terminal);
 // ティッカーで打つドゥルーズの概念語
 const GT_CONCEPTS = ['RHIZOME','DEVENIR','PLATEAU','LIGNE DE FUITE','DÉTERRITORIALISATION','AGENCEMENT','MACHINE DÉSIRANTE','CORPS SANS ORGANES',
   'DIFFÉRENCE','RÉPÉTITION','PLI','NOMADE','VIRTUEL','INTENSITÉ','MULTIPLICITÉ','RITOURNELLE','SIMULACRE','ÉVÉNEMENT','CONTRÔLE','DIVIDUEL',
@@ -50,6 +62,7 @@ const GlitchType = {
   prog:null, U:null, vao:null, tex:null,
   cv:null, ctx:null,
   quotes:null, _quotesReq:false,
+  texts:{}, _textsReq:false,        // Source の本文 (GT_SOURCES の md を Custom と同じく段落に分けたもの。読み込み中は無し、読めなければ [])
   _fontKey:'', _fontReady:false,
   _T:null, _lastB:null,             // 進み (拍)。進んだ量の絶対値を積む
   _q:null,                          // 今の引用 {idx, t0, serial, layoutName}
@@ -58,10 +71,11 @@ const GlitchType = {
 
   // ── パラメータ (UI から操作)。% は 100 = 既定の効き ──
   P:{
-    lang:'fr',           // 主の言語 fr / en / ja
+    source:'land',       // Custom が空のときの文: GT_SOURCES のキー (land / higuchi / petitprince / petitprince_ja) / deleuze = ドゥルーズの引用
+    lang:'fr',           // 主の言語 fr / en / ja (Source = Deleuze のとき)
     sub:'ja',            // 添える言語 none / fr / en / ja
     order:1,             // 0 = 順番 / 1 = ランダム
-    custom:'',           // 空 = ドゥルーズの引用。行ごとに 1 つの文として打つ
+    custom:'',           // 空 = Source の文。行ごとに 1 つの文として打つ
     author:'NICK LAND',  // meta の帯に出す著者名
     font:'',             // 空 = Aratana
     weight:500,          // 200〜700 (Aratana の可変軸。2026-11-23 時点の Aratana は 600 以上で l の輪郭が抜ける)
@@ -92,6 +106,9 @@ const GlitchType = {
     numStyle:0,          // 番号 0 = Fill / 1 = Outline
     stroke:100,          // 本文の輪郭の太さ (%)
     numStroke:100,       // 番号の輪郭の太さ (%)
+    wire:0,              // Wireframe: 大きい字・太い罫線と帯・ブロックのカーソルを輪郭線だけで描く (小さい字は塗りのまま)
+    wireMin:60,          // Wireframe にする字の大きさの下限 (1080p 換算の px)
+    wireW:100,           // Wireframe の線の太さ (%。100 = 1080p で 1.5px)
     ruleW:100,           // 段の仕切り線 (Base 色) の太さ (%)
     ruleAlign:'column',  // 段の仕切り線の位置: column = カラムの中心 / gutter = 溝の中心 / center = 画面の左右ど真ん中
     bandAlign:'cell',    // 帯の仕切り線 (Top / Bottom Rule) の位置: cell = グリッドの最初 / 最後の行の上下中央 / line = 行線の上 / free = 字の大きさで決める
@@ -114,7 +131,7 @@ const GlitchType = {
     seed:0,
     depth3D:1,           // 3D Mode: 文字・罫線を深度として出し、3D FX で持ち上げる (0 = 平らな紙)
     depth:60,            // 持ち上げる高さ (%)
-    layoutVals:{},       // Layout ごとの見た目の保存値 { hero:{...}, giant:{...} }。Save Layout で今の値を入れ、Save で P ごと保存される
+    layoutVals:{},       // Layout ごとの見た目の保存値 { hero:{...}, giant:{...} }。Save Layout で今の値を入れ、Layout の欄の Save で保存される
   },
 
   _dz(v){ return (typeof App !== 'undefined' && App.deadParam) ? App.deadParam(v) : v; },
@@ -161,6 +178,8 @@ void main(){
     if(this._quotesReq) return; this._quotesReq = true;
     fetch('mode/glitchtype-quotes.json?v=' + Date.now()).then(r=>r.json()).then(j=>{ this.quotes = Array.isArray(j) ? j : []; })
       .catch(e=>{ console.warn('[GlitchType] quotes', e); this.quotes = []; });
+    if(this._textsReq) return; this._textsReq = true;
+    for(const k in GT_SOURCES) VJText.load(k).then(t=>{ this.texts[k] = t; });
   },
 
   // 書体の読み込みを待つ (待たないと黙ってフォールバックの書体で組まれる)。3 秒で諦めてそのまま組む
@@ -173,7 +192,8 @@ void main(){
     this._fontReady = false;
     const first = this._ff().split(',')[0];
     const loads = [document.fonts.load(this.P.weight + ' 64px ' + first, 'AZaz09'), document.fonts.load(this.P.weight + ' 64px ' + first, 'あア漢')];
-    Promise.race([Promise.all(loads), new Promise(r=>setTimeout(r, 3000))])
+    // load が reject しても完了へ進める (ブラウザが代わりの書体で描く)
+    Promise.race([Promise.all(loads).catch(()=>{}), new Promise(r=>setTimeout(r, 3000))])
       .then(()=>{ this._fontsOk.add(key); if(this._fontKey === key){ this._fontReady = true; this._lay = null; } });
     return false;
   },
@@ -189,7 +209,7 @@ void main(){
   clearLayout(name){ const L = Object.assign({}, this.P.layoutVals || {}); delete L[name]; this.P.layoutVals = L; },
   loadLayout(name){
     const v = (this.P.layoutVals || {})[name];
-    if(v) for(const k of GT_LOOK_KEYS) if(k in v) this.P[k] = JSON.parse(JSON.stringify(v[k]));   // GT_LOOK_KEYS にない値 (Top / Bottom Rule) は読まない
+    if(v) for(const k of GT_LOOK_KEYS) if(k in v) this.P[k] = JSON.parse(JSON.stringify(v[k]));   // GT_LOOK_KEYS にない値 (Type / Top / Bottom Rule / Color) は読まない
     this._lay = null;
   },
   // 描くときの値: Layout = Auto なら、引いた Layout の保存値を P に重ねる (P 自体は書き換えない)
@@ -197,7 +217,7 @@ void main(){
     const v = base.layout === 'auto' && name && base.layoutVals && base.layoutVals[name];
     if(!v) return base;
     const o = Object.create(base);
-    for(const k of GT_LOOK_KEYS) if(k in v) o[k] = v[k];   // 前に保存した Top / Bottom Rule などの値は重ねない
+    for(const k of GT_LOOK_KEYS) if(k in v) o[k] = v[k];   // 前に保存した Type / Top / Bottom Rule / Color の値は重ねない
     return o;
   },
 
@@ -205,22 +225,17 @@ void main(){
     const P = this.P;
     const cus = this._customLines(P.custom);
     if(cus.length) return cus.map(s=>({ main:s, sub:'', src:'', year:'', key:'' }));
+    if(GT_SOURCES[P.source]){
+      const t = this.texts[P.source];
+      if(!t) return [];   // 読み込み中
+      if(t.length) return t.map(s=>({ main:s, sub:'', src:'', year:'', key:'' }));   // 公開版などで本文が無ければドゥルーズの引用
+    }
     const Q = this.quotes || [];
     return Q.map(q=>({ main:q[P.lang] || q.fr || '', sub:(P.sub !== 'none' && P.sub !== P.lang) ? (q[P.sub] || '') : '', src:q.src || '', year:q.year || '', key:q.key || '' }));
   },
 
-  // Custom の文章を段落に分ける。Markdown を貼ってもよい: 見出しの # と引用の > は外し、記号だけの行は捨て、Notes / References 以降 (注) は読まない
-  _customLines(txt){
-    const out = [];
-    for(let s of String(txt || '').split('\n')){
-      s = s.trim();
-      if(/^#{1,6}\s*(notes?|references?|bibliography|注|参考文献)\s*$/i.test(s)) break;
-      s = s.replace(/^#{1,6}\s+/, '').replace(/^(>\s?)+/, '').trim();
-      if(!s || s.length < 2 || /^[\W_]{1,3}$/.test(s)) continue;
-      out.push(s);
-    }
-    return out;
-  },
+  // Custom の文章を段落に分ける (VJText.lines と同じ)
+  _customLines(txt){ return VJText.lines(txt); },
 
   // 進み: beat モードは拍、drone モードは時間 (1 拍 = 0.5 秒)
   _step(beat, clock){
@@ -260,7 +275,7 @@ void main(){
       else cur += ch;
     }
     if(cur) toks.push(cur);
-    const W = s=> ctx.measureText(s).width + this._graphemes(s).length*track;
+    const W = s=> ctx.measureText(s).width + this._fwPadStr(ctx, s) + this._graphemes(s).length*track;
     const lines = []; let line = '';
     for(const t of toks){
       const test = line + t;
@@ -271,6 +286,13 @@ void main(){
     return lines;
   },
 
+  // 全角の字が 1 字分の送りに足りない分 (いまの ctx.font で測る)
+  _fwPad(ctx, ch){
+    if(!GT_FW.test(ch)) return 0;
+    const em = parseFloat(/(\d+(?:\.\d+)?)px/.exec(ctx.font)[1]);
+    return Math.max(0, em - ctx.measureText(ch).width);
+  },
+  _fwPadStr(ctx, s){ let a = 0; for(const ch of this._graphemes(s)) a += this._fwPad(ctx, ch); return a; },
   // 1 ブロックを組む: 字ごとの位置 (ローカル座標) を確定後の文字列で決める
   _block(ctx, o){
     const P = this.P;
@@ -284,7 +306,7 @@ void main(){
       lh = px * (o.lh || 1.12) * (P.leading/100);
       if(bg) lh = this._snapLH(lh, bg.u);   // 行送りをグリッドに合わせる
       lines = o.split ? o.text.split(/\s+/).filter(Boolean) : this._wrap(ctx, o.text, o.maxW, track, o.breakAll);
-      const tooWide = o.split && lines.some(l=>ctx.measureText(l).width > o.maxW);
+      const tooWide = o.split && lines.some(l=>ctx.measureText(l).width + this._fwPadStr(ctx, l) > o.maxW);
       if((!o.maxH || lines.length*lh <= o.maxH) && !tooWide) break;
       px *= 0.86;
     }
@@ -298,9 +320,10 @@ void main(){
       const g = this._graphemes(ln);
       const low = ln.toLowerCase();
       const kAt = keyRe ? low.indexOf(keyRe) : -1;
-      let acc = '', ci = 0, cu = 0;   // cu = UTF-16 位置 (キーワード判定)
+      let acc = '', ci = 0, cu = 0, pad = 0;   // cu = UTF-16 位置 (キーワード判定)、pad = ここまでの全角の足りない分
       for(const ch of g){
-        const x = ctx.measureText(acc).width + ci*track;
+        const pc = this._fwPad(ctx, ch), x = ctx.measureText(acc).width + pad + pc/2 + ci*track;
+        pad += pc;
         const isKey = kAt >= 0 && cu >= kAt && cu < kAt + keyRe.length;
         while(op < orig.length && orig[op] !== ch && /^\s$/.test(orig[op])) op++;
         chars.push({ ch, x, y: px*0.8 + li*lh, line:li, key:isKey, space: /^\s$/.test(ch), oi:op });
@@ -456,7 +479,7 @@ void main(){
       if(cur) lines.push(cur);
       ctx.font = P.weight + ' ' + ref + 'px ' + this._ff();
       const L2 = lines.slice(0, 7).map(t=>{ const g = this._graphemes(t).length, mt = ctx.measureText(t);
-        return { t, px:ref*fw/Math.max(1, mt.width + g*tr*ref), aR:Math.max(0.3, mt.actualBoundingBoxAscent/ref) }; });
+        return { t, px:ref*fw/Math.max(1, mt.width + this._fwPadStr(ctx, t) + g*tr*ref), aR:Math.max(0.3, mt.actualBoundingBoxAscent/ref) }; });
       const capSum = ()=>L2.reduce((a, l)=>a + l.aR*l.px, 0);
       const minGap = availH*0.025;
       const need = capSum() + minGap*(L2.length - 1);
@@ -526,7 +549,7 @@ void main(){
     const ref = 100;
     ctx.font = this.P.weight + ' ' + ref + 'px ' + this._ff();
     const g = this._graphemes(text).length;
-    return Math.min(h, ref*w/Math.max(1, ctx.measureText(text).width + g*track*ref));
+    return Math.min(h, ref*w/Math.max(1, ctx.measureText(text).width + this._fwPadStr(ctx, text) + g*track*ref));
   },
 
   _snapLH(lh, u){
@@ -608,7 +631,7 @@ void main(){
   // 組版のキャッシュ: 大きさや段数を変えたら、その場で組み直す (進みは保つ)
   _layoutFor(F, q, qIdx, serial, step){
     const P = this.P;
-    const key = [F.W, F.H, P.lang, P.sub, P.author, P.custom, P.layout, P.size, P.leading, P.tracking, P.cols, P.margin, P.bandAlign, P.ruleAlign, P.baseline, P.baseShift, P.upper, P.meta, P.keyword, P.gauge, P.ticker, P.seed, this._fontKey, serial, step].join('|');
+    const key = [F.W, F.H, P.source, !!this.texts[P.source], P.lang, P.sub, P.author, P.custom, P.layout, P.size, P.leading, P.tracking, P.cols, P.margin, P.bandAlign, P.ruleAlign, P.baseline, P.baseShift, P.upper, P.meta, P.keyword, P.gauge, P.ticker, P.seed, this._fontKey, serial, step].join('|');
     if(this._lay && this._layKey === key){ this._layName = this._lay.name; return this._lay; }
     let s = (serial*7919 + step*31337 + (P.seed|0)*104729) >>> 0;
     const rnd = ()=>{ s = (s*1664525 + 1013904223) >>> 0; return s/4294967296; };
@@ -640,18 +663,29 @@ void main(){
       const k = (r.band ? (r.band === 'top' ? this.P.topRuleW : this.P.botRuleW) : (r.color === 'accent' ? this.P.accentW : this.P.ruleW))/100;   // 太さは中心線を保って変える (0 で消す)。帯の仕切りは上 / 下の位置で決める
       if(k <= 0) return;
       ctx.fillStyle = this._rgba(this._colOf(F, r.color), 1);
-      if(r.w >= r.h){ const h = Math.max(1, r.h*k); ctx.fillRect(r.x, r.y + (r.h - h)/2, r.w*g, h); }
-      else { const w = Math.max(1, r.w*k); ctx.fillRect(r.x + (r.w - w)/2, r.y, w, r.h*g); }
+      const wire = !!this.P.wire;
+      if(r.w >= r.h){ const h = Math.max(1, r.h*k); this._rect(ctx, r.x, r.y + (r.h - h)/2, r.w*g, h, wire); }
+      else { const w = Math.max(1, r.w*k); this._rect(ctx, r.x + (r.w - w)/2, r.y, w, r.h*g, wire); }
     });
   },
 
+  // Wireframe の線の太さ (px) と、字の大きさ px のブロックを線にするか
+  _wirePx(){ return Math.max(0.5, (this.cv ? this.cv.height : 1080)/1080*1.5*(this.P.wireW/100)); },
+  _wireBig(px){ return !!this.P.wire && px >= (+this.P.wireMin || 0)*(this.cv ? this.cv.height : 1080)/1080; },
+  // 塗りの長方形。Wireframe のときは、線の 3 倍より太いものだけ輪郭線にする (細い線は塗りのまま)
+  _rect(ctx, x, y, w, h, wire){
+    const lw = this._wirePx();
+    if(!wire || Math.min(Math.abs(w), Math.abs(h)) <= lw*3){ ctx.fillRect(x, y, w, h); return; }
+    ctx.save(); ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = lw; ctx.strokeRect(x + lw/2, y + lw/2, w - lw, h - lw); ctx.restore();
+  },
   // 1 ブロックの字を描く。items = [{ch, x, y, col, key}] (ブロックのローカル座標)。
   // 輪郭は字ごとのストロークではなく、塗りの面を合成した外形線: 太さ 2 倍のストロークを描いてから同じ字の塗りで内側を抜く
   _drawItems(ctx, b, items){
     if(!items.length) return;
     const P = this.P;
     const sty = b.role === 'main' ? (P.mainStyle|0) : (b.role === 'num' ? (P.numStyle|0) : 0);   // 0 = Fill / 1 = Outline / 2 = Outline + キーワードだけ Fill
-    const isOut = it=> sty === 1 || (sty === 2 && !it.key);
+    const wire = this._wireBig(b.px);   // Wireframe: 大きいブロックは全部の字を細い輪郭線で (小さい字は塗りのまま)
+    const isOut = it=> wire || sty === 1 || (sty === 2 && !it.key);
     ctx.save();
     const L = this._lay;
     if(L && (b.role === 'main' || b.role === 'sub') && (L.clipY0 > -1e8 || L.clipY1 < 1e8)){   // 帯 (Top / Bottom Rule) の部分には字を打たない
@@ -667,7 +701,7 @@ void main(){
       ox.setTransform(1, 0, 0, 1, 0, 0); ox.clearRect(0, 0, W, H);
       ox.setTransform(ctx.getTransform());
       ox.font = b.font; ox.textBaseline = 'alphabetic';
-      ox.lineWidth = 2*Math.max(1, b.px*0.03*((b.role === 'num' ? P.numStroke : P.stroke)/100)); ox.lineJoin = 'round';   // 番号は Number Stroke
+      ox.lineWidth = 2*(wire ? this._wirePx() : Math.max(1, b.px*0.03*((b.role === 'num' ? P.numStroke : P.stroke)/100))); ox.lineJoin = 'round';   // 番号は Number Stroke
       ox.globalCompositeOperation = 'source-over';
       for(const it of items) if(isOut(it)){ ox.strokeStyle = this._rgba(it.col, 1); ox.strokeText(it.ch, it.x, it.y); }
       ox.globalCompositeOperation = 'destination-out';
@@ -792,7 +826,7 @@ void main(){
       const ln = lines[L2], y = px*0.8 + k*lh;
       const dx = kin > 0 ? this._kinDx(F, L2, bInt, kin, 0) : 0;
       for(let j=ln.s; j<ln.e; j++){
-        const g = c2*S.len + j, x = Wr.x[j] - Wr.x[ln.s] + dx;
+        const g = c2*S.len + j, x = Wr.x[j] + Wr.o[j] - Wr.x[ln.s] + dx;
         if(g === curG && !cur) cur = { x, y };
         const a0 = (g - F.lead)/F.rate, f0 = g/F.rate + F.scr;
         if(tt < a0) break;
@@ -843,8 +877,8 @@ void main(){
     if(this._wr && this._wr.st === S && this._wr.key === key) return this._wr;
     const ctx = this.ctx;
     ctx.font = font;
-    const cache = new Map(), n = S.g.length, w = new Float32Array(n), x = new Float32Array(n + 1);
-    for(let j=0; j<n; j++){ const c = S.g[j]; let v = cache.get(c); if(v == null){ v = ctx.measureText(c).width; cache.set(c, v); } w[j] = v + track; x[j + 1] = x[j] + w[j]; }
+    const cache = new Map(), n = S.g.length, w = new Float32Array(n), x = new Float32Array(n + 1), o = new Float32Array(n);   // o = 字を枠の中央に置くずらし (全角の足りない分の半分)
+    for(let j=0; j<n; j++){ const c = S.g[j]; let v = cache.get(c); if(v == null){ v = [ctx.measureText(c).width, this._fwPad(ctx, c)]; cache.set(c, v); } w[j] = v[0] + v[1] + track; o[j] = v[1]/2; x[j + 1] = x[j] + w[j]; }
     const isCJK = c=>/[　-鿿＀-￯]/.test(c), noHead = /^[、。，．・：；！？」』）〕】ー…]$/;
     const lines = [];
     let s = 0, brk = -1;
@@ -860,7 +894,7 @@ void main(){
       }
     }
     if(s < n) lines.push({ s, e:n });
-    return (this._wr = { st:S, key, lines, x, w });
+    return (this._wr = { st:S, key, lines, x, w, o });
   },
 
   // 端の帯: ティッカー (概念語を途切れなく打つ) とゲージ (進み・カウンタ)
@@ -874,7 +908,7 @@ void main(){
     ctx.font = P.weight + ' ' + Math.round(px) + 'px ' + this._ff();
     ctx.fillStyle = this._rgba(base, 1);
     const bw = L.footTop ? P.topRuleW : P.botRuleW;   // 端の帯の仕切り線: 帯が上なら Top Rule、下なら Bottom Rule
-    if(bw > 0 && L.footLine != null){ const h = Math.max(1, L.ruleH*(bw/100)); ctx.fillRect(L.m, L.footLine - h/2, W - 2*L.m, h); }   // meta の仕切り線と同じ太さの基準 (縦の仕切りとつながる)
+    if(bw > 0 && L.footLine != null){ const h = Math.max(1, L.ruleH*(bw/100)); this._rect(ctx, L.m, L.footLine - h/2, W - 2*L.m, h, !!this.P.wire); }   // meta の仕切り線と同じ太さの基準 (縦の仕切りとつながる)
     const fw = P.gaugeW > 0 ? Math.max(1, px*0.08*(P.gaugeW/100)) : 0;
     if(P.ticker > 0){
       const S = this._ticker();
@@ -886,11 +920,12 @@ void main(){
       for(let j=0; j<=pos - st0; j++){
         const i = st0 + j, ch = S[i % S.length];
         const live = pos - i < 3;
+        const pc = this._fwPad(ctx, ch);
         if(ch !== ' '){
           ctx.fillStyle = this._rgba(live ? F.col.scr : base, 1);
-          ctx.fillText(live ? F.set[Math.floor(this._hash(i + 7777, F.tick, 0)*F.set.length) % F.set.length] : ch, x, y);
+          ctx.fillText(live ? F.set[Math.floor(this._hash(i + 7777, F.tick, 0)*F.set.length) % F.set.length] : ch, x + pc/2, y);
         }
-        x += ctx.measureText(ch).width + px*0.04;
+        x += ctx.measureText(ch).width + pc + px*0.04;
       }
       this._cursor(ctx, { px }, x + px*0.1, y, px, acc, P.cursor || 1);
     }
@@ -922,7 +957,7 @@ void main(){
     ctx.save();
     ctx.fillStyle = this._rgba(col, 1);
     if(b.rot != null && b.x != null){ ctx.translate(b.x, b.y); if(b.rot) ctx.rotate(b.rot); }
-    if(k === 1) ctx.fillRect(x, y - px*0.78, cw, px*0.9);
+    if(k === 1) this._rect(ctx, x, y - px*0.78, cw, px*0.9, this._wireBig(px));
     const lw = Math.max(1, px*0.08*(this.P.cursorW/100));
     if(k === 2) ctx.fillRect(x, y - px*0.8, lw, px*0.95);
     else if(k !== 1) ctx.fillRect(x, y + px*0.08, cw, lw);
@@ -931,11 +966,12 @@ void main(){
 
   // ティッカーの文字列: ドゥルーズの概念語を引用ごとの seed で並べ替えてつなぐ
   _ticker(){
-    const key = this.P.seed|0;
+    const t = this.texts[this.P.source], ws = t && t.length && typeof VJ_WORDSETS !== 'undefined' && VJ_WORDSETS[this.P.source];
+    const key = (this.P.seed|0) + '|' + (ws ? this.P.source : 'deleuze');
     if(this._tk && this._tkKey === key) return this._tk;
     let s = (key*2654435761 + 12345) >>> 0;
     const rnd = ()=>{ s = (s*1664525 + 1013904223) >>> 0; return s/4294967296; };
-    const a = GT_CONCEPTS.slice();
+    const a = (ws ? ws.concepts : GT_CONCEPTS).slice();
     for(let i=a.length - 1; i>0; i--){ const j = Math.floor(rnd()*(i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
     this._tkKey = key;
     return (this._tk = a.join(' / ') + ' / ');
@@ -947,12 +983,14 @@ GlitchType.PDefaults = JSON.parse(JSON.stringify(GlitchType.P));
 GlitchType.FONTS = GT_FONTS;
 GlitchType.CHARSETS = GT_CHARSETS;
 GlitchType.LAYOUTS = GT_LAYOUTS;
+GlitchType.SOURCES = GT_SOURCES;
 GlitchType.BLOCKS = GT_BLOCKS;
+GlitchType.LOOK_KEYS = GT_LOOK_KEYS;
 
 // Params パネルのホバー説明・効かないパラメータのグレー表示
 GlitchType.PARAM_HELP = {
-  lang:'主に打つ言語', sub:'添える言語 (小さく組む)。None で添えない', order:'次の引用の選び方',
-  author:'meta の帯に出す著者名', custom:'空ならドゥルーズの引用。貼った文章を行 (段落) ごとに区切って打つ。長文は Flow で延々と打ち続ける',
+  source:'Custom が空のときに打つ文。Nick Land = Cybergothic / Executing Init and Fini = 樋口恭介の小説 / Le Petit Prince = サン＝テグジュペリの原文 (仏語) / あのときの王子くん = その日本語訳 (大久保ゆう訳) / Deleuze = ドゥルーズの引用', lang:'主に打つ言語', sub:'添える言語 (小さく組む)。None で添えない', order:'次の引用の選び方',
+  author:'meta の帯に出す著者名', custom:'空なら Source の文。貼った文章を行 (段落) ごとに区切って打つ。長文は Flow で延々と打ち続ける',
   font:'書体。Aratana は和文を秀英角ゴ銀で組む', weight:'太さ (Aratana の可変軸 200〜700)',
   layout:'組み方。Giant は 1 カラムで画面いっぱいの大きさ / Word は 1 語を画面の幅いっぱいに / Bleed は画面からはみ出す大きさで端を切る / Poster は 1 語 1 行で行ごとに幅いっぱい / Tower は縦に倒して高さいっぱい / Rotate は縦に倒して上から下へ。Auto は組み替えのたびに引き直す', layoutEvery:'グリッドと組み方を組み替える拍数。Quote は引用を書き終わるまで替えない', layoutVals:'Layout ごとの保存値。Layout を選んで Save Layout で保存し、Auto のとき引いた Layout の値で描く', flow:'Flow = 全部の文を 1 本の長文として同じ枠に延々と打ち続ける (枠が埋まったら行を上へ送る)。Quote = 1 本ずつ打って消す', size:'本文の大きさ', leading:'行送り', tracking:'字間 (1/1000 em)',
   cols:'グリッドの段数。Auto は引用ごとに引き直す', margin:'画面の余白。0 で余白なし (画面の端まで組む)', upper:'主の文を大文字にする',
@@ -963,14 +1001,15 @@ GlitchType.PARAM_HELP = {
   kinetic:'本文の行が拍ごとにグリッドの段ずつ横へ滑る量',
   ink:'文字の色 (本文と添え)', paper:'背景の色 (Slot B では透ける)', accent:'キーカラー: キーワード・番号・強調の罫線・カーソル・ゲージの先頭', base:'ベースカラー: 著者・出典・罫線・ゲージ・ティッカー・グリッド線', scrColor:'スクランブル中の字の色',
   topRuleW:'上の帯の仕切り線の太さ (著者・出典の帯か端の帯か、上にあるほう)', botRuleW:'下の帯の仕切り線の太さ', ruleW:'段の仕切り線 (Base 色) の太さ', baseShift:'ベースラインを刻みに対して上下にずらす量 (刻みの %、+ で下へ)。Save Layout で Layout ごとに保存できる', baseline:'On で本文と添えの行送りをグリッドの行の高さに合わせ (整数で割るか整数倍)、ベースラインをその刻みに乗せる', bandAlign:'帯の仕切り線 (Top / Bottom Rule) をどこに通すか。Cell = 帯をグリッドの最初 / 最後の行に入れ、その行の上下中央 / Line = 行線の上 / Free = 字の大きさで決める', ruleAlign:'段の仕切り線をどこに通すか。Column = カラムの中心 / Gutter = 溝の中心 / Center = 画面の左右ど真ん中。上下の帯の線までつながる', accentW:'強調の帯 (Key 色) の太さ', gaugeW:'ゲージの空き目盛りの太さ', gridW:'グリッド線の太さ', cursorW:'カーソル (Bar / Underscore) の太さ',
-  mainStyle:'本文を塗るか輪郭か。Key Fill は輪郭でキーワードだけ塗る', numStyle:'番号を塗るか輪郭か', stroke:'本文の輪郭の太さ (Main Style が Outline / Key Fill のとき)', numStroke:'番号の輪郭の太さ (Number Style が Outline のとき)',
-  gauge:'端の帯にターミナル風のゲージ (進み・番号・字数のカウンタ)', ticker:'端の帯にドゥルーズの概念語を途切れなく打つ行', tickRate:'ティッカーを打つ速さ (字/拍)',
+  mainStyle:'本文を塗るか輪郭か。Key Fill は輪郭でキーワードだけ塗る', numStyle:'番号を塗るか輪郭か', stroke:'本文の輪郭の太さ (Main Style が Outline / Key Fill のとき)', numStroke:'番号の輪郭の太さ (Number Style が Outline のとき)', wire:'大きい字・太い罫線と帯・ブロックのカーソルを、輪郭線だけのワイヤーフレームで描く。Wire Min より小さい字は塗りのまま', wireMin:'ワイヤーフレームにする字の大きさの下限 (1080p 換算の px)。これより小さい字は塗りのまま', wireW:'ワイヤーフレームの線の太さ (100% = 1080p で 1.5px)。色は各要素の色 (Text / Key / Base) のまま',
+  gauge:'端の帯にターミナル風のゲージ (進み・番号・字数のカウンタ)', ticker:'端の帯に概念語 (Source に合わせる) を途切れなく打つ行', tickRate:'ティッカーを打つ速さ (字/拍)',
   seed:'グリッドと組み方、ティッカーの並びの乱数',
   depth3D:'On で文字・罫線を深度として出し、3D FX で持ち上げる。Off は平らな紙', depth:'3D FX で文字・罫線を持ち上げる高さ',
 };
 GlitchType.paramOn = function(key){
   const P = this.P;
-  if(key === 'sub' || key === 'lang') return !String(P.custom || '').trim();
+  if(key === 'source') return !String(P.custom || '').trim();
+  if(key === 'sub' || key === 'lang') return !String(P.custom || '').trim() && !GT_SOURCES[P.source];
   if(key === 'hold' || key === 'erase' || key === 'eraseBeats') return !(P.flow > 0);
   if(key === 'baseShift') return P.baseline > 0;
   if(key === 'depth') return P.depth3D > 0;

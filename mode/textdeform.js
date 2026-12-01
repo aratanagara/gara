@@ -30,13 +30,17 @@ const TD_FONT_OVER = {
   mincho:    { f: TD_BASE_MINCHO },
   nijimi:    { f: '"nijimi-mincho","にじみ明朝",' + TD_JP_MINCHO + ',serif' },
   yumin:     { f: '"YuMincho","Yu Mincho","游明朝","yu-mincho-pr6n","Hiragino Mincho ProN",serif' },
-  ryumin:    { f: '"a-otf-ryumin-pr6n","A-OTF Ryumin Pr6N","Ryumin Pr6N","YuMincho","Yu Mincho","游明朝",serif' },
+  ryumin:    { f: '"A-OTF Ryumin Pr6N","a-otf-ryumin-pr6n","Ryumin Pr6N","YuMincho","Yu Mincho","游明朝",serif' },
   shuei:     { f: '"dnp-shuei-gothic-gin-std","DNP Shuei Gothic Gin Std","Hiragino Sans",sans-serif' },
   helvetica: { f: '"Helvetica Neue","Helvetica","dnp-shuei-gothic-gin-std","DNP Shuei Gothic Gin Std",sans-serif', w: 400 },
   helveticaBold: { f: '"Helvetica Neue","Helvetica","dnp-shuei-gothic-gin-std","DNP Shuei Gothic Gin Std",sans-serif', w: 700 },
   garamond:  { f: TD_GARAMOND + ',' + TD_JP_MINCHO + ',serif' },
   ebgaramond: { f: '"EB Garamond",' + TD_JP_MINCHO + ',serif' }
 };
+// 追加の書体 (mode/localfonts.js = 端末の書体 (アプリ版) と Adobe Fonts)。キー = 'local:<id>'。和文の無い欧文書体は基本の書体の和文へ落とす。DOM で組むので、かな 90% の書体ではなく元の書体 (dom = 100%)
+const TD_LOCAL_FONTS = (typeof vjLocalFonts === 'function' ? vjLocalFonts() : [])
+  .map(x=>({ key:'local:' + x.id, name:x.name, f:(x.dom || x.ff) + ',' + (x.serif ? TD_JP_MINCHO + ',serif' : TD_JP_GOTHIC + ',sans-serif') }));
+for(const x of TD_LOCAL_FONTS) TD_FONT_OVER[x.key] = { f:x.f };
 const TD_FONT_MONO = '"dnp-shuei-gothic-gin-std","Space Mono",' + TD_UNICODE_FALLBACK + ',"Noto Sans JP",monospace';
 // Look が持つキー (色・書体・組版・変形)。版面の位置・倍率 (stageW / marginPct / fitMode / zoom / panX / panY) と文字は持たない
 const TD_LOOK_KEYS = ['paper','ink','accent','accentRatio','fontFamily','fontWeight','fontSize','lineHeight','letterSpacing','vertical','randomLaw','rotation','randomness','geoRatio','stretchX','stretchY','flipRate',

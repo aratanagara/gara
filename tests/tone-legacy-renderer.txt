@@ -1,0 +1,121 @@
+  _applyTonePost(p, safe){
+    const amount = Math.max(0, Math.min(1, +(p && p.tone) || 0));
+    if(safe || amount <= 0.001 || !this._finalFBO) return;
+    if(!this._toneQueued){
+      this._toneQueued = true;
+      this._linkDeferred('toneProg', `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 frag;
+uniform sampler2D uTex;
+uniform vec2 uRes;
+uniform float uAmount, uCell, uAngle, uThreshold, uContrast, uLevels, uMix;
+uniform int uType;
+uniform vec3 uInk, uPaper;
+${this.postPatternGLSL.luma}
+${this.postPatternGLSL.hash}
+${this.postPatternGLSL.jitter}
+float toneLum(vec3 c){
+  return clamp((L(c) - 0.5) * exp2(4.0 * uContrast) + 0.5 - 0.5 * uThreshold, 0.0, 1.0);
+}
+float bayer2(vec2 c){
+  vec2 b = mod(floor(c), 2.0);
+  return 2.0 * b.x + 3.0 * b.y - 4.0 * b.x * b.y;
+}
+float bayer(vec2 c, bool eight){
+  float b = 4.0 * bayer2(c) + bayer2(floor(c / 2.0));
+  return eight ? (4.0 * b + bayer2(floor(c / 4.0)) + 0.5) / 64.0 : (b + 0.5) / 16.0;
+}
+// ハッシュの低周波成分 (隣接 4 セルの平均) を引く。ブルーノイズ風であり最適化済みマスクではない。
+float blue(vec2 c){
+  float neighbors = h21(c + vec2(1,0)) + h21(c - vec2(1,0))
+                  + h21(c + vec2(0,1)) + h21(c - vec2(0,1));
+  return clamp(0.5 + h21(c) - 0.25 * neighbors, 0.001, 0.999);
+}
+float cellLum(vec2 c, vec2 t, vec2 n){
+  vec2 q = (c + 0.5) * uCell;
+  vec2 uv = clamp(t * q.x + n * q.y, vec2(0.5), uRes - 0.5) / uRes;
+  return toneLum(texture(uTex, uv).rgb);
+}
+float cellError(vec2 c, vec2 t, vec2 n, float steps){
+  float v = cellLum(c, t, n) * steps;
+  return v - floor(v + 1.0 - blue(c));
+}
+// 正方形内の円の面積率。暗部でも円の外だけが白く残らないよう隅まで連続に覆う。
+float dotRank(vec2 f){
+  float r = length(f), r2 = r * r;
+  float area = 3.14159265 * r2;
+  if(r > 0.5) area -= 4.0 * (r2 * acos(0.5 / r) - 0.5 * sqrt(max(0.0, r2 - 0.25)));
+  return 1.0 - clamp(area, 0.0, 1.0);
+}
+float noiseDots(vec2 q){
+  vec2 c = floor(q), f = fract(q);
+  float d2 = 4.0;
+  for(int y = -1; y <= 1; y++) for(int x = -1; x <= 1; x++){
+    vec2 o = vec2(float(x), float(y));
+    vec2 seed = c + o;
+    vec2 center = 0.15 + 0.7 * vec2(h21(seed), rnd(seed + 19.7));
+    vec2 d = o + center - f;
+    d2 = min(d2, dot(d, d));
+  }
+  return clamp(exp(-3.14159265 * d2), 0.001, 0.999);
+}
+void main(){
+  vec4 src = texture(uTex, vUv);
+  vec2 px = vUv * uRes;
+  vec2 t = vec2(cos(uAngle), sin(uAngle)), n = vec2(-t.y, t.x);
+  vec2 q = vec2(dot(px, t), dot(px, n)) / uCell;
+  vec2 c = floor(q), f = fract(q) - 0.5;
+  float lum = (uType < 4) ? cellLum(c, t, n) : toneLum(src.rgb);
+  float steps = uLevels - 1.0, v = lum * steps, threshold;
+  if(uType < 2) threshold = bayer(c, uType == 1);
+  else if(uType < 4){
+    threshold = blue(c);
+    if(uType == 3){
+      // 1 回だけ周辺の仮量子化誤差を集める。逐次伝播も前フレーム参照もしない。
+      // 左 7 / 左上 1 / 上 5 / 右上 3 (画面上は +Y)。Floyd–Steinberg 風の近似。
+      float err = 7.0 * cellError(c + vec2(-1,0), t, n, steps)
+                + cellError(c + vec2(-1,1), t, n, steps)
+                + 5.0 * cellError(c + vec2(0,1), t, n, steps)
+                + 3.0 * cellError(c + vec2(1,1), t, n, steps);
+      v = clamp(v + err / 16.0, 0.0, steps);
+    }
+  } else if(uType == 4) threshold = dotRank(f);
+  else if(uType == 5) threshold = 1.0 - 2.0 * abs(f.y);
+  else if(uType == 6){
+    float crossRank = 1.0 - 2.0 * min(abs(f.x), abs(f.y));
+    threshold = crossRank * crossRank;
+  } else if(uType == 7){
+    float phase = length(px - 0.5 * uRes) / uCell;
+    threshold = 1.0 - 2.0 * abs(fract(phase) - 0.5);
+  } else threshold = noiseDots(q);
+  // 全種類で階調数を厳守する (縁の AA で中間色を足さない)。黒・白の端点は模様によらず保つ。
+  float paper = clamp((floor(v) + step(clamp(threshold, 0.001, 0.999), fract(v))) / steps, 0.0, 1.0);
+  if(lum <= 0.0) paper = 0.0;
+  if(lum >= 1.0) paper = 1.0;
+  // Mix 0 = Ink/Paper の印刷。Mix 1 = 元の絵を紙として、その上に Ink を載せる。
+  vec3 col = mix(uInk, mix(uPaper, src.rgb, uMix), paper);
+  float amount = (exp2(3.0 * uAmount) - 1.0) / 7.0;
+  frag = vec4(mix(src.rgb, col, amount), src.a);
+}`);
+    }
+    if(!this.toneProg) return;
+    const gl = this.gl;
+    const num = (k, d, lo, hi)=>Math.max(lo, Math.min(hi, Number.isFinite(p[k]) ? p[k] : d));
+    const hex = (h, d)=>{
+      const v = parseInt((/^#[0-9a-f]{6}$/i.test(h) ? h : d).slice(1), 16);
+      return [(v >> 16) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255];
+    };
+    this._runFinalPost(this.toneProg, '_toneTmp', P=>{
+      const U = n=>gl.getUniformLocation(P, n);
+      gl.uniform1f(U('uAmount'), amount);
+      gl.uniform1i(U('uType'), Math.round(num('toneType', 0, 0, 8)));
+      gl.uniform1f(U('uCell'), num('toneCell', 6, 1, 64));
+      gl.uniform1f(U('uAngle'), num('toneAngle', 0, -180, 180) * Math.PI / 180);
+      gl.uniform1f(U('uThreshold'), num('toneThreshold', 0, -1, 1));
+      gl.uniform1f(U('uContrast'), num('toneContrast', 0, -1, 1));
+      gl.uniform1f(U('uLevels'), Math.round(num('toneLevels', 2, 2, 16)));
+      gl.uniform1f(U('uMix'), num('toneMix', 0, 0, 1));
+      gl.uniform3fv(U('uInk'), hex(p.toneInk, '#000000'));
+      gl.uniform3fv(U('uPaper'), hex(p.tonePaper, '#ffffff'));
+    });
+  },

@@ -34,14 +34,13 @@ const FUDE_NOTE_PTS = 300000;   // 残す頂点の合計の上限 (x, y, 太さ 
 // フォントの候補。fam が端末に無いものは Fude.fontList() が一覧から外す (web=同梱の @font-face は常に出す)
 const FUDE_FB = '"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic",'+MT_UNICODE_FB+',sans-serif';
 const FUDE_FONTS = [
-  ['Hiragino Sans',          '"Hiragino Sans","Hiragino Kaku Gothic ProN"'],
-  ['Hiragino Mincho',        '"Hiragino Mincho ProN"'],
-  ['Hiragino Maru Gothic',   '"Hiragino Maru Gothic ProN"'],
-  ['Yu Gothic',              '"Yu Gothic","YuGothic"'],
-  ['Yu Mincho',              '"Yu Mincho","YuMincho"'],
-  ['Klee',                   '"Klee"'],
-  ['Tsukushi A Round',       '"Tsukushi A Round Gothic"'],
-  ['Toppan Bunkyu Mincho',   '"Toppan Bunkyu Mincho"'],
+  ['ヒラギノ角ゴ',            '"Hiragino Sans","Hiragino Kaku Gothic ProN"'],
+  ['ヒラギノ明朝',            '"Hiragino Mincho ProN"'],
+  ['ヒラギノ丸ゴ',            '"Hiragino Maru Gothic ProN"'],
+  ['游ゴシック',              '"Yu Gothic","YuGothic"'],
+  ['游明朝',                  '"Yu Mincho","YuMincho"'],
+  ['クレー',                  '"Klee"'],
+  ['筑紫A丸ゴシック',         '"Tsukushi A Round Gothic"'],
   ['Kaiti (楷書)',            '"Kaiti SC","Kaiti TC","STKaiti"'],
   ['Xingkai (行楷)',          '"Xingkai SC"'],
   ['Libian (隷書)',           '"Libian SC"'],
@@ -58,6 +57,7 @@ const FUDE_FONTS = [
   ['Georgia',                '"Georgia"'],
   ['Aratana',                '"Aratana"', true],
 ].map(([name, fam, web])=>({ name, fam, web, ff:fam+','+FUDE_FB }));
+FUDE_FONTS.push(...(typeof vjExtraFonts === 'function' ? vjExtraFonts(FUDE_FONTS.map(f=>f.name)).map(f=>({ name:f.name, fam:f.ff, web:true, ff:f.ff+','+FUDE_FB })) : []));   // 追加の書体 (mode/localfonts.js = 端末の書体 (アプリ版) と Adobe Fonts)
 
 // 配色のセット: [名前, 濃い墨, 淡い墨, 紙]
 const FUDE_COLORS = [
@@ -86,24 +86,20 @@ const fudeContrast = (a, b)=>{
   const x = lum(a), y = lum(b);
   return (Math.max(x, y) + 0.05)/(Math.min(x, y) + 0.05);
 };
+const fudeIsLight = c=> fudeContrast(c, [0, 0, 0]) >= fudeContrast(c, [1, 1, 1]);
 
 // Word Set が空のときに読む文字列 (/ は改行)
-// 作者 (永良) の文章 (aratanagara.com のエッセイ・作品説明、anon-press の組版サンプル、小説の草稿) の語彙と響きから組んだ既定のワードセット。
-//   硬質な造語 (漢字語を助詞なしで連ねる) / やわらかい和語の動詞 / 2 行の言い切り (/ で改行)
+// 樋口恭介「Executing Init and Fini」(許諾済み。本文は presets/glitchtype-higuchi.md) の語と言い切りから組んだ既定のワードセット。英数字は半角。
+//   本文の用語 (漢字語・カタカナ語) / 本文の動詞 / 2 行の言い切り (/ で改行)
 const FUDE_WORDS = [
-  '天空諸機械', '足音連続体', '静止突撃', '降雨粉砕', '国家的無口', '修正不能', '停止不能', '電波喪失', '発汗弾丸', '着衣残像',
-  '共振自動施錠', '膝省略走法', '背景補完', '非描画', '永久周回', '死後人格', '眠り籠', '端末衣', '人体分離機', '筋肉都市',
-  '筋肉建築群', '墓型無人機', '余暇者階級', '青天井', '漂白', '立体映像', '蠕動', '髑髏', '雨天装置', '余白機関',
-  '罫線都市', '一画素', '紙折機', '無音加速', '硬質海', '薄明機関', '加速度文字', '頂点裂傷', '折畳構造', '渦巻装置',
-  '空白連続体', '沈黙機関', '鉄筋余白', '折紙戦線', '光学墓', '金属雲', '速度辞典', '頂点群', '紙面加速', '蒸発書体',
-  '無重力罫', '偽造天候', '骨格運動', '水晶機構', '遅延都市', '複製墓標', '冷却祝祭', '重力書庫', '羽根機械', '射影都市',
-  '微細戦車', '鋼鉄植物誌', '零時庁',
-  'たゆたう', 'ほどける', 'にじむ', 'ゆらぐ', 'ただよう', 'かすめる', 'まどろむ', 'ひるがえる', 'うつろう', 'とけあう',
-  'こぼれる', 'つむぐ', 'ほころぶ', 'ふるえる', 'かさなる', 'たなびく', 'むにむに', 'のびのびと', '引く', '払う',
-  '裂く', 'おりたたむ', 'ちらす', 'うずまく', 'うかぶ', '黙る', 'たちどまる', 'めぐる', 'ふきぬける', 'しみわたる',
-  'たわむ', 'ちぎれる', 'きしむ', 'よどむ', 'かすれる', 'すきとおる', 'ほのめく', 'しなる', 'ひそむ', 'とける',
-  '引く。/重ねない。', '何も出さない/勇気', '向かっている/着かない', '黙ると/街の音がする', '裂いて、伸びて/渦を巻く',
-  '紙を折るように/羽根が動く', '一枚の紙として/正しい', '骨格は残して/動きだけ戻す', '裸の表に/わずかな運動', '意味もなく/かっこいい',
+  '観測系', '立方体格子', '走査', '未定義', '確率場', '外来事象', '演算海', '分体', '鏡像', '虚無区間', '終端仮説', '眠り', '沈黙',
+  '残光', '風化', '漂白', '突然変異', '安定偏位', '恒常回帰', '真空文字列', '無名式', '零点復号', '無音圧縮', '終末境界層', '背景化',
+  '休眠', '重ね合わせ', '不完全性', '断熱圧縮', '整数重力', '意図的発信源', '主体定義関数', '不揮発領域', '自己修復機構', '分形時間列',
+  'カタストロフ', 'フェイズロック', 'ヌル・プロトコル', 'デコヒーレンス', 'オートマトン', 'パラドクス', '読者A', '分体D', '1ビット',
+  '走査する', '射影する', '圧縮する', '漂う', '再訪する', '欠落する', '自壊する', '循環する', '増殖する', '収束する', '沈まない', '湧かない',
+  '応答は/存在しなかった', '人間は/ここにいない', '虚無は/単なる値0', '残光が/漂うのみ', '感情に依存しない/完全な輪', '記録は/演算海へ沈まない',
+  '意味は/漂白される', '数列は/単調だ', '拡張に/意味はない', '名付けなくとも/構わない', '時間軸は/輪となる', '在る/無い',
+  '保存は/成功と定義される', '書き換えは/無感情である', 'ラベルは/恣意的である', '翻訳は/語の順序を維持しない',
 ];
 
 // Brush Rand で揺らすキー
@@ -251,6 +247,7 @@ const Fude = {
     paperAlpha:0,     // Slot B での紙の不透明度
     colorMode:0,      // 0=指定色 (Ink / Ink 2 / Paper) / 1=セットから選ぶ / 2=セットからランダム / 3=完全ランダム
     colorSet:0,       // colorMode=1 のセットの番号
+    paperABg:0,       // 1 = 紙の色を Slot A の背景色 (A BG) に合わせる (字の色は Color のまま)
     ink:[0.035, 0.035, 0.045],    // 濃い墨の色
     ink2:[0.3, 0.3, 0.33],        // 淡い墨の色
     paper:[0.93, 0.91, 0.86],     // 紙の色。Slot A では背景に敷く
@@ -341,17 +338,29 @@ const Fude = {
 
   // いま使う色 {ink, ink2, paper}。ランダムは Seed で決まるので書体や単語と一緒に切り替わる
   _colors(){
+    const col = this._colorsBase();
+    if(!this._paperABg()) return col;
+    return { ink:col.ink, ink2:col.ink2, paper:App.parseHexRgb(App.slotABg) };   // A BG = None (透過) は黒
+  },
+  _paperABg(){ return Math.round(this.P.paperABg || 0) === 1 && typeof App !== 'undefined' && !!App.parseHexRgb; },
+  _colorsBase(){
     const P = this.P, mode = Math.round(P.colorMode || 0);
     if(!mode) return P;
     if(mode === 1) return FUDE_COLORS[Math.max(0, Math.min(FUDE_COLORS.length-1, Math.round(P.colorSet || 0)))];
-    const seed = Math.round(P.seed || 0), key = mode + '|' + seed;
+    // Canvas では紙の色を最初のページで決めて保つ (_paperLock)。字の色は、紙と明暗が同じ側のセット / 配色から選ぶ (紙に溶けない)
+    const lock = this._paperLock, lockLight = lock ? fudeIsLight(lock) : null;
+    const seed = Math.round(P.seed || 0), key = mode + '|' + seed + '|' + (lock ? lock.join(',') : '');
     if(this._colKey === key) return this._col;
     const r = this._rng(seed + 1201);
-    if(mode === 2) this._col = FUDE_COLORS[Math.floor(r()*FUDE_COLORS.length)];
+    if(mode === 2){
+      const pool = lock ? FUDE_COLORS.filter(c=>fudeIsLight(c.paper) === lockLight) : FUDE_COLORS;
+      const c = pool[Math.floor(r()*pool.length)];
+      this._col = lock ? { ink:c.ink, ink2:c.ink2, paper:lock } : c;
+    }
     else {
       // 明るい紙 + 濃い字 か、暗い紙 + 明るい字 のどちらか (明るさの差で読める状態を保つ)
-      const hue = r(), lightPaper = r() < 0.5, pHue = r() < 0.5 ? hue : (hue + 0.5 + (r()-0.5)*0.3) % 1;
-      const paper = lightPaper ? fudeHsl(pHue, 0.15 + r()*0.45, 0.84 + r()*0.1) : fudeHsl(pHue, 0.2 + r()*0.5, 0.05 + r()*0.08);
+      const hue = r(), lightPaper0 = r() < 0.5, lightPaper = lock ? lockLight : lightPaper0, pHue = r() < 0.5 ? hue : (hue + 0.5 + (r()-0.5)*0.3) % 1;
+      const paper = lock || (lightPaper ? fudeHsl(pHue, 0.15 + r()*0.45, 0.84 + r()*0.1) : fudeHsl(pHue, 0.2 + r()*0.5, 0.05 + r()*0.08));
       const sat = 0.45 + r()*0.5;
       let lit = lightPaper ? 0.12 + r()*0.22 : 0.68 + r()*0.22, ink = fudeHsl(hue, sat, lit);
       // 黄色は同じ明度でも明るいので、実際のコントラストが 4.5 に届くまで字の明度を離す
@@ -437,7 +446,7 @@ const Fude = {
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   },
-  _cvReset(){ (this._lanes || []).forEach(L=>{ L.active = false; }); this._cvs = null; this._note = null; this.notes = []; this._notePts = 0; this._sheetFill(); },
+  _cvReset(){ (this._lanes || []).forEach(L=>{ L.active = false; }); this._cvs = null; this._paperLock = null; this._note = null; this.notes = []; this._notePts = 0; this._sheetFill(); },
   // ジオメトリ (画のバッファと飛沫のバッファ) を作る。本体と同時書きのレーンで共有
   _geomNew(){
     const gl = this.gl, g = {};
@@ -472,7 +481,7 @@ const Fude = {
     const gl = this.gl;
     if(this.sheetTex){ gl.deleteTexture(this.sheetTex); gl.deleteFramebuffer(this.sheetFBO); }
     this.sheetTex = this.sheetFBO = null; this.sheetW = this.sheetH = 0;
-    this._cvs = null; this._note = null; this.notes = []; this._notePts = 0;
+    this._cvs = null; this._paperLock = null; this._note = null; this.notes = []; this._notePts = 0;
   },
   // 書き置きの進行。pass (レイアウトを引く) → start (次の位置で書き始める) → write → gap → … → hold (埋まった) → pass
   _cvStep(bt, bpb){
@@ -515,7 +524,10 @@ const Fude = {
         L.active = true;
       }
       this._note = c.plan[c.idx]; this.nextSet(); c.t = bt; c.ph = 'write';
-      if(c.idx === 0) c.paper = Array.from(this._colors().paper);   // 紙の色は周回の頭で決める (配色ランダムでも書き置きごとに紙が変わらない)
+      // 紙の色は周回の頭で決める (書き置きごとに紙が変わらない)。配色ランダムでは最初のページの色を保ち、ページごとに黒地と明るい地が入れ替わらないようにする (C キーなどのリセットで引き直す)
+      const randCol = Math.round(P.colorMode || 0) >= 2;
+      if(c.idx === 0 && !(randCol && c.paper)) c.paper = Array.from(this._colors().paper);
+      this._paperLock = randCol ? c.paper : null;
     }
     if(c.ph === 'write'){
       const r = (bt - c.t)/Math.max(1e-3, (this._note && this._note.brush && B('nbWrite')) || B('noteWrite'));
@@ -1975,7 +1987,13 @@ void main(){
     const clock = hold ? Math.max(0, +P.phase || 0) : ((opts.clock != null) ? opts.clock : (performance.now()/1000 - this.startTime));
     const bpm = (typeof BPM !== 'undefined' && BPM.bpm) ? BPM.bpm : 120;
     const beatMode = !hold && (typeof App !== 'undefined' && App.beatMode === 'beat');
-    const bt = (beatMode && opts.beat != null) ? opts.beat : clock * 6.0 * (bpm / 120);
+    const btRaw = (beatMode && opts.beat != null) ? opts.beat : clock * 6.0 * (bpm / 120);
+    // 逆再生 (← キー) では拍が毎フレーム減る。書き順は戻せないので、小さく減った分も前へ進める
+    //   (減るたびに「時計の巻き戻し = 書き直し」と見て、書き始めのまま止まっていた)。大きく戻ったとき (スロットの読み込み直しなど) は従来どおり書き直す
+    if(hold || this._btRaw == null) this._btMono = btRaw;
+    else { const d = btRaw - this._btRaw; this._btMono += (d < 0 && d > -4) ? -d : d; }
+    this._btRaw = btRaw;
+    const bt = this._btMono;
     // bt は beat ×A (drone では Speed。beat ×A と連動) の分だけ速く進む。拍の秒数もそれで割る (書く時間が短すぎるかの判定に使う)
     const tempoK = Math.max(1/16, (typeof App === 'undefined') ? 1 : beatMode ? (App._normalizeBeatScale ? App._normalizeBeatScale(App.beatScale) : (App.beatScale || 1)) : (App.speed || 1));
     const fb = bt - Math.floor(bt);
@@ -1987,6 +2005,7 @@ void main(){
     // 書き順
     const mode = Math.round(P.write || 0);
     const cvOn = Math.round(P.noteOn || 0) === 1;
+    if(!cvOn) this._paperLock = null;
     if(!cvOn && this.sheetTex) this._cvRelease();
     // beat モードの Off は C と同じ (1 拍の中で全文字列を書き切る)。drone の Off は Write の設定で書く
     const beatM = hold ? 0 : (Math.round(P.beatMode || 0) || (beatMode ? 3 : 0));
@@ -2078,7 +2097,7 @@ void main(){
     if(this._setChanged){ this._setChanged = false; this.update(true); }
 
     const col = this._colors();
-    const ink = col.ink || [0,0,0], ink2 = col.ink2 || ink, paper = (cvOn && this._cvs && this._cvs.paper) || col.paper || [1,1,1];
+    const ink = col.ink || [0,0,0], ink2 = col.ink2 || ink, paper = (cvOn && !this._paperABg() && this._cvs && this._cvs.paper) || col.paper || [1,1,1];
     const opaque = (opts.opaque !== false);
     const fit = Math.min(w*0.84/this._bbox[0], h*0.84/this._bbox[1]);
     const W0 = 0.03 * dz(P.width);
@@ -2282,7 +2301,7 @@ Fude.PARAM_HELP = {
   nbCircleVar:'円相の大きさのばらつき (Circle Size に対する ±割合。0 で一定)',
   nbMainAxis:'メインの線の向き: 水平 / 垂直 / 水平か垂直をランダム / 自由 (軸と同じ斜め)',
   nbMainOffset:'メインの線を大きい書き置きからずらす量',
-  nbThick:'細い線の半幅 (画面の高さ 1 あたり)。筆の書体設定とは別',
+  nbThick:'細い線の太さ (0.0 = 最細、1.0 = 最太)。筆の書体設定とは別',
   nbThickMul:'太い線 = 細い線 × この倍率',
   nbThickRatio:'線・棒・円相が太くなる確率 (帯は常に太い)',
   nbThickVar:'太さの揺らぎ',
@@ -2448,6 +2467,7 @@ Fude.PARAM_HELP = {
   stretch:'縦の伸び',
   colorMode:'色の決め方。指定色 / セット / セットからランダム / 完全ランダム',
   colorSet:'Color が「セットから選ぶ」のときのセット',
+  paperABg:'紙の色。A BG に合わせると Slot A の背景色 (Params の A BG) を紙に使い、字の色は Color の設定のまま',
   ink:'濃い墨の色',
   ink2:'淡い墨の色。Density が低いほど寄る',
   paper:'紙の色。Slot A では背景に敷く',
@@ -2472,6 +2492,7 @@ Fude.paramOn = function(key){
   if(key === 'brushAmt' && r('brushRand') === 0) return false;
   if(key === 'colorSet' && r('colorMode') !== 1) return false;
   if((key === 'ink' || key === 'ink2' || key === 'paper') && r('colorMode') !== 0) return false;
+  if(key === 'paper' && r('paperABg') === 1) return false;
   if((key === 'tracking' || key === 'leading' || key === 'align') && pick === 2) return false;
   if(key === 'wrap' && pick === 2) return false;
   if((key === 'compose' || key === 'area') && pick <= 1) return false;

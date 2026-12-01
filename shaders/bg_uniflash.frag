@@ -1,12 +1,12 @@
 // =====================================================
 // bg_uniflash — 漫画の吹き出しがポンポン出ては消える (手描き風)
-//   形: 丸 / ふくらみ多角形 / もこもこ雲 / ギザギザ叫び (細かい・粗い) / ゆるい不定形 / 爆発 / ウニフラ。
-//   輪郭は 2 次ベジェ曲線の連なりで組み、線は曲線までの正確な距離で描く (張りのある曲線と一定の線幅)。
-//   トゲの辺は内側へ反らせ、折り返し (トゲの先・谷) には線の「たまり」を付ける。
+//   形: 丸 / 四角 / ふくらみ多角形 / もこもこ雲 / ギザギザ叫び (細かい・粗い) / ゆるい不定形 / 爆発 / ウニフラ。
+//   丸い輪郭は滑らかな閉曲線、雲・多角形・トゲは 2 次ベジェで描き、縦横比を変えても形を保つ。
+//   叫びは直線の鋸歯と内側へ反る弧で描き分け、爆発形は大小の尖りに線の強弱を付ける。
 //   しっぽ (話者を指す三角) は付けない。各吹き出しはスケールのオーバーシュートで
 //   ポップ出現し、少し膨らんでから縮んで消える。
 //   手描きらしさ: 土台のいびつさ (完全な楕円にしない)、トゲ・もこもこの間隔と長さの不揃い、
-//   線の強弱と入り抜き (ペンの描き始め / 終わりが細く、少し重なる)。
+//   筆圧の強弱と入り抜き、折り返しの内側に残るインクのたまりと淡いにじみ。
 //   拍子頭には画面全体に集中線 (または平行線) がパッと入って消える。時計は拍
 //   (beat モード = 入力の拍、drone モード = uBPM から作る拍)。
 //   背景は黒 (vec3(0))、bgAlpha は線と吹き出しの実カバレッジ。中の塗りは背景色、線は uInk。
@@ -30,29 +30,29 @@
 // @param uAspHi   20..500 = 220.0 @desc 縦横比の最大 (横 / 縦 × 100。大きいほど横長)
 // @param uSpread  20..200 = 115.0 @desc 吹き出しの出る範囲の広さ (画面に対する %)。100 で中心が画面いっぱい、100 を超えると画面の外にはみ出す吹き出しが増える
 // @param uTiltVar 0..45   = 0.0   @desc 傾きのばらつき (度)。吹き出しごとに ±この角度までランダムに傾ける。0 で傾けない (既定)
-// @param uWEllipse 0..100 = 50.0  @desc 丸い吹き出しの出やすさ (形ごとの比率。全部 0 なら丸だけ)
+// @param uWEllipse 0..100 = 50.0  @desc 楕円や肩の丸い会話枠の出やすさ (形ごとの比率。全部 0 なら丸だけ)
 // @param uWBox    0..100  = 30.0  @desc 四角い吹き出し (ナレーション枠のような正確な長方形) の出やすさ。傾けない。角にたまりが付く
 // @param uWPoly   0..100  = 50.0  @desc ふくらみ多角形の出やすさ。楕円に沿った 3〜8 本の辺 (三角形も出る。全体は傾けない) を、全部すぼませた吹き出しと全部膨らませた吹き出し (半々。角にたまりが付く)
 // @param uWCloud  0..100  = 50.0  @desc もこもこ雲形の出やすさ
-// @param uWShoutF 0..100  = 50.0  @desc ギザギザ叫び (細かいトゲ) の出やすさ
-// @param uWShoutC 0..100  = 40.0  @desc ギザギザ叫び (粗いトゲ) の出やすさ
+// @param uWShoutF 0..100  = 50.0  @desc ギザギザ叫び (直線で結ぶ細かいトゲ) の出やすさ
+// @param uWShoutC 0..100  = 40.0  @desc 弧が内側へ反る叫び (粗いトゲ) の出やすさ
 // @param uWWavy   0..100  = 40.0  @desc ゆるく波打つ不定形の出やすさ
-// @param uWBoom   0..100  = 40.0  @desc 太線の爆発形 (外向きの角 5〜7 本) の出やすさ
-// @param uWUni    0..100  = 50.0  @desc ウニフラ (芯の楕円の外へ細い放射線が密に生える) の出やすさ
-// @param uThick   4..100  = 40.0  @desc 線幅 (1080p で ×0.1 px)。爆発形は 2.2 倍の太線
+// @param uWBoom   0..100  = 40.0  @desc 爆発形 (反った辺と筆の入り抜き、四隅が張った形も含む) の出やすさ
+// @param uWUni    0..100  = 50.0  @desc ウニフラ (芯の楕円のまわりに細い放射線を並べる) の出やすさ
+// @param uThick   4..100  = 30.0  @desc 線幅 (1080p で ×0.1 px)。爆発形は太さに強弱を付け、ウニフラは細く引く
 // @param uSpikeN  4..80   = 18.0  @desc ギザギザ叫びのトゲの数 (細かい叫びの本数。粗い叫びは 0.45 倍)
 // @param uSpikeVar 0..100 = 40.0  @desc トゲの数のばらつき (%)。吹き出しごとに ±この割合でトゲの数を変える。0 で全部同じ数
-// @param uSpikes  6..64   = 26.0  @desc ウニフラの放射線の数の目安 (長い線 1.3 倍 + 中 3.4 倍 + 根元 7.5 倍)
-// @param uSharp   0..100  = 60.0  @desc トゲの鋭さ。大きいほどトゲが長く、辺が内側へ反って先が鋭くなる (叫び・爆発・ウニフラ)
-// @param uBumps   5..24   = 11.0  @desc もこもこ数。雲形のふくらみの数の目安 (整数に丸める)
+// @param uSpikes  6..64   = 26.0  @desc ウニフラの放射線の密度。楕円の周囲に、この値の約 2 倍の線を並べる
+// @param uSharp   0..100  = 60.0  @desc トゲの鋭さ。大きいほど直線のトゲと放射線が長くなり、反りのある叫び・爆発形は谷が深くなる
+// @param uBumps   5..24   = 8.0   @desc もこもこ数。雲形のふくらみの数の目安 (整数に丸める)
 // @param uPeakMin 30..200 = 70.0  @desc 山谷の数の最小 (トゲ数・もこもこ数の目安に対する %)。吹き出しごとに最小〜最大の範囲で数を変える (雲・叫び・波打ち・爆発・ウニフラ)
 // @param uPeakMax 30..200 = 150.0 @desc 山谷の数の最大 (トゲ数・もこもこ数の目安に対する %)
 // @param uPosVar  0..100  = 65.0  @desc 山谷の位置のばらつき。間隔を不揃いにし、片側に寄せて偏らせる。0 で等間隔
 // @param uDepthVar 0..100 = 60.0  @desc 山谷の深さ・大きさのばらつき。トゲの長さ、もこもこの大きさ、爆発の角の深さを 1 つずつ変える。0 で揃う
 // @param uWobble  0..100  = 40.0  @desc いびつさ。輪郭の土台を卵形・片側がつぶれた形に崩す量と、線のわずかな揺らぎ。0 で正確な楕円
-// @param uWeight  0..100  = 25.0  @desc 線の強弱。ペン圧の太い / 細いと、描き始め・終わりの入り抜き (細くなって少し重なる)。0 で均一な線
-// @param uPool    0..100  = 60.0  @desc たまり。トゲの先・谷・雲の谷など、線の折り返しでインクが溜まって太る量。0 で均一
-// @param uUniSolid 0..100 = 0.0   @desc ウニフラの芯を線の色で塗る量。0 = 芯は塗り (背景色) で、外側に放射線が密に生えるジャンプ式、100 = 芯もベタ塗り
+// @param uWeight  0..100  = 49.0  @desc 筆圧。線を押す太さと抜く細さ、放射線ごとの筆づかい。0 で筆圧は一定
+// @param uPool    0..100  = 60.0  @desc 折り返しのにじみ。角や谷の内側に残るインクの濃さと広がり。0 でにじみなし
+// @param uUniSolid 0..100 = 0.0   @desc ウニフラの芯を線の色で塗る量。0 = 芯は塗り (背景色) で、輪郭線を引かずまわりに放射線が並ぶ、100 = 芯もベタ塗り
 // @param uFill    0..100  = 100.0 @desc 吹き出しの中の塗り (背景色)。0 で中が透けて線だけ
 // @param uFx      0..100  = 100.0  @desc 拍子頭の集中線の濃さ。0 で出さない
 // @param uFxEvery 1..8    = 1.0   @desc 集中線を入れる間隔 (何拍ごと。整数に丸める)
@@ -178,11 +178,16 @@ vec2 uf_bez(vec2 p, vec2 A, vec2 C, vec2 D){
   vec2 b = A - 2.0 * C + D;
   vec2 d = A - p;
   float bb = dot(b, b);
-  if(bb < 1e-10 * max(dot(D - A, D - A), 1e-12)){
-    // ほぼ直線: 線分 A-D
-    vec2 e = D - A;
-    float t = clamp(dot(p - A, e) / max(dot(e, e), 1e-12), 0.0, 1.0);
-    return vec2(length(A + e * t - p), t);
+  vec2 chord = D - A;
+  if(bb < 0.0625 * dot(chord, chord)){
+    // 浅い弧は直線への射影から補正する。直線に近づくと 3 次方程式の解は桁落ちする。
+    float t = clamp(dot(p - A, chord) / max(dot(chord, chord), 1e-12), 0.0, 1.0);
+    for(int k = 0; k < 2; k++){
+      vec2 offset = d + (2.0 * a + b * t) * t;
+      vec2 tangent = 2.0 * (a + b * t);
+      t = clamp(t - dot(offset, tangent) / max(dot(tangent, tangent), 1e-12), 0.0, 1.0);
+    }
+    return vec2(length(d + (2.0 * a + b * t) * t), t);
   }
   float kk = 1.0 / bb;
   float kx = kk * dot(a, b);
@@ -212,85 +217,114 @@ vec2 uf_bez(vec2 p, vec2 A, vec2 C, vec2 D){
   return d1 < d2 ? vec2(sqrt(d1), t1) : vec2(sqrt(d2), t2);
 }
 
-// q から方向 r へ伸ばした半直線が、ベジェ (4 本の弦で近似) と交わる回数
+// 各曲線は中心から見た角度が単調。半直線を挟む端点だけを拾い、交点をベジェ上で求める。
 float uf_bezCross(vec2 q, vec2 r, vec2 A, vec2 C, vec2 D){
-  vec2 a2 = (C - A) * 2.0;
-  vec2 b = A - 2.0 * C + D;
-  float cnt = 0.0;
-  vec2 P0 = A;
-  for(int k = 1; k <= 4; k++){
-    float t = float(k) * 0.25;
-    vec2 P1 = A + (a2 + b * t) * t;
-    vec2 e = P1 - P0;
-    float den = uf_cross(r, e);
-    if(abs(den) > 1e-12){
-      vec2 w = P0 - q;
-      float s = uf_cross(w, e) / den;
-      float u = uf_cross(w, r) / den;
-      if(s > 0.0 && u >= 0.0 && u < 1.0) cnt += 1.0;
-    }
-    P0 = P1;
-  }
-  return cnt;
+  float a = uf_cross(r, A), c = uf_cross(r, D);
+  if((a > 0.0) == (c > 0.0)) return 0.0;
+  float side = a > 0.0 || c < 0.0 ? 1.0 : -1.0;
+  float b = uf_cross(r, C) * side;
+  a *= side;
+  c *= side;
+  float root = sqrt(max(b * b - a * c, 0.0));
+  // t/(1-t) の正の根。分母の差が小さくなる側では等価なもう一方の式を使う。
+  vec2 ratio = b >= 0.0 ? vec2(root + b, -c) : vec2(a, root - b);
+  float t = ratio.x / max(ratio.x + ratio.y, 1e-12);
+  vec2 hit = mix(mix(A, C, t), mix(C, D, t), t);
+  return dot(hit - q, r) > 0.0 ? 1.0 : 0.0;
 }
 
-// 吹き出しの輪郭を作る共通の枠組み (局所座標 = 吹き出しの中心原点、傾きを戻し、ポップの拡縮を割った空間)
-//   土台の楕円 E(A) (いびつさ込み) と、その法線 N(A)。A は楕円の離心角
-struct UfBase { vec2 rad; float wob; float q1; float q2; float q3; float cw; float pw; float rot; float n; float pj; float sd; float mode; };
+// 輪郭は単位円上で設計してから rad で伸縮する。A は楕円の離心角。
+struct UfBase { vec2 rad; float wob; float q1; float q2; float q3; float cw; float pw; float rot; float arcBias; float n; float pj; float sd; float mode; };
 
+// 卵形の半径と角度微分。上下か左右の片側だけをわずかにふくらませる。
+vec2 uf_profile(UfBase U, vec2 dir){
+  vec2 egg = U.q3 < PI ? vec2(dir.y, dir.x) : vec2(dir.x, -dir.y);
+  float c2 = dir.x * dir.x - dir.y * dir.y, s2 = 2.0 * dir.x * dir.y;
+  return vec2(1.0, 0.0) + U.wob * (0.055 * (U.q1 / PI - 1.0) * egg
+       + 0.035 * (U.q2 / PI - 1.0) * vec2(c2, -2.0 * s2)
+       + 0.012 * (U.q3 / PI - 1.0) * vec2(2.0 * c2 * c2 - 1.0, -8.0 * s2 * c2));
+}
 vec2 uf_E(UfBase U, float A){
-  // 斜めに見えない成分だけで崩す: 卵形は上下か左右のどちらか一方 (両方だと斜めの卵になる)、
-  // 横 / 縦のつぶれ (cos 2A)、角張り (cos 4A)。細部の非対称は節の不揃いが受け持つ
-  float egg = 0.06 * (U.q1 / PI - 1.0) * (U.q3 < PI ? sin(A) : cos(A));
-  float lop = 1.0 + U.wob * (egg + 0.04 * (U.q2 / PI - 1.0) * cos(2.0 * A) + 0.025 * (U.q3 / PI - 1.0) * cos(4.0 * A));
-  return vec2(cos(A) * U.rad.x, sin(A) * U.rad.y) * lop;
-}
-vec2 uf_N(UfBase U, float A){
-  return normalize(vec2(cos(A) / U.rad.x, sin(A) / U.rad.y));
+  vec2 dir = vec2(cos(A), sin(A));
+  return dir * uf_profile(U, dir).x * U.rad;
 }
 // i 番目の節 (山谷の境目) の角度。境目を乱数でずらし (位置のばらつき)、1 周期のゆがみで片側へ寄せる
 float uf_nodeA(UfBase U, float i){
   float y = uf_bnd(i, U.pj, U.n, U.sd) / U.n * TAU;
-  return y + U.cw * sin(y + U.pw) + U.rot;
+  float a = y + U.cw * sin(y + U.pw) + U.rot;
+  return a - 0.5 * U.arcBias * sin(2.0 * a);
 }
 // 点 q が何番目のセル (節 i と i+1 の間, 0..n-1) にいるか。ゆがみの逆写像はニュートン法で
-float uf_cellOf(UfBase U, vec2 q){
-  float x = atan(q.y / U.rad.y, q.x / U.rad.x) - U.rot;
+float uf_cellOf(UfBase U, float angle){
+  float a = angle;
+  if(U.arcBias != 0.0){
+    for(int k = 0; k < 3; k++) a -= (a - 0.5 * U.arcBias * sin(2.0 * a) - angle) / (1.0 - U.arcBias * cos(2.0 * a));
+  }
+  float x = a - U.rot;
   float y = x;
   for(int k = 0; k < 4; k++) y = y - (y + U.cw * sin(y + U.pw) - x) / (1.0 + U.cw * cos(y + U.pw));
   return uf_cell(fract(y / TAU) * U.n, U.pj, U.n, U.sd).x;
 }
 
-// 滑らかな形 (楕円・不定形・ウニフラの芯) の節。土台の楕円の点を半径方向に揺らす。
-// amp = 揺らす量、dent = へこませる確率 (手塚の吹き出しのふくらみの境目)
-vec2 uf_smoothNode(UfBase U, float j, float amp, float dent){
-  float hj = uf_h(vec2(mod(j, U.n), U.sd + 3.0));
-  float hd = uf_h(vec2(mod(j, U.n), U.sd + 4.0));
-  float r = 1.0 + (hj - 0.5) * amp - (hd < dent ? amp * 0.45 : 0.0);
-  return uf_E(U, uf_nodeA(U, j)) * r;
+// フラッシュの二つの尖りを結ぶ弧。長い辺ほど深く反らせ、中央の余白を保つ。
+vec2 uf_flashControl(vec2 a, vec2 b, vec2 rad, float bend){
+  vec2 mid = (a + b) * 0.5 / rad;
+  float dip = min(length((b - a) / rad) * bend, length(mid) * 0.69);
+  return rad * (mid - normalize(mid) * dip);
 }
 
-// 輪郭を 2 次ベジェの連なりで組み、点 q からの符号付き距離 (外が正、局所座標の単位) と
-// 輪郭上の位置 (0..1、線の強弱用)、折り返し (トゲの先・谷) への近さ 0..1 (線のたまり用) を返す。q のいるセルの前後の曲線だけを調べる。
+// 最近接の折り返しからの位置と、そこから書き進める方向を組にして持つ。
+void uf_fold(inout vec4 nearest, vec2 delta, vec2 outgoing){
+  if(dot(delta, delta) < dot(nearest.xy, nearest.xy)) nearest = vec4(delta, outgoing);
+}
+
+// 符号付き距離 (外が正)、輪郭上の位置 (ペン圧)、角への近さ (たまり)。
 // shape: 0=丸 1=雲 2=叫び細 3=叫び粗 4=不定形 5=爆発 6=ウニフラの芯 7=ふくらみ多角形 8=四角
-vec3 uf_shapeSD(int shape, UfBase U, vec2 q, float L0, float bend0, float amp, float dent, float dv, float pv){
-  float id = uf_cellOf(U, q);
+vec3 uf_shapeSD(int shape, UfBase U, vec2 q, float reach, float bend0, float dv, float pv, out vec4 fold){
+  fold = vec4(1e5, 1e5, 1.0, 0.0);
+  vec2 local = q / U.rad;
+  float rho = length(local);
+  vec2 dir = rho > 0.0 ? local / rho : vec2(1.0, 0.0);
+  float angle = atan(dir.y, dir.x);
+  float phase = fract(angle / TAU);
+  if(shape == 8){
+    vec2 edge = abs(q) - U.rad;
+    float dist = length(max(edge, 0.0)) + min(max(edge.x, edge.y), 0.0);
+    vec2 quadrant = 2.0 * step(vec2(0.0), q) - 1.0;
+    vec2 outgoing = quadrant.x == quadrant.y ? vec2(-quadrant.x, 0.0) : vec2(0.0, quadrant.x);
+    fold = vec4(q - quadrant * U.rad, outgoing);
+    float corner = 1.0 - smoothstep(0.0, 0.12 * min(U.rad.x, U.rad.y), length(edge));
+    return vec3(dist, phase, corner);
+  }
+  if(shape == 0 || shape == 4 || shape == 6){
+    vec2 profile = uf_profile(U, dir);
+    if(shape != 6){
+      // 六次の超楕円を混ぜ、会話枠にまっすぐな胴と丸い肩を持たせる。
+      vec2 d2 = dir * dir, d4 = d2 * d2;
+      float sum6 = dot(d4, d2);
+      float boxR = pow(sum6, -1.0 / 6.0);
+      float shoulder = U.wob * (shape == 4 ? 0.95 : (U.mode > 0.0 ? 0.12 : 1.85));
+      profile += min(shoulder, 0.96) * vec2(boxR - 1.0,
+                 boxR * dir.x * dir.y * (d4.x - d4.y) / sum6);
+    }
+    if(shape == 4){
+      // 長い辺がわずかにうねる。肩の丸みを残して小さな揺れを重ねる。
+      float a = angle + U.cw * sin(angle + U.pw);
+      float da = 1.0 + U.cw * cos(angle + U.pw);
+      float f = U.n * a + U.q1, g = (U.n + 2.0) * a + U.q2;
+      profile += mix(0.045, 0.095, dv) * vec2(0.65 * cos(f) + 0.35 * cos(g),
+                -da * (0.65 * U.n * sin(f) + 0.35 * (U.n + 2.0) * sin(g)));
+    }
+    vec2 normal = dir - vec2(-dir.y, dir.x) * (profile.y / profile.x);
+    return vec3((rho - profile.x) / length(normal / U.rad), phase, 0.0);
+  }
+  float id = uf_cellOf(U, angle);
   float dmin = 1e9;
   float tb = 0.5;
   float cr = 0.0;
   vec2 rb;
-  vec2 rdir = normalize(q + vec2(1e-6, 0.0));
-  if(shape == 8){
-    // 四角: 正確な長方形 (辺はまっすぐ、傾けない。角は折り返しでたまりが付く)
-    for(int k = 0; k < 4; k++){
-      float fk = float(k);
-      vec2 P0 = vec2(fk == 0.0 || fk == 3.0 ? U.rad.x : -U.rad.x, fk < 1.5 ? U.rad.y : -U.rad.y);
-      vec2 P1 = vec2(fk == 2.0 || fk == 3.0 ? U.rad.x : -U.rad.x, fk == 1.0 || fk == 2.0 ? -U.rad.y : U.rad.y);
-      vec2 C = 0.5 * (P0 + P1);
-      rb = uf_bez(q, P0, C, P1); if(rb.x < dmin){ dmin = rb.x; tb = rb.y; }
-      cr += uf_bezCross(q, rdir, P0, C, P1);
-    }
-  } else if(shape == 7){
+  vec2 rdir = normalize(dir * U.rad);
+  if(shape == 7){
     // ふくらみ多角形: 角と角を、少し膨らむ / すぼむ曲線でつなぐ (角は折り返しになり、たまりが付く)
     for(int k = -1; k <= 1; k++){
       float i = id + float(k);
@@ -298,22 +332,18 @@ vec3 uf_shapeSD(int shape, UfBase U, vec2 q, float L0, float bend0, float amp, f
       float A1 = uf_nodeA(U, i + 1.0);
       vec2 P0 = uf_E(U, A0);
       vec2 P1 = uf_E(U, A1);
+      if(U.n == 8.0){
+        // 八角形は角を落とした会話枠。長い辺と短い面取りを作る。
+        P0 = U.rad * sign(P0) * sqrt(abs(P0 / U.rad));
+        P1 = U.rad * sign(P1) * sqrt(abs(P1 / U.rad));
+      }
       float hi = mod(i, U.n);
       float h1 = uf_h(vec2(hi, U.sd + 8.0));
-      float h2 = uf_h(vec2(hi, U.sd + 9.0));
-      float arc = length(P1 - P0);
-      vec2 tng = (P1 - P0) / max(arc, 1e-6);
-      vec2 nrm = vec2(tng.y, -tng.x);
-      if(dot(nrm, uf_N(U, 0.5 * (A0 + A1))) < 0.0) nrm = -nrm;
-      // 基準 = 両端の楕円の接線の交点 (この区間の楕円の弧をなぞる)。そこから辺ごとに
-      // すぼませる (弦の中点側へ) / 膨らませる (外へ) 向きにずらす
-      // 楕円の 2 点での接線の交点 = 中間角の方向に 1/cos(半角) 倍 (円で成り立ち、楕円は円の拡大なので同じ)
-      float Am = 0.5 * (A0 + A1);
       vec2 mid = 0.5 * (P0 + P1);
-      vec2 Ce = uf_E(U, Am) / max(cos(0.5 * (A1 - A0)), 0.3);
-      // mode > 0: 全部の辺をすぼませる (弦より内側へ反る) / mode < 0: 全部の辺を膨らませる (楕円より外へ)。量は辺ごとに変える
-      float amt = mix(1.0, mix(0.6, 1.4, h1), dv);
-      vec2 C = U.mode > 0.0 ? mid - nrm * arc * 0.06 * amt : Ce + nrm * arc * 0.07 * amt;
+      // 弦と楕円の弧の間隔を基準に反りを決める。三角形でも辺が張り出しすぎない。
+      float bow = (U.n == 8.0 ? 0.02 : (U.mode > 0.0 ? -0.18 : 0.50)) * mix(1.0, mix(0.85, 1.15, h1), dv);
+      vec2 C = mid + (uf_E(U, 0.5 * (A0 + A1)) - mid) * bow;
+      uf_fold(fold, q - P0, C - P0);
       rb = uf_bez(q, P0, C, P1); if(rb.x < dmin){ dmin = rb.x; tb = rb.y; }
       cr += uf_bezCross(q, rdir, P0, C, P1);
     }
@@ -327,58 +357,149 @@ vec3 uf_shapeSD(int shape, UfBase U, vec2 q, float L0, float bend0, float amp, f
       vec2 P1 = uf_E(U, A1);
       float hi = mod(i, U.n);
       float h1 = uf_h(vec2(hi, U.sd + 1.0));
-      float h2 = uf_h(vec2(hi, U.sd + 2.0));
-      float arc = length(P1 - P0);
-      float hgt = arc * mix(0.42, 0.55, h1) * mix(1.0, mix(0.6, 1.25, h2), dv);
-      vec2 tng = (P1 - P0) / max(arc, 1e-6);
-      vec2 nrm = vec2(tng.y, -tng.x);
-      if(dot(nrm, uf_N(U, 0.5 * (A0 + A1))) < 0.0) nrm = -nrm;
-      vec2 Ap = 0.5 * (P0 + P1) + nrm * hgt + tng * (h1 - 0.5) * pv * 0.3 * arc;
-      vec2 C0 = P0 + nrm * hgt;
-      vec2 C1 = P1 + nrm * hgt;
+      vec2 chord = P1 - P0;
+      vec2 lift = vec2(chord.y, -chord.x) * (0.44 + 0.25 * (h1 - 0.5) * dv);
+      // 実際の房の幅で高さを決める。細長い楕円では制御点を房の扇形内に収める。
+      float wedge = max(uf_cross(P0, P1), 1e-12);
+      float lean0 = -uf_cross(P0, lift) / wedge;
+      float lean1 = uf_cross(P1, lift) / wedge;
+      float scale = 1.0 / max(1.0, max(lean0, lean1) / 0.33);
+      lift *= scale;
+      vec2 Ap = 0.5 * (P0 + P1) + lift;
+      vec2 C0 = mix(P0, P1, 0.025 + max(0.0, lean0 * scale)) + lift;
+      vec2 C1 = mix(P1, P0, 0.025 + max(0.0, lean1 * scale)) + lift;
+      uf_fold(fold, q - P0, C0 - P0);
       rb = uf_bez(q, P0, C0, Ap); if(rb.x < dmin){ dmin = rb.x; tb = rb.y * 0.5; }
       rb = uf_bez(q, Ap, C1, P1); if(rb.x < dmin){ dmin = rb.x; tb = 0.5 + rb.y * 0.5; }
       cr += uf_bezCross(q, rdir, P0, C0, Ap) + uf_bezCross(q, rdir, Ap, C1, P1);
     }
-  } else if(shape == 0 || shape == 4 || shape == 6){
-    // 滑らかな閉曲線 (2 次 B スプライン): 節の中点どうしを、節を制御点にした曲線でつなぐ
-    for(int k = -1; k <= 2; k++){
-      float j = id + float(k);
-      vec2 Pm = uf_smoothNode(U, j - 1.0, amp, dent);
-      vec2 Pj = uf_smoothNode(U, j, amp, dent);
-      vec2 Pp = uf_smoothNode(U, j + 1.0, amp, dent);
-      vec2 M0 = 0.5 * (Pm + Pj);
-      vec2 M1 = 0.5 * (Pj + Pp);
-      rb = uf_bez(q, M0, Pj, M1); if(rb.x < dmin){ dmin = rb.x; tb = 0.5; }
-      cr += uf_bezCross(q, rdir, M0, Pj, M1);
-    }
   } else {
-    // トゲ (叫び・爆発): 谷 → 先端 → 谷。辺は内側へ反らせる (先が鋭く、根元が太い)
     for(int k = -1; k <= 1; k++){
       float i = id + float(k);
       float A0 = uf_nodeA(U, i);
       float A1 = uf_nodeA(U, i + 1.0);
       float hi = mod(i, U.n);
-      float h1 = uf_h(vec2(hi, U.sd + 5.0));
-      float h2 = uf_h(vec2(hi, U.sd + 6.0));
-      float h3 = uf_h(vec2(hi, U.sd + 7.0));
-      float At = mix(A0, A1, 0.5 + (h1 - 0.5) * pv * 0.6);
-      vec2 V0 = uf_E(U, A0);
-      vec2 V1 = uf_E(U, A1);
-      vec2 Bt = uf_E(U, At);
-      vec2 T = Bt + uf_N(U, At) * L0 * mix(1.0, mix(0.4, 1.15, h2 * h2 * 0.5 + h2 * 0.5), dv);
-      float bend = clamp(bend0 * mix(1.0, mix(0.6, 1.4, h3), dv), 0.0, 0.8);
-      vec2 Cm = 0.5 * (Bt + T);
-      vec2 C0 = mix(0.5 * (V0 + T), Cm, bend);
-      vec2 C1 = mix(0.5 * (T + V1), Cm, bend);
-      rb = uf_bez(q, V0, C0, T); if(rb.x < dmin){ dmin = rb.x; tb = rb.y; }
-      rb = uf_bez(q, T, C1, V1); if(rb.x < dmin){ dmin = rb.x; tb = rb.y; }
-      cr += uf_bezCross(q, rdir, V0, C0, T) + uf_bezCross(q, rdir, T, C1, V1);
+      float h0 = uf_h(vec2(hi, U.sd + 6.0));
+      vec2 P0 = uf_E(U, A0), P1 = uf_E(U, A1);
+      if(shape == 2){
+        // 鋸歯は谷と山を直線で結ぶ。隣り合う先端の長さと傾きだけを変える。
+        float skew = uf_h(vec2(hi, U.sd + 5.0)) - 0.5;
+        vec2 tip = uf_E(U, mix(A0, A1, 0.5 + 0.48 * pv * skew))
+                 * (1.0 + reach * (1.0 + 0.82 * dv * (h0 - 0.5)));
+        uf_fold(fold, q - P0, tip - P0);
+        uf_fold(fold, q - tip, P1 - tip);
+        for(int j = 0; j < 2; j++){
+          vec2 A = j == 0 ? P0 : tip, D = j == 0 ? tip : P1;
+          vec2 edge = D - A;
+          float t = clamp(dot(q - A, edge) / dot(edge, edge), 0.0, 1.0);
+          float dist = length(q - (A + t * edge));
+          if(dist < dmin){ dmin = dist; tb = t; }
+          if(uf_cross(A, rdir) >= 0.0 && uf_cross(D, rdir) < 0.0 && uf_cross(edge, q - A) > 0.0) cr += 1.0;
+        }
+      } else {
+        // フラッシュは尖りから次の尖りまでを一筆の弧にする。谷には角を作らない。
+        float h1 = uf_h(vec2(mod(i + 1.0, U.n), U.sd + 6.0));
+        float r0 = 1.0 + reach * (0.72 + 0.77 * dv * (h0 - 0.5));
+        float r1 = 1.0 + reach * (0.72 + 0.77 * dv * (h1 - 0.5));
+        vec2 T0 = P0 * r0, T1 = P1 * r1;
+        // 爆発形の一部の辺には短い返しを一つ入れる。四隅だけの形は広い弧を保つ。
+        float accent = uf_h(vec2(hi, U.sd + 8.0));
+        if(shape == 5 && U.n > 4.0 && accent < 0.57 * pv){
+          float t = h0 < 0.5 ? 0.32 : 0.68;
+          float shorter = min(0.17, 0.14 * (A1 - A0)) * dv;
+          vec2 tip = uf_E(U, mix(A0, A1, t)) * (mix(r0, r1, t) - shorter);
+          vec2 left = uf_flashControl(T0, tip, U.rad, bend0 * 0.84);
+          vec2 right = uf_flashControl(tip, T1, U.rad, bend0 * 0.84);
+          uf_fold(fold, q - T0, left - T0);
+          uf_fold(fold, q - tip, right - tip);
+          rb = uf_bez(q, T0, left, tip);
+          if(rb.x < dmin){ dmin = rb.x; tb = rb.y; }
+          rb = uf_bez(q, tip, right, T1);
+          if(rb.x < dmin){ dmin = rb.x; tb = rb.y; }
+          cr += uf_bezCross(q, rdir, T0, left, tip) + uf_bezCross(q, rdir, tip, right, T1);
+        } else {
+          vec2 control = uf_flashControl(T0, T1, U.rad, bend0);
+          uf_fold(fold, q - T0, control - T0);
+          rb = uf_bez(q, T0, control, T1);
+          if(rb.x < dmin){ dmin = rb.x; tb = rb.y; }
+          cr += uf_bezCross(q, rdir, T0, control, T1);
+        }
+      }
     }
   }
   float sgn = mod(cr, 2.0) > 0.5 ? -1.0 : 1.0;
   float corner = 1.0 - smoothstep(0.0, 0.2, min(tb, 1.0 - tb));
-  return vec3(dmin * sgn, id / U.n, corner);
+  return vec3(dmin * sgn, phase, corner);
+}
+
+// 楕円の弧長に近い角度とその微分。長辺と短辺で放射線の間隔を揃える。
+vec2 uf_arcAngle(float a, float e){
+  return vec2(a + 0.5 * e * sin(2.0 * a) - e * e / 16.0 * sin(4.0 * a),
+              1.0 + e * cos(2.0 * a) - 0.25 * e * e * cos(4.0 * a));
+}
+
+// 楕円の法線に沿った一列の抜き線。内端と外端を線ごとに決め、間に紙の白を残す。
+float uf_uniRay(UfBase U, vec2 p, float sz, float count, float sharp, float pv, float dv, float wt, float hw0, float px){
+  vec2 rad = U.rad;
+  vec2 pos = abs(p);
+  float angle = atan(pos.y / rad.y, pos.x / rad.x);
+  for(int k = 0; k < 3; k++){
+    vec2 dir = vec2(cos(angle), sin(angle));
+    vec2 base = rad * dir;
+    vec2 tangent = rad * vec2(-dir.y, dir.x);
+    float correction = dot(pos - base, tangent) / max(dot(tangent, tangent) + dot(pos - base, base), 1e-10);
+    angle = clamp(angle + clamp(correction, -0.5, 0.5), 0.0, PI * 0.5);
+  }
+  if(p.x < 0.0) angle = PI - angle;
+  if(p.y < 0.0) angle = -angle;
+  float ecc = (rad.y - rad.x) / (rad.x + rad.y);
+  float arc = uf_arcAngle(angle, ecc).x;
+  vec3 cell = uf_cell((arc / TAU + U.rot / TAU) * count, 0.46 * pv, count, U.sd);
+  float target = arc - cell.y * cell.z * TAU / count;
+  for(int k = 0; k < 2; k++){
+    vec2 at = uf_arcAngle(angle, ecc);
+    angle -= (at.x - target) / at.y;
+  }
+  vec2 dir = vec2(cos(angle), sin(angle));
+  vec2 normal = normalize(dir / rad);
+  vec2 base = rad * dir;
+  float variation = uf_h(vec2(cell.x, U.sd + 1.0)) - 0.5;
+  float inset = uf_h(vec2(cell.x, U.sd + 2.0));
+  float offsets = (uf_profile(U, dir).x - 1.0) * dot(base, normal) + sz * dv * inset * 0.07;
+  vec2 delta = (p - base) * px;
+  float along = dot(delta, normal) - offsets * px;
+  float span = sz * px * mix(0.22, 0.54, sharp) * (1.0 + 0.57 * dv * variation);
+  float across = abs(uf_cross(normal, delta));
+  float pitch = length(rad * vec2(-dir.y, dir.x)) * px * cell.z * TAU / (count * uf_arcAngle(angle, ecc).y);
+  float load = uf_h(vec2(cell.x, U.sd + 3.0));
+  float width = min(pitch * 0.23, hw0 * 0.76 * (1.0 + wt * 0.92 * (load - 0.5)));
+  float t = clamp(along / max(span, 1e-5), 0.0, 1.0);
+  float halfWidth = width * (1.0 - t) * (1.0 + wt * 1.4 * t);
+  float stroke = clamp(halfWidth - across + 0.5, 0.0, 1.0) - clamp(-halfWidth - across + 0.5, 0.0, 1.0);
+  return stroke * clamp(along + 0.5, 0.0, 1.0);
+}
+
+// 輪郭を一周する筆圧のゆらぎ。両端で同じ値に戻り、ポップ中も紙目が泳がない。
+float uf_penNoise(float phase, float count, float seed){
+  float x = fract(phase) * count;
+  float i = floor(x);
+  float a = uf_h(vec2(i, seed)), b = uf_h(vec2(mod(i + 1.0, count), seed));
+  return 2.0 * mix(a, b, smoothstep(0.0, 1.0, fract(x))) - 1.0;
+}
+
+// 折り返しの内側へ引いた濃い穂先と、そのすぐ外にだけ広がる薄いインク。
+float uf_foldInk(vec2 delta, vec2 inward, vec2 outgoing, float radius, float skew){
+  vec2 flow = normalize(normalize(outgoing) + 0.42 * inward);
+  vec2 offset = delta / radius - 0.43 * inward;
+  float along = dot(offset, flow);
+  float across = uf_cross(flow, offset);
+  across -= skew * 0.27 * along;
+  float body = length(vec2((along - 0.62) / 1.54, across));
+  float edge = (body - 1.0) * radius;
+  float core = clamp(0.5 - edge, 0.0, 1.0);
+  float fiber = 0.14 * sin(4.7 * along + 3.3 * across + skew) + 0.10 * sin(2.9 * along - 4.1 * across);
+  float fringe = 0.44 * (1.0 - smoothstep(-0.4, 0.45 + 0.90 * radius, edge - fiber * radius));
+  return max(core, fringe) * min(2.0 * radius, 1.0);
 }
 
 // 拍子頭の集中線 / 平行線。戻り値はインクのカバレッジ 0..1
@@ -527,9 +648,11 @@ void uf_balloon(inout vec3 rgb, inout float a, vec2 p, vec2 c, vec2 rad, float s
   float cmHi = clamp(max(uPeakMin, uPeakMax), 30.0, 200.0) * 0.01;
   float wobA = clamp(uWobble, 0.0, 100.0) * 0.01;
   float wt = clamp(uWeight, 0.0, 100.0) * 0.01;
+  wt *= 1.50 - 0.50 * wt;
   float hw0 = 0.5 * max(uThick, 0.0) * 0.1 * zoomPx / 1080.0;
   float fillAmt = clamp(uFill, 0.0, 100.0) * 0.01;
-  // 傾きは uTiltVar で指定したときだけ (既定 0 = 傾けない)
+  // 多角形は水平・垂直の軸に頂点か辺を揃え、ナレーション枠は水平に置く。
+  if(shape == 7 || shape == 8) tilt = 0.0;
   float cs = cos(tilt), sn = sin(tilt);
   vec2 d = (p - c) / sc;
   d = vec2(cs * d.x + sn * d.y, -sn * d.x + cs * d.y);
@@ -541,21 +664,25 @@ void uf_balloon(inout vec3 rgb, inout float a, vec2 p, vec2 c, vec2 rad, float s
   float nShout = clamp(uSpikeN, 4.0, 80.0) * (1.0 + (uf_h(key + 2.29) - 0.5) * 2.0 * clamp(uSpikeVar, 0.0, 100.0) * 0.01);
   // 形ごとの山谷の数・トゲの長さ・反り
   float n = 7.0;
-  float L0 = 0.0;
-  float bend0 = mix(0.05, 0.5, sharp);
-  float amp = 0.05 + 0.06 * wobA;
-  float dent = 0.0;
-  float ext = 0.25;
-  if(shape == 0){ n = 8.0; amp = 0.01 + 0.02 * wobA; }
-  else if(shape == 7){ n = clamp(floor(mix(3.0, 8.999, hn)), 3.0, 8.0); ext = 0.35; }
-  else if(shape == 8){ n = 4.0; ext = 0.5; rad *= 0.85; }
-  else if(shape == 1){ n = max(5.0, floor(nBump * cm + 0.5)); ext = 0.55; }
-  else if(shape == 2){ n = max(4.0, floor(nShout + 0.5)); L0 = sz * mix(0.09, 0.2, sharp); ext = 0.3; }
-  else if(shape == 3){ n = max(3.0, floor(nShout * 0.45 + 0.5)); L0 = sz * mix(0.2, 0.42, sharp); ext = 0.55; rad *= 0.9; }
-  else if(shape == 4){ n = clamp(floor(mix(4.0, 7.0, hn) * cm + 0.5), 3.0, 12.0); amp = mix(0.14, 0.34, dv); dent = 0.35; }
-  else if(shape == 5){ n = clamp(floor((5.0 + floor(hn * 2.999)) * cm + 0.5), 4.0, 11.0); L0 = sz * mix(0.45, 0.75, sharp); bend0 = min(bend0 * 1.35, 0.7); ext = 0.9; rad *= 0.75; }
-  else { n = 9.0; amp = 0.1 + 0.08 * dv; ext = 1.3; }
-  if(length(d) > max(rad.x, rad.y) * 1.2 + ext * sz) return;
+  float reach = 0.0;  // 谷の半径に対するトゲの長さ
+  float bend0 = mix(0.32, 0.92, sharp);
+  if(shape == 7){ n = min(8.0, floor(mix(3.0, 10.0, hn))); }
+  else if(shape == 8){ rad *= 0.85; }
+  else if(shape == 1){ n = max(5.0, floor(nBump * cm + 0.5)); }
+  else if(shape == 2){ n = max(4.0, floor(nShout + 0.5)); reach = mix(0.19, 0.45, sharp); }
+  else if(shape == 3){ n = max(4.0, floor(nShout * 0.45 + 0.5)); reach = mix(0.16, 0.50, sharp); }
+  else if(shape == 4){ n = clamp(floor(mix(4.0, 6.0, hn) * cm + 0.5), 4.0, 8.0); }
+  else if(shape == 5){ n = clamp(floor(mix(4.0, 11.0, hn) * cm + 0.5), 4.0, 15.0); reach = mix(0.34, 0.8, sharp); bend0 *= 1.28; rad *= 0.92; }
+  reach *= 1.0 + dv * 0.42 * (uf_h(key + 2.41) - 0.5);
+  bend0 *= 1.0 + dv * 0.48 * (uf_h(key + 2.53) - 0.5);
+  reach = min(reach, 1.3 * TAU / n);
+  float extent = shape == 4 || shape == 0 ? 1.47 : 1.11 * (1.0 + reach * 1.42);
+  vec2 bounds = rad * extent;
+  // 房は画面上の弦に垂直にふくらむ。縦横の半径を交差させてその張り出しも含める。
+  if(shape == 1) bounds += rad.yx * 1.26;
+  float pad = (hw0 * 10.0 * max(sc, 0.3) + 1.0) / (sc * zoomPx);
+  if(shape == 6) pad += sz * 0.78;
+  if(any(greaterThan(abs(d), bounds + vec2(pad)))) return;
 
   // 手描きの癖 (吹き出しごと): いびつさの位相、ペン圧の向き、描き始め / 終わりの位置
   UfBase U;
@@ -564,53 +691,37 @@ void uf_balloon(inout vec3 rgb, inout float a, vec2 p, vec2 c, vec2 rad, float s
   U.q1 = uf_h(key + 0.85) * TAU;
   U.q2 = uf_h(key + 0.97) * TAU;
   U.q3 = uf_h(key + 1.09) * TAU;
-  U.cw = pv * 0.55;
+  U.cw = pv * 0.18;
   U.pw = floor(uf_h(key + 1.69) * 3.999) * 0.5 * PI;   // 山谷を寄せる向きは上下左右のどれか
   U.rot = s * TAU;
+  // 雲の房は楕円の周長に沿って配る。長い辺ほど多くの房が並ぶ。
+  U.arcBias = shape == 1 ? 0.85 * (rad.y - rad.x) / (rad.x + rad.y) : 0.0;
   U.n = n;
-  U.pj = pv * 0.85;
+  U.pj = pv * (shape == 5 ? 0.69 : 0.49);
   U.sd = s * 97.0 + 13.0;
   U.mode = uf_h(key + 2.05) < 0.5 ? 1.0 : -1.0;
   if(shape == 7){
     // ふくらみ多角形は傾いて見えないよう、角を等間隔にして頂点か辺が真上に来る向きに固定
-    U.pj = pv * 0.55;
+    U.pj = pv * 0.15;
     U.cw = 0.0;
-    U.rot = 0.5 * PI + (uf_h(key + 2.17) < 0.5 ? 0.0 : PI / n);
+    U.rot = 0.5 * PI + (n == 8.0 || uf_h(key + 2.17) >= 0.5 ? PI / n : 0.0);
+  } else if(shape == 5 && n == 4.0){
+    U.rot = PI * 0.25;
+    U.cw *= 0.4;
   }
   float thP = uf_h(key + 1.21);
   float thS = uf_h(key + 1.33);
 
-  vec3 sd = uf_shapeSD(shape, U, d, L0, bend0, amp, dent, dv, pv);
+  vec4 fold;
+  vec3 sd = uf_shapeSD(shape, U, d, reach, bend0, dv, pv, fold);
   float dpx = sd.x * sc * zoomPx;
   float inside = clamp(0.5 - dpx, 0.0, 1.0);
 
   if(shape == 6){
-    // ウニフラ: 芯の楕円の外へ、細い線を長短ばらばらに密に放射する。根元は線どうしが溶け合って
-    // 黒い帯になり、輪郭線そのものは描かない。芯の中は塗り (uUniSolid で線の色に)
-    float szPx = sz * sc * zoomPx;
-    float Ae = atan(d.y / rad.y, d.x / rad.x);
-    float aU = fract(Ae / TAU + 0.5 + s);
-    float arcPerRad = length(vec2(rad.x * sin(Ae), rad.y * cos(Ae))) * sc * zoomPx;
-    float p0 = s * TAU;
-    float env = mix(1.0, 0.45 + 0.55 * smoothstep(-0.6, 0.9, sin(Ae * 2.0 + p0 * 3.0) + 0.7 * sin(Ae * 5.0 + p0 * 7.0)), dv);
     float ray = 0.0;
-    for(int Ly = 0; Ly < 3; Ly++){
-      float fl = float(Ly);
-      float nn = floor(nSpk * (fl < 0.5 ? 1.3 : (fl < 1.5 ? 3.4 : 7.5)) * cm + 0.5);
-      float sdL = U.sd + 31.0 + fl * 17.0;
-      vec3 cl = uf_cell(aU * nn, 0.8, nn, sdL);
-      float g1 = uf_h(vec2(cl.x, sdL + 1.0));
-      float g2 = uf_h(vec2(cl.x, sdL + 2.0));
-      float g3 = uf_h(vec2(cl.x, sdL + 3.0));
-      float lenF = fl < 0.5 ? mix(0.5, 1.0, g1) * env : (fl < 1.5 ? mix(0.18, 0.6, pow(g1, 1.3)) * mix(1.0, env, 0.6) : mix(0.05, 0.22, g1));
-      float len = lenF * szPx;
-      float spacing = cl.z * TAU / nn * arcPerRad;
-      float kc = (g2 - 0.5) * 0.4;
-      float t = clamp(dpx / max(len, 1.0), 0.0, 1.0);
-      float wb = spacing * mix(0.5, 0.95, g3) * (fl > 1.5 ? 1.1 : 0.8);
-      float hwR = 0.5 * wb * pow(1.0 - t, mix(1.1, 2.4, sharp));
-      float perp = abs(cl.y - kc) * spacing * (1.0 + max(dpx, 0.0) / max(szPx, 1.0));
-      ray = max(ray, clamp(hwR - perp + 0.5, 0.0, 1.0) * step(-1.0, dpx) * step(dpx, len));
+    if(inside < 1.0){
+      float count = max(6.0, floor(2.0 * nSpk * cm + 0.5));
+      ray = uf_uniRay(U, d, sz, count, sharp, pv, dv, wt, hw0 * sc, sc * zoomPx);
     }
     float solid = clamp(uUniSolid, 0.0, 100.0) * 0.01;
     float covC = inside * alpha;
@@ -620,24 +731,42 @@ void uf_balloon(inout vec3 rgb, inout float a, vec2 p, vec2 c, vec2 rad, float s
     rgb = mix(rgb, inkCol, covR);
     a = mix(a, 1.0, covR);
   } else {
-    // 線の強弱: ペン圧で太く / 細く (ゆるやかに)、描き始め・終わりは細く抜ける
-    float u = sd.y;
-    float press = 1.0 + 0.35 * sin(TAU * (u + thP)) + 0.1 * sin(TAU * (2.0 * u + thP * 3.0));
-    float psi = abs(fract(u - thS + 0.5) - 0.5) * TAU;
-    float taper = mix(0.35, 1.0, smoothstep(0.0, 0.5, psi));
-    float wMod = mix(1.0, max(press, 0.5) * taper, wt);
-    // たまり: 折り返し (トゲの先・谷、雲の谷) でインクが溜まって線が太る
-    float pool = 1.0 + clamp(uPool, 0.0, 100.0) * 0.012 * sd.z;
-    float hw = hw0 * (shape == 5 ? 2.2 : 1.0) * max(sc, 0.3) * wMod * pool;
-    // 線は曲線を中心に描く (内外の判定は弦の近似なので、曲線のすぐそばでは塗りにだけ使う)
-    float covLine = clamp(hw - abs(dpx) + 0.5, 0.0, 1.0) * alpha;
-    if(shape == 8){
-      // 長方形の頂点のにじみ: 角にインクが溜まって縁がぼけた丸い染み
-      float dc = length(abs(d) - rad) * sc * zoomPx;
-      float rB = hw * (1.0 + clamp(uPool, 0.0, 100.0) * 0.007);
-      float feather = max(hw * 1.6, 1.0);
-      covLine = max(covLine, (1.0 - smoothstep(rB - feather, rB + feather, dc)) * 0.85 * alpha);
+    float baseWidth = hw0 * max(sc, 0.3);
+    // インクが届かない画素は塗りだけで確定する。
+    float inkRange = 10.0 * baseWidth + 1.0;
+    if(abs(dpx) > inkRange){
+      if(dpx < 0.0){
+        rgb = mix(rgb, fillCol, alpha * fillAmt);
+        a = mix(a, 1.0, alpha * fillAmt);
+      }
+      return;
     }
+    float pool = clamp(uPool * 0.01, 0.0, 1.0);
+    float u = sd.y;
+    float sweep = sin(TAU * (u + thP)) + 0.40 * sin(TAU * (2.0 * u - thS));
+    float localLoad = uf_penNoise(u + thS, 8.0, U.sd + 17.0);
+    float tooth = uf_penNoise(u + thP, 29.0, U.sd + 23.0);
+    float press = clamp(1.06 + 0.54 * sweep + 0.57 * localLoad + 0.12 * tooth, 0.28, 2.05);
+    float seam = abs(fract(u - thS + 0.5) - 0.5);
+    float taper = mix(0.24, 1.0, smoothstep(0.0, 0.07, seam));
+    float wMod = mix(1.0, press * taper, wt);
+    float nib = shape == 5 ? mix(1.45, 0.60, sd.z) : (shape == 3 ? mix(1.0, 0.62, sd.z) : 1.0);
+    float hw = baseWidth * mix(1.0, nib, wt) * wMod;
+    // 線の中心も筆幅の一部だけ揺らし、塗りと同じ境界を使う。
+    dpx -= baseWidth * wt * wobA * (0.47 * tooth + 0.21 * localLoad);
+    float stroke = clamp(hw - abs(dpx) + 0.5, 0.0, 1.0);
+    vec2 delta = fold.xy * (sc * zoomPx);
+    if(pool > 0.0 && dot(delta, delta) < inkRange * inkRange){
+      vec2 anchor = d - fold.xy;
+      vec2 axis = shape == 8 ? sign(anchor) : anchor / (rad * rad);
+      vec2 inward = -normalize(axis);
+      float foldPhase = atan(inward.y, inward.x) / TAU;
+      float load = uf_penNoise(foldPhase + thP, 13.0, U.sd + 33.0);
+      float pitch = TAU * min(rad.x, rad.y) * sc * zoomPx / n;
+      float radius = min(baseWidth * pool * (1.84 + 0.68 * load), 0.24 * pitch);
+      if(radius > 0.0) stroke = max(stroke, uf_foldInk(delta, inward, fold.zw, radius, load));
+    }
+    float covLine = stroke * alpha;
     float inner = clamp(0.5 - (dpx + hw), 0.0, 1.0);
     float covFill = inner * alpha * fillAmt;
     rgb = mix(rgb, fillCol, covFill);

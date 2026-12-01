@@ -428,7 +428,7 @@ void main(){
     gl.useProgram(this.prog); gl.bindVertexArray(this.vao);
     GL._fx3dHeightBind(this.prog, [1 / 28, 1 / 28], !!this._fx);
     gl.uniform1f(gl.getUniformLocation(this.prog, 'uHeightScale'), fxH * 0.5);
-    if(this._fx && typeof Fx3d !== 'undefined') Fx3d.fold(gl, this.prog, proj, fxD, view);
+    if(this._fx && typeof Fx3d !== 'undefined'){ Fx3d.fold(gl, this.prog, proj, fxD, view); Fx3d.noteProj(proj, fxD); }
     else { GL.fx3dShapeUniforms(this.prog, null, 0, null); GL.fx3dUniforms(this.prog, null, 0, null); }
     gl.uniformMatrix4fv(this.loc.uMVP,false,vp);
     gl.uniform1f(this.loc.uTime,t);

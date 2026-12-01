@@ -367,6 +367,8 @@ void main(){
       gl.bindTexture(gl.TEXTURE_2D, null);
     }
     if(this.maskTex && this.maskW===w && this.maskH===h) return true;
+    if(this._maskFailed && this.maskW===w && this.maskH===h) return false;   // 失敗した寸法では作り直さない (毎フレームの警告を止める)
+    this._maskFailed = false;
     if(this.maskTex){ gl.deleteTexture(this.maskTex); gl.deleteFramebuffer(this.maskFBO); }
     this.maskTex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, this.maskTex);
@@ -380,7 +382,7 @@ void main(){
     const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     this.maskW = w; this.maskH = h;
-    if(!ok){ console.warn('[transflock] mask FBO incomplete'); gl.deleteTexture(this.maskTex); this.maskTex = null; }
+    if(!ok){ console.warn('[transflock] mask FBO incomplete'); gl.deleteTexture(this.maskTex); this.maskTex = null; gl.deleteFramebuffer(this.maskFBO); this.maskFBO = null; this._maskFailed = true; }
     return ok;
   },
 

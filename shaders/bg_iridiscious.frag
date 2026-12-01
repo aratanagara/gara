@@ -113,7 +113,7 @@ vec3 bg_iridiscious(vec2 fc){
   float mask = smoothstep(-0.02, 0.08, warm) * (1.0 - smoothstep(0.35, 0.70, sat));
   vec3 gunH = vec3(0.82, 0.88, 1.02);                   // クールなスチール色相
   vec3 gunT = gunH * uSteelTint;
-  vec3 gun  = gunT * (lum / dot(gunT, LW));             // 明度保存
+  vec3 gun  = gunT * (lum / max(dot(gunT, LW), 1e-5));             // 明度保存
   c = mix(c, gun, clamp(mask * (uSteelAmount / 100.0), 0.0, 1.0));
 
   // 残った黄土色/オレンジを青系に(明度保存)
@@ -122,7 +122,7 @@ vec3 bg_iridiscious(vec2 fc){
   float l2 = dot(c, LW);
   vec3 blueH = vec3(0.35, 0.55, 1.10);
   vec3 blueT = blueH * uBlueTint;
-  vec3 blued = blueT * (l2 / dot(blueT, LW));
+  vec3 blued = blueT * (l2 / max(dot(blueT, LW), 1e-5));
   c = mix(c, blued, clamp(wm * 0.9 * (uBlueAmount / 100.0), 0.0, 1.0));
 
   // 水色(シアン) → 浅葱色(青緑寄りのシアン)(明度保存)
@@ -131,7 +131,7 @@ vec3 bg_iridiscious(vec2 fc){
   float l3 = dot(c, LW);
   vec3 asagiH = vec3(0.20, 0.80, 0.95);
   vec3 asagiT = asagiH * uAsagiTint;
-  vec3 asagi = asagiT * (l3 / dot(asagiT, LW));
+  vec3 asagi = asagiT * (l3 / max(dot(asagiT, LW), 1e-5));
   c = mix(c, asagi, clamp(cm * 0.85 * (uAsagiAmount / 100.0), 0.0, 1.0));
 
   if(uVignette != 0.0){ vec2 vq = (fc * 2.0 - resolution) / resolution.y; c *= 1.0 - clamp(dot(vq, vq) * 0.35, 0.0, 1.0) * uVignette / 100.0; }

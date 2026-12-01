@@ -41,13 +41,45 @@ const isTextEntryTarget = el=>{
   return /^(text|search|number|password|email|url|tel|date|datetime-local|month|time|week)$/.test(type);
 };
 
+// Tone: 種類ごとの独立した保存キー。旧 0〜8 の専用値は 0 = 旧描画。
+const TonePatterns = {
+  types: [
+    {name:"Bayer 4×4", params:[["toneBayer4PhaseX","Phase X",0,0,3,1],["toneBayer4PhaseY","Phase Y",0,0,3,1]]},
+    {name:"Bayer 8×8", params:[["toneBayer8PhaseX","Phase X",0,0,7,1],["toneBayer8PhaseY","Phase Y",0,0,7,1]]},
+    {name:"Blue Noise (Approx)", params:[["toneBlueSeed","Seed",0,0,999,1],["toneBlueBalance","Balance",0,-1,1,0.01]]},
+    {name:"Error Diffusion (Approx)", params:[["toneDiffCurve","Contrast Curve",0,-1,1,0.01],["toneDiffGrain","Grain",0,0,1,0.01]]},
+    {name:"Halftone Dot", params:[["toneDotAspect","Dot Aspect",0,-1,1,0.01],["toneDotWeight","Dot Weight",0,-1,1,0.01]]},
+    {name:"Line", params:[["toneLineWidth","Line Width",0,-1,1,0.01],["toneLineBreaks","Breaks",0,0,1,0.01]]},
+    {name:"Crosshatch", params:[["toneCrossBalance","Cross Balance",0,-1,1,0.01],["toneCrossWidth","Line Width",0,-1,1,0.01]]},
+    {name:"Concentric", params:[["toneRingCenterX","Center X",0,-1,1,0.01],["toneRingCenterY","Center Y",0,-1,1,0.01]]},
+    {name:"Noise Dots", params:[["toneDotsJitter","Jitter",0,-1,1,0.01],["toneDotsSeed","Seed",0,0,999,1]]},
+    {name:"Wave Lines", params:[["toneWaveAmp","Wave Amp",0.5,0,1,0.01],["toneWaveFreq","Wave Freq",0.45,0,1,0.01],["toneWaveWidth","Line Width",0.5,0,1,0.01]]},
+    {name:"Engraving", params:[["toneEngraveWidth","Line Width",0.5,0,1,0.01],["toneEngraveFollow","Contour Follow",0.65,0,1,0.01],["toneEngraveCurve","Contrast Curve",0,-1,1,0.01]]},
+    {name:"Scribble", params:[["toneScribbleLoose","Looseness",0.6,0,1,0.01],["toneScribbleWidth","Line Width",0.45,0,1,0.01],["toneScribbleSeed","Seed",0,0,999,1]]},
+    {name:"Stripes", params:[["toneStripeWidth","Band Width",0.45,0,1,0.01],["toneStripeSpacing","Spacing",0.35,0,1,0.01]]},
+    {name:"Jaggy Noise", params:[["toneJagBlock","Block Size",0.45,0,1,0.01],["toneJagJag","Jag",0.6,0,1,0.01],["toneJagOctaves","Octaves",3,1,4,1],["toneJagSeed","Seed",0,0,999,1]]},
+    {name:"Grain Noise", params:[["toneGrainSize","Grain Size",0.3,0,1,0.01],["toneGrainClump","Clump",0.35,0,1,0.01],["toneGrainSeed","Seed",0,0,999,1]]},
+    {name:"Glitch Blocks", params:[["toneGlitchAspect","Block Aspect",0.6,0,1,0.01],["toneGlitchShift","Shift",0.5,0,1,0.01],["toneGlitchSeed","Seed",0,0,999,1]]},
+    {name:"Grid", params:[["toneGridWidth","Line Width",0.5,0,1,0.01],["toneGridAspect","Mesh Aspect",0,-1,1,0.01],["toneGridShear","Shear",0,-1,1,0.01]]},
+    {name:"Spiral", params:[["toneSpiralTurns","Turns",8,1,32,1],["toneSpiralCenterX","Center X",0,-1,1,0.01],["toneSpiralCenterY","Center Y",0,-1,1,0.01]]},
+    {name:"Triangles", params:[["toneTriAspect","Triangle Aspect",0,-1,1,0.01],["toneTriRound","Roundness",0,0,1,0.01],["toneTriStagger","Stagger",0.5,0,1,0.01]]},
+  ],
+  get params(){ return this.types.flatMap(t=>t.params); },
+  get defaults(){ return Object.fromEntries(this.params.map(([k,,d])=>[k,d])); },
+  get ranges(){ return Object.fromEntries(this.params.map(([k,,,lo,hi])=>[k,[lo,hi]])); },
+  get precision(){ return Object.fromEntries(this.params.map(([k,,,,,step])=>[k,step])); },
+  get excluded(){ return Object.fromEntries(this.params.map(([k])=>[k,1])); },
+  get discrete(){ return Object.fromEntries(this.params.filter(p=>p[5] >= 1).map(([k])=>[k,1])); },
+  id(key){ return 'px' + key[0].toUpperCase() + key.slice(1); },
+};
+
 // 入力・表示・保存で共用する数値精度。描画時のデッドゾーンとカーブには触れない。
 const ParamValues = {
   _specs: new WeakMap(),
   _typed: new WeakMap(),
   // UI をまだ開いていないエンジンの保存でも、細かい値と拍の選択値を保つ。
   fine: {
-    post: { hue:0.001, grn:0.005, chr:0.0005, unsharpRadius:0, toneType:1, toneCell:1, toneAngle:1, toneLevels:1 },
+    post: { ...TonePatterns.precision, hue:0.001, grn:0.005, unsharpRadius:0, toneType:1, toneCell:1, toneAngle:1, toneLevels:1 },
     layer: { fog:0.002 }, transflock: { step:0.005 },
     slicer: { shadowBias:0.0005, autoRebuildBeats:0 },
     inkelly: { spawnW:0.002, curlScale:0.005, displace:0.0005, feather:0.002, bgHue:0.005 },
@@ -55,7 +87,7 @@ const ParamValues = {
     overlay: { size:0.001, freq:0, drawBeats:0 },
     image: { everyBeats:0, transBeats:0 },
     imgconstruct: { noteWrite:0, noteHold:0, lookEvery:0 },
-    fude: { beatBar:0, beatRate:0, beatHold:0, setTrans:0 },
+    fude: { beatBar:0, beatRate:0, beatHold:0, setTrans:0, nbThick:0 },   // nbThick は 0.001〜0.05 (0.01 刻みに丸めると 0.006 → 0.01)
   },
   digits(step){
     const [m, e = '0'] = String(step).toLowerCase().split('e');
@@ -119,6 +151,7 @@ const ParamValues = {
   },
   shaderSpec(p){
     if(p.type !== 'float') return {keep:true};
+    if(p.options) return {step:1, min:p.min};
     const span = p.max - p.min, dv = p._factoryDefaultValue ?? p.defaultValue;
     const words = p.name.replace(/^u(?=[A-Z])/, '').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
     const angle = /\b(angle|yaw|roll|rotation|hue)\b/.test(words) || /^(?:(?:cam|key|light|look|orbit|view|tilt|mb|mc) )?pitch\b/.test(words)
@@ -135,13 +168,81 @@ const ParamValues = {
     }
     return {step, min:p.min, keep:fine};
   },
-  // % と度の表示 (小数 2 桁)。刻みが 0.01 の % / ° の欄が共用する。
-  pct: v=>(+v).toFixed(2) + '%',
+  // 拍の候補 (1/4 拍〜32 拍)。拍数のスライダーは連続値でなく、この音楽的な値だけを選ぶ (index スライダー)。
+  BEAT_STEPS: [0.25, 0.5, 1, 2, 3, 4, 6, 8, 12, 16, 24, 32],
+  // 拍の表示: 1/4・1/2・3/4 は分数、整数はそのまま、保存済みの候補外の値は小数のまま (値は書き換えない)。
+  beatName(v, unit = ''){
+    const n = +v, hit = [[0.125, '1/8'], [0.25, '1/4'], [0.5, '1/2'], [0.75, '3/4']].find(([x])=>Math.abs(x - n) < 1e-6);
+    if(hit) return hit[1] + unit;
+    return (Math.abs(n - Math.round(n)) < 1e-6 ? String(Math.round(n)) : n.toFixed(2)) + unit;
+  },
+  // 決まった値だけを取るスライダー行 (label / range / val)。range は 0..N-1 の番号、値は vals[番号]。
+  //   候補外の保存値は、いちばん近い番号に置くだけで P は書き換えない (動かしたときに候補へ揃う)。
+  //   typed 入力 (ダブルクリック) は _paramSpec / _paramToSlider で値 → 番号へ換算する。
+  stepRow(row, label, vals, get, set, opts = {}){
+    const name = opts.name || (v=>this.beatName(v, opts.unit || ''));
+    const near = v=>vals.reduce((b, x, i)=> Math.abs(x - v) < Math.abs(vals[b] - v) ? i : b, 0);
+    const lab = row.querySelector('label') || document.createElement('label'); lab.textContent = label;
+    const inp = document.createElement('input'); inp.type = 'range'; inp.min = 0; inp.max = vals.length - 1; inp.step = 1;
+    inp.value = String(near(+get() || 0));
+    inp._paramSpec = {step:0.01, min:vals[0], max:vals[vals.length - 1]};
+    inp._paramDisplay = ()=>+get();
+    inp._paramToSlider = near;
+    if(opts.def !== undefined) inp.dataset.default = String(near(+opts.def));
+    if(opts.norand) inp.dataset.norand = '1';
+    const val = document.createElement('div'); val.className = 'val'; val.textContent = name(get());
+    inp.addEventListener('input', ()=>{ const i = Math.max(0, Math.min(vals.length - 1, Math.round(+inp.value))); const v = vals[i]; set(v); val.textContent = name(v); });
+    if(!lab.parentNode) row.appendChild(lab); row.appendChild(inp); row.appendChild(val);
+    return inp;
+  },
+  // 0.0〜1.0 に正規化して見せる (内部の値は lo〜hi のまま)。0.0 = lo・1.0 = hi。デッドゾーンは掛けない。
+  normRow(row, label, lo, hi, get, set, opts = {}){
+    const sg = opts.signed ? 1 : 0;   // signed: 中央 (なし) が 0 の両振れ。lo〜hi を -1.0〜1.0 で見せる
+    const toN = v=>Math.max(-sg, Math.min(1, (((+v) - lo) / (hi - lo)) * (1 + sg) - sg));
+    const fromN = n=>Math.round((lo + ((n + sg) / (1 + sg)) * (hi - lo)) * 1e5) / 1e5 || 0;
+    const lab = row.querySelector('label') || document.createElement('label'); lab.textContent = label;
+    const inp = document.createElement('input'); inp.type = 'range'; inp.min = sg ? -1 : 0; inp.max = 1; inp.step = 0.01;
+    inp.value = String(toN(get()));
+    inp._paramSpec = {step:0.01, min:sg ? -1 : 0, max:1};
+    inp._paramDisplay = ()=>Math.round(toN(get()) * 1e4) / 1e4;
+    inp._paramToSlider = n=>n; inp._paramNorm = true;
+    if(opts.def !== undefined) inp.dataset.default = String(toN(opts.def));
+    if(opts.norand) inp.dataset.norand = '1';
+    const val = document.createElement('div'); val.className = 'val'; val.textContent = toN(get()).toFixed(2);
+    inp.addEventListener('input', ()=>{ const n = Math.max(-sg, Math.min(1, +inp.value)); set(fromN(n)); val.textContent = n.toFixed(2); });
+    if(!lab.parentNode) row.appendChild(lab); row.appendChild(inp); row.appendChild(val);
+    return inp;
+  },
+  // 内部が % の値の表示 (docs/PARAM_UNITS.md): 度合いは 0.00〜1.00 (100% = 1.00)。直接入力 (ダブルクリック) も表示の値で受けて内部へ換算する。
+  //   縦横比や、100% が等倍の大きさ・速さ (範囲が 100 を超える欄) は % のまま (ratio)
+  pct: v=>((+v) / 100).toFixed(2),
+  ratio: v=>(+v).toFixed(2) + '%',
+  // id のスライダーの範囲が 100 を超える (= 100% が等倍の大きさ・速さ) なら pct を ratio (% のまま) に替える
+  fmtFor(id, f){ if(f !== this.pct || typeof document === 'undefined') return f; const el = document.getElementById(id); return el && +el.max > 100 ? this.ratio : f; },
   deg: v=>(+v).toFixed(2) + '°',
-  shader(p, v = p.value){ return this.number(v, this.shaderSpec(p)); },
-  shaderText(p){ return String(this.shader(p)); },
+  // 範囲がごく狭い欄 (上限 0.03 など) の表示: 上限に対する割合 0.00〜1.00 で見せる (値は変えない)。直接入力も同じ割合で受ける (_paramShowScale)
+  frac(id){
+    const el = typeof document !== 'undefined' && document.getElementById(id), k = el ? +el.max || 1 : 1;
+    if(el) el._paramShowScale = k;
+    return v=>((+v) / k).toFixed(2);
+  },
+  shader(p, v = p.value){
+    const n = this.number(v, this.shaderSpec(p));
+    return p.options ? Math.max(p.min, Math.min(p.max, n)) : n;
+  },
+  shaderText(p){ return this.d2(this.shader(p)); },
+  // 表示用: 小数 2 桁までに丸めて、余分な 0 は付けない (値そのものは丸めない)
+  d2(n){ return typeof n === 'number' ? String(Math.round(n*100)/100 || 0) : String(n); },
+  // シェーダ @param の表示の単位 (docs/PARAM_UNITS.md)。値と刻みは変えず、表示だけを ÷100 する:
+  //   0..100 = 度合い (0.00〜1.00) / -100..100 = 両振れ (-1.00〜1.00)。それ以外 (100% が等倍の大きさ・角度・個数など) はそのまま
+  shaderUnit(p){
+    if(p.type !== 'float' || p.options) return '';
+    if((p.min === 0 || p.min === -100) && p.max === 100) return 'n';
+    return '';
+  },
+  // 表示は小数 2 桁まで (刻みが 0.01 より細かい欄も。値の分解能は変えない)
   format(v, spec, fmt){
-    return +spec.step > 0 && +spec.step < 0.01 ? v.toFixed(this.digits(spec.step)) : fmt(v);
+    return +spec.step > 0 && +spec.step < 0.01 ? v.toFixed(2) : fmt(v);
   },
 };
 
@@ -159,8 +260,62 @@ const Prefs = {
   set(k, v){
     this._c[k] = String(v);
     try{ localStorage.setItem('vj.' + k, String(v)); }catch(_){}
+  },
+  // 人ごとの設定 (Settings の User / URL の ?user=)。'' = aratanagara (従来の store)。
+  //   保存デフォルト (defs) と MIDI マップ (midimap) だけ人ごとの store に分ける (App._personalStore)。
+  //   切り替えたら、この端末に残る前の人の控え (vj.def.* ・MIDI の learn) を消す (次の起動でその人の store から読み直す)
+  user(){ return this.get('user', ''); },
+  // 保存デフォルト・MIDI マップをサーバーで共有するか (Settings の Share Defaults)
+  shareDefaults(){ return !Net.offline() && this.on('shareDefaults', '1'); },
+  // User を決めたことのない端末か (User の保存も、保存デフォルトの控えも無い = 初めて開いたブラウザ・アプリ)
+  userUnset(){
+    try{
+      if(localStorage.getItem('vj.user') !== null || localStorage.getItem('vj.defsBase') !== null) return false;
+      for(let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if(k && k.indexOf('vj.def.') === 0) return false; }
+      return true;
+    }catch(_){ return false; }
+  },
+  // 端末の vj.def.* のうち、サーバーと揃えた控え (vj.defsBase) と値が違うもの = まだ送っていない保存 (送らずに保留したものを含む)
+  DEFS_SKIP: ['midiRelative', 'ctlDefaults'],
+  unsentDefs(){
+    const out = [];
+    try{
+      let base = null;
+      try{ base = JSON.parse(localStorage.getItem('vj.defsBase') || 'null'); }catch(_){}
+      if(!base || typeof base !== 'object' || Array.isArray(base)) base = {};
+      const local = {};
+      for(let i = 0; i < localStorage.length; i++){
+        const key = localStorage.key(i);
+        if(!key || key.indexOf('vj.def.') !== 0) continue;
+        const k = key.slice(7);
+        if(this.DEFS_SKIP.indexOf(k) < 0) local[k] = localStorage.getItem(key);
+      }
+      for(const k in local) if(local[k] !== base[k]) out.push(k);
+      for(const k in base) if(!(k in local)) out.push(k);
+    }catch(_){}
+    return out;
+  },
+  switchUser(u){
+    u = String(u || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 32);
+    if(u === 'aratanagara') u = '';
+    if(u === this.user()){
+      if(this.userUnset()) this.set('user', u);   // 初めての端末で ?user= を付けたら選択の画面を出さない
+      return false;
+    }
+    try{
+      for(let i = localStorage.length - 1; i >= 0; i--){
+        const k = localStorage.key(i);
+        if(k && ((k.indexOf('vj.def.') === 0 && this.DEFS_SKIP.indexOf(k.slice(7)) < 0) || k === 'vj.defsBase' || k === 'vj.defsHold' || k === 'vj.midi')) localStorage.removeItem(k);
+      }
+    }catch(_){}
+    this.set('user', u);
+    return true;
   }
 };
+// 別のタブで User が変わったら、このタブも読み直す (旧 User の控え・送信待ちが、共有の localStorage 経由で新しい User の保存に混ざるのを防ぐ)
+try{ window.addEventListener('storage', e=>{ if(e.key === 'vj.user' && (e.newValue || '') !== Prefs.user()) location.reload(); }); }catch(_){}
+// ?user= で開いたとき。まだ送っていない保存があるときは App.init が送り切ってから切り替える (切り替えると端末の控えを消すため)
+try{ const u = new URLSearchParams(location.search).get('user'); if(u !== null){ if(Prefs.unsentDefs().length) Prefs._urlUser = u; else Prefs.switchUser(u); } }catch(_){}
 
 // 起動時のサーバー取得 (defaults.json / defs / sids.json / プリセット / グラデ) の待ち時間。
 //   Prefs 'syncTimeout' = none (待つ) / 5 / 10 (秒で打ち切り) / offline (store.php の取得・書き込みをしない)
@@ -272,24 +427,24 @@ const Inputs = {
    MediaImport — 画像 / 動画をスロット素材として読み込む
    ローカル起動 (デスクトップ版 / scripts/local.sh) では内蔵サーバの /__media へ
    POST して images/drop/ ・ movies/ に実ファイルとして取り込む (manifest も再生成
-   されるので次回起動でも残る)。本番など書き込めない配信ではセッション限りの
-   blob URL として読み込む (リロードで消える)。
+   されるので次回起動でも残る)。書き込めない配信では blob URL として読み込み、
+   本番 (vj.aratanagara.com) と手元の配信ではブラウザ (IndexedDB = MediaStore) に保存して
+   リロード後も残す。ほかの配信 (公開版 github.io など) はセッション限り。判定は MediaStore.enabled()。
 =================================================================== */
 const MediaImport = {
   IMG_RE: /\.(png|jpe?g|webp|gif|bmp)$/i,
   VID_RE: /\.(mp4|webm|mov|m4v|ogv|ogg)$/i,
   _probe: null,
-  storedVideos: [],   // 書き込み不可配信でこのセッション中にドロップした動画 [{url(blob), name}] — Visual グリッドへ足す
+  storedVideos: [],   // 書き込み不可配信で取り込んだ動画 [{url:'(drop)v<id>/<名前>', name, _blob(blob URL), _unsaved}] — Visual グリッドへ足す
+  _videoBlobs: {},    // 取り込み動画の id → blob URL (Movie.loadUrl が videoSrc で引く)
+  _videosRestored: null,
 
   // 内蔵サーバ (取り込み可能) かどうか。1 セッションに 1 回だけ問い合わせる
   local(){
     if(!this._probe) this._probe = (async ()=>{
       // 取り込みの内蔵サーバ (desktop/server.js) は手元 (localhost / LAN) でだけ動く。本番 (vj.aratanagara.com) や公開版 (github.io) では
       //   問い合わせ自体をしない (/__media が 500 で返り、起動のたびにエラーが出ていた)。セッション限りの blob 読み込みになる
-      const h = location.hostname;
-      const isLocal = h === 'localhost' || h === '::1' || h === '[::1]' || /\.local$/.test(h) || /\.localhost$/.test(h)
-        || /^127\./.test(h) || /^10\./.test(h) || /^192\.168\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h);
-      if(!isLocal) return false;
+      if(!MediaStore.isLocalHost(location.hostname)) return false;
       try{
         const r = await fetch('__media', { cache:'no-store' });
         if(!r.ok) return false;
@@ -425,7 +580,8 @@ const MediaImport = {
       App.transitionVideo(v.url, v.name);
     } else if(imgs.length){
       const im = imgs[imgs.length - 1];
-      this._toImageSlot(im.dir, im.name);
+      // drop/ の画像は 1 枚ずつの single エントリ (dir = ファイルパス)
+      this._toImageSlot(im.dir === 'images/drop' ? im.url : im.dir, im.name);
     }
     if(typeof UI !== 'undefined'){
       if(vids.length && UI.populatePresets) UI.populatePresets();   // Visual グリッドの Movie 一覧を作り直す
@@ -436,7 +592,7 @@ const MediaImport = {
     return done.length;
   },
 
-  // 書き込めない配信 (本番 / github.io): セッション限りの blob として読み込む (リロードで消える)
+  // 書き込めない配信: blob として読み込む。保存してよい配信 (MediaStore.enabled) なら画像も動画も IndexedDB へ保存してリロード後も残す
   _importBlob(list, folderName){
     const vids = list.filter(f => this.kindOf(f) === 'video');
     const imgs = list.filter(f => this.kindOf(f) === 'image');
@@ -450,12 +606,15 @@ const MediaImport = {
     }
     if(vids.length && typeof Movie !== 'undefined'){
       if(!Movie.initialized && GL.gl) Movie.init(GL.gl);
-      for(const f of vids) this.storedVideos.push({ url: URL.createObjectURL(f), name: f.name || 'drop' });
-      const last = this.storedVideos[this.storedVideos.length - 1];
+      let last = null;
+      for(const f of vids){
+        last = this._addVideo(MediaStore.VIDEO_PREFIX + ImageMode._dropId() + '/' + this.folderName(f.name || 'drop'), this._videoName(f.name || 'drop'), f);
+        this._persistVideo(last, f);
+      }
       App.transitionVideo(last.url, last.name);
       n += vids.length;
     }
-    toast(n + I18n.t(" 件を読み込みました (このセッション限り。リロードで消えます)"));
+    toast(n + I18n.t(MediaStore.enabled() ? " 件を読み込みました (このブラウザに保存。リロードしても残ります)" : " 件を読み込みました (このセッション限り)"));
     if(typeof UI !== 'undefined'){
       if(vids.length && UI.populatePresets) UI.populatePresets();
       if(UI.refreshAll) UI.refreshAll();
@@ -463,11 +622,88 @@ const MediaImport = {
     return n;
   },
 
-  // Session items leave the list; persisted images/import folders move to images/_trash/.
+  // 動画の表示名 (Visual の並び順・M 番号の鍵になるので、取り込み済みの動画と重ねない)
+  _videoName(name){
+    const dot = name.lastIndexOf('.'), stem = dot > 0 ? name.slice(0, dot) : name, ext = dot > 0 ? name.slice(dot) : '';
+    let out = name;
+    for(let n = 2; this.storedVideos.some(v => v.name === out || v.name === out + I18n.t(' (臨時)')); n++) out = stem + '-' + n + ext;
+    return out;
+  },
+  _addVideo(id, name, blob){
+    const item = { url:id, name, _blob:URL.createObjectURL(blob), _src:blob };
+    this._videoBlobs[id] = item._blob;
+    this.storedVideos.push(item);
+    return item;
+  },
+  // 保存しない配信ではセッション限り (印もエラーも出さない)。保存に失敗したら「(臨時)」を付けてセッション限りで残す。
+  //   印は await より前に付ける (続けてドロップしたときの名前の重複判定に間に合わせるため)
+  async _persistVideo(item, blob){
+    if(!MediaStore.enabled()){ item._unsaved = true; return; }
+    try{
+      if(typeof indexedDB === 'undefined') throw new Error('IndexedDB unavailable');
+      item._t = Date.now();
+      await MediaStore.videos.put({ id:item.url, name:item.name, blob, t:item._t });
+    }catch(e){
+      console.warn('MediaImport: 動画の保存失敗', e);
+      item._unsaved = true; item.name += I18n.t(' (臨時)');
+      toast(I18n.t('保存できません (このセッション限り): ') + MediaStore.reason(e));
+      if(typeof UI !== 'undefined' && UI.populatePresets) UI.populatePresets();
+    }
+  },
+  // 取り込み動画の GIF サムネ (⟳)。サーバー共通のストアには上げず、その動画の保存 (IndexedDB) に入れる
+  async setVideoGif(id, gif){
+    const item = this.storedVideos.find(v => v.url === id);
+    if(!item) return;
+    item._gif = gif;
+    if(item._unsaved) return;
+    try{ await MediaStore.videos.put({ id:item.url, name:item.name, blob:item._src, t:item._t || Date.now(), gif }); }
+    catch(e){ toast(I18n.t('保存できません (このセッション限り): ') + MediaStore.reason(e)); }
+  },
+  // 保存済みの動画を一覧へ戻す (1 回だけ)。読めなくても起動は止めない
+  restoreVideos(){
+    return this._videosRestored || (this._videosRestored = (async ()=>{
+      if(!MediaStore.enabled()) return;
+      let recs;
+      try{ recs = await MediaStore.videos.all(); }catch(e){ console.warn('MediaImport: 保存済みの動画を読めません', e); return; }
+      recs.sort((a, b) => (a.t || 0) - (b.t || 0));
+      for(const r of recs) if(r && MediaStore.isDropVideo(r.id) && r.blob && !this._videoBlobs[r.id]){
+        const item = this._addVideo(r.id, r.name || r.id, r.blob);
+        item._t = r.t || 0;
+        if(r.gif) item._gif = r.gif;
+      }
+    })());
+  },
+  // 取り込み動画の id を再生できる blob URL にする (無ければ '')。state の復元が一覧より先に走るので、保存の読み出しを待つ
+  async videoSrc(id){
+    if(!this._videoBlobs[id]) await this.restoreVideos();
+    return this._videoBlobs[id] || '';
+  },
+  // 取り込み動画を保存ごと消す (× ボタン)。失敗したら例外を投げる (一覧には残す)
+  async removeVideo(id){
+    const item = this.storedVideos.find(v => v.url === id);
+    if(!item) return;
+    if(!item._unsaved){
+      try{ await MediaStore.videos.remove(id); }catch(e){ throw new Error(MediaStore.reason(e)); }
+    }
+    this.storedVideos = this.storedVideos.filter(v => v !== item);
+    delete this._videoBlobs[id];
+    if(typeof Movie !== 'undefined' && Movie.forgetUrl) await Movie.forgetUrl(id);
+    for(const k of ['A', 'B']){
+      const s = GL.slots[k];
+      if(s && s.kind === 'video' && s._vidUrl === id){ s.kind = 'none'; s.ready = true; s.src = ''; s.params = []; s.format = ''; s._vidUrl = ''; }
+    }
+    URL.revokeObjectURL(item._blob);
+    if(typeof UI !== 'undefined'){
+      if(UI.populatePresets) UI.populatePresets();
+      if(UI.refreshAll) UI.refreshAll();
+    }
+  },
+
+  // ブラウザ保存の画像は保存ごと消す。サーバー側の取り込み画像 / フォルダは images/_trash/ へ移す
   async remove(dir){
     const folder = typeof ImageMode !== 'undefined' && ImageMode._folderByDir(dir);
     if(folder && folder._urls){
-      ImageMode.forgetFolder(dir);
+      await ImageMode.deleteStored(dir);
       if(typeof UI !== 'undefined' && UI.refreshImageMode) UI.refreshImageMode();
       return;
     }
@@ -484,13 +720,14 @@ const MediaImport = {
   // アクティブスロットを Image モードにして dir / name を表示する
   _toImageSlot(dir, name){
     if(typeof ImageMode === 'undefined') return;
+    if(App.slotBothBlocked()) return;
     const slot = GL.slots[App.activeSlot];
     if(!slot || slot.kind !== 'image'){
       const idx = PRESETS.findIndex(p => p.kind === 'image');
       if(idx >= 0) App.loadPreset(idx, App.activeSlot);
     }
     ImageMode.showImage(dir, name);
-    App.crossfade = (App.activeSlot === 'A') ? 0 : 1;
+    App._showLoadedSlot(App.activeSlot);
   },
 
   // 要素をドロップ受け皿にする (Visual タブ全体 / Image フォルダグリッド)
@@ -524,7 +761,7 @@ const MediaImport = {
    GL  — WebGL2 renderer
 =================================================================== */
 // B Beat Shift ON の間は B 専用の状態で描く。OFF は従来の共有エンジンをそのまま使う。
-const BSHIFT_STATEFUL = new Set(['layer', 'photoplane', 'chrometype', 'glitchtype', 'imgconstruct', 'liquidpeel', 'manga', 'ugomeki', 'slicer', 'pen', 'aratanagara', 'spacetype', 'textdeform', 'inkelly', 'fude', 'shredder', 'boltzmann', 'grayscott', 'cyberui', 'novel', 'caverns', 'transflock', 'windflock', 'tower4149', 'rhizome', 'rzfan', 'rzpacks', 'rzstack', 'rztube', 'surrealfloat', 'shelf', 'ribbon']);
+const BSHIFT_STATEFUL = new Set(['layer', 'photoplane', 'chrometype', 'glitchtype', 'imgconstruct', 'liquidpeel', 'manga', 'ugomeki', 'slicer', 'pen', 'aratanagara', 'spacetype', 'textdeform', 'inkelly', 'fude', 'shredder', 'boltzmann', 'grayscott', 'cyberui', 'novel', 'caverns', 'transflock', 'windflock', 'tower4149', 'rhizome', 'rzfan', 'rzpacks', 'rzstack', 'rztube', 'surrealfloat', 'shelf', 'ribbon', 'symtype','symjed','symdiag','symposter','symlaff','symcosmo','symacid','symtile','symcosmos','symedit','symatlas','symscore','symblue','symflap','symgenko','symgeo','symcircle','symtate','symscope','symhud','symlock','symseal','symradiant','symtreat','symjring','symjpol','symjstar','symjency','symjindex','symjwall','symvstack','symvscroll','symvrain']);
 const GL = {
   // 印刷系 FX の共通部。既存 shader の演算順・係数をそのまま展開して見え方を保つ。
   postPatternGLSL: {
@@ -721,6 +958,8 @@ uniform sampler2D uMatteD; // 深度で抜くスロットの深度 (R8。1 = 手
 uniform sampler2D uMatteD2; // 両スロットを深度で抜くとき (uMatteSlot = 3) の Slot B の深度 (uMatteD = Slot A)
 uniform vec3  uMatteW;     // uMatteSlot = 3: xy = A / B の物体の重み (クロスフェード × 表示の割合)、z = 1 で手前優先 (max) / 0 でミックス比 (和)
 uniform vec3  uBgColA;    // Slot A の背景色 (A の透明部分を埋める下地)。既定 黒
+uniform sampler2D uBgTexA; uniform int uBgTexOn;   // Color Slot = A: Color を掛けた背景色 (1×1)
+vec3 bgColA(){ return uBgTexOn == 1 ? texture(uBgTexA, vec2(0.5)).rgb : uBgColA; }
 uniform int   uABgKeepA;  // A BG = 透過 + Material 段あり (紙抜きでない): alpha = 中身の割合で _finalFBO へ (Material 段を alpha 0 に掛けないため。段のあとで 1 に戻す)
 uniform int   uABgClear;  // A BG = 透過: 1 = A の alpha で / 2 = A が「なし」(全面が背景)。sampleAB の alpha を「A BG でない割合」にする (Grad Map のマスク)
 uniform float uZoomA, uZoomB;   // mode エンジン用 テクスチャズーム (shader は iZoom で処理済のため 1.0)
@@ -734,7 +973,7 @@ uniform int   uBeatMode;   // 0=drone 1=beat
 uniform vec2  uRes;
 // post effects
 uniform float uAScan;  // 音声反応 Post FX 各効果の強度(0..1)
-uniform vec3  uFxLineCol;      // Slice/Mondrian/Rings 線色: キャンバスの支配的な鮮やか色相(inkelly方式)
+uniform vec3  uFxLineCol;      // Pop Up の線色: キャンバスの支配的な鮮やか色相(inkelly方式)
 uniform float uFxLineOn;       // 1=色相を採用 / 0=無彩色フォールバック(白黒)
 uniform float uAStrobe;   // 0..1 Audio Strobe: アタックで一瞬フラッシュ(発火ごとに白/反転ランダム)
 uniform float uAShock;    // 0..1 Kick Shockwave: 拍頭(beat)/アタック(drone)で中心から屈折リング
@@ -768,14 +1007,12 @@ uniform float uBlm;
 // glitch-style FX (ported from hinotori-vj visual.frag)
 uniform float uGlass;     // 0..1 Hipass (旧Glass / Liquid Glass)
 uniform float uSlice;     // 0..1
-uniform float uSliceLine;
-uniform float uSliceCount;
-uniform float uSliceMove;
-uniform float uSliceAngle;
-uniform float uRingsLine;
-uniform float uRingsCount;
+uniform float uPatLine;    // Pattern (Slice / Mondrian / Rings / Slit-scan) 共通: 境界線の太さ (0 = 線なし / 0.5 = 従来 1px / 1 = 8px。patVals が換算)
+uniform float uPatVar;     //   大きさのばらつき (0 = 均等 / 0.5 = 従来)
+uniform float uPatCount;   //   分割の数 (0.5 = 従来)
+uniform float uPatMove;    //   動く帯・面の割合 (0 = 動かない / 0.5 = 従来)
+uniform float uPatAngle;   //   帯・分割の向き (0 = 従来 / 0.5 = 90°。Rings は向きなし)
 uniform float uRingsTwist;
-uniform float uRingsWobble;
 uniform float uSplit;     // 0..1 Split Glitch (グリッドのセルごとにランダム方向へ変位)
 uniform float uMosaic;    // 0..1 — block 単位の RGB swap
 uniform float uShake;     // 0..1
@@ -796,6 +1033,9 @@ uniform float uAPopZoom;
 uniform float uAPopLine;
 uniform float uAPopShade;
 uniform float uAPopSpin;
+uniform float uAPopSizeVar;
+uniform float uAPopSidesVar;
+uniform sampler2D uPopTab;   // Pop Up の図形表 (128x2 RGBA32F。_applyAudioPatternPost の 'audio' 段が先に描く): 行0 = (中心 xy, 半径 R, 回転) / 行1 = (角数, life, zoom, 有効)
 uniform float uEnergy;    // 音量 (平滑。Audio.energy)
 // 画質補完系 (Quality)
 uniform float uClarity;   // 0..1 CAS 風の適応シャープ (局所コントラストに応じて輪郭を立てる)
@@ -835,6 +1075,12 @@ vec3 cosGradColor(float t){
 float rnd(vec2 p){return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453);}
 float hash13(vec3 p3){ p3 = fract(p3 * 0.1031); p3 += dot(p3, p3.zyx + 31.32); return fract((p3.x + p3.y) * p3.z); }  // 無相関ハッシュ(斜め縞が出ない)
 
+// Diff: |a - b|。両方に絵がある所 (どちらも黒でない = 重なり) は色相を 180° 回す (U と同じ YIQ の回転 = 明るさは保つ)
+vec3 _blendDiff(vec3 a, vec3 b){
+  vec3 r = abs(a - b);
+  float w = smoothstep(0.02, 0.12, min(max(a.r, max(a.g, a.b)), max(b.r, max(b.g, b.b))));
+  return mix(r, clamp(2.0 * dot(r, vec3(0.299, 0.587, 0.114)) - r, 0.0, 1.0), w);
+}
 vec3 _blendOverlay(vec3 a, vec3 b){
   return mix(2.0*a*b, 1.0 - 2.0*(1.0-a)*(1.0-b), step(0.5, a));
 }
@@ -977,7 +1223,7 @@ vec4 sampleAB(vec2 uv){
     return vec4(c.rgb / max(c.a, 1e-4), matteObj(uv));
   }
   if(uMatteDepth == 3 && uMatte > 0){   // 3D Slot: Slot A は下地色を敷いた不透明 / Slot B は実 alpha
-    if(uMatte == 1) return vec4(ca.rgb + uBgColA * (1.0 - ca.a), 1.0);
+    if(uMatte == 1) return vec4(ca.rgb + bgColA() * (1.0 - ca.a), 1.0);
     return vec4(cb.rgb / max(cb.a, 1e-4), cb.a);
   }
   if(uMatteDepth == 4 && uMatte > 0) return vec4(0.0);
@@ -985,7 +1231,7 @@ vec4 sampleAB(vec2 uv){
   if(uMatte == 2) return vec4(cb.rgb / max(cb.a, 1e-4), cb.a);
   float covA = uABgClear == 2 ? 0.0 : clamp(ca.a, 0.0, 1.0);   // A の中身の割合 (A BG = 透過のときのマスク用)
   // Slot A は出力の下地。透過している所を「A の背景色」で埋めて不透明にする (既定 黒 = 従来と同じ絵)
-  ca = vec4(mix(uBgColA, ca.rgb, clamp(ca.a, 0.0, 1.0)), 1.0);
+  ca = vec4(mix(bgColA(), ca.rgb, clamp(ca.a, 0.0, 1.0)), 1.0);
   float showA = clamp(uShowA, 0.0, 1.0);
   float showB = clamp(uShowB, 0.0, 1.0);
   // 両スロットが空: Tex Noise を「warp 可能な土台スタティック」に (Twist/Mondrian/Audio FX を効かせる)。
@@ -1030,7 +1276,7 @@ vec4 sampleAB(vec2 uv){
     else if(uBlendMode == 3) res = 1.0 - (1.0-ca.rgb)*(1.0-cb.rgb);       // screen
     else if(uBlendMode == 4) res = (dot(ca.rgb, vec3(0.299,0.587,0.114)) <= dot(cb.rgb, vec3(0.299,0.587,0.114))) ? ca.rgb : cb.rgb;  // 暗い色 Darker Color (明度比較で暗い方の色をまるごと)
     else if(uBlendMode == 5) res = (dot(ca.rgb, vec3(0.299,0.587,0.114)) >= dot(cb.rgb, vec3(0.299,0.587,0.114))) ? ca.rgb : cb.rgb;  // 明るい色 Lighter Color
-    else if(uBlendMode == 6) res = abs(ca.rgb - cb.rgb);                  // difference
+    else if(uBlendMode == 6) res = _blendDiff(ca.rgb, cb.rgb);            // difference (重なりは色相 180°)
     else if(uBlendMode == 7) res = _blendOverlay(ca.rgb, cb.rgb);         // overlay
     else                     res = mix(ca.rgb, cb.rgb, uMix);
     // uMix を blend 強度として作用 (0=A のまま, 1=blend 結果, 中間で線形補間)
@@ -1065,7 +1311,7 @@ float sg_f(vec2 uv){
 }
 // Slice の帯の座標: 帯に直交する向きの位置 (px)、帯の方向 (アスペクト補正空間)、全体の長さ (px)。Angle 0 = 従来の横帯
 float sliceCoord(vec2 uv, out vec2 dir, out float ext){
-  float aspect = uRes.x / uRes.y, a = uSliceAngle * 3.1415927;
+  float aspect = uRes.x / uRes.y, a = uPatAngle * 3.1415927;
   dir = vec2(cos(a), sin(a));
   vec2 c = (uv - 0.5) * vec2(aspect, 1.0);
   float L = abs(dir.y) * aspect + abs(dir.x);              // 帯に直交する向きの画面の長さ (縦 = 1)
@@ -1074,7 +1320,8 @@ float sliceCoord(vec2 uv, out vec2 dir, out float ext){
 }
 // 上から可変高さの帯を積む: 大(画面1/4~1/3)が1-2個 / 中くらい多め / 1-6px の細帯を散り散り。Count で帯の高さを割る
 float sliceBand(float yPx, float seed, out float pos, out float bandH){
-  float k = exp2((uSliceCount - 0.5) * 4.0);
+  float k = exp2((uPatCount - 0.5) * 4.0);
+  float m = 0.027 * uRes.y + 16.5;                      // 帯の高さの平均の目安 (Var: 平均からの比を 2×Var 乗。0 = 均等 / 0.5 = 従来)
   pos = 0.0; bandH = 0.0;
   float band = 0.0;
   int _slIt = int(min(320.0, 320.0 + uRes.x * 0.0));   // uniform依存の上限で ANGLE(D3D11) の強制ループ展開を抑止 (コンパイル爆発→TDR対策)
@@ -1086,7 +1333,7 @@ float sliceBand(float yPx, float seed, out float pos, out float bandH){
     else if(t < 0.55) h = 1.0 + 5.0*h11(fi*7.0 + seed);              // 細: 1-6px (半分近くを細い帯に)
     else if(t < 0.75) h = 6.0 + 14.0*h11(fi*8.0 + seed + 3.0);       // 小: 6-20px
     else              h = 24.0 + 50.0*h11(fi*9.0 + seed);            // 中: 24-74px
-    h = max(1.0, h / k);
+    h = max(1.0, m * pow(h / m, 2.0 * uPatVar) / k);
     band = fi; bandH = h;
     if(yPx < pos + h) break;
     pos += h;
@@ -1100,46 +1347,45 @@ vec2 applySlice(vec2 uv){
   vec2 dir; float ext, pos, bandH;
   float band = sliceBand(sliceCoord(uv, dir, ext), seed, pos, bandH);
   float r = sg_f(vec2(band*1.91 + seed, 4.7));              // 行ごとの横シフト乱数
-  float act = step(clamp(1.0 - uSliceMove * 1.4, 0.0, 1.0) + 0.0001 * step(uSliceMove, 0.0), sg_f(vec2(band*2.37 + seed, 9.1)));// 一部の行だけ動く (Move 0.5 = 7 割)
+  float act = step(clamp(1.0 - uPatMove * 1.4, 0.0, 1.0) + 0.0001 * step(uPatMove, 0.0), sg_f(vec2(band*2.37 + seed, 9.1)));// 一部の行だけ動く (Move 0.5 = 7 割)
   float shift = (r - 0.5) * str * 0.45 * act;
   float aspect = uRes.x / uRes.y;
   return uv + dir * shift * aspect / vec2(aspect, 1.0);    // 帯の方向へずらす (Angle 0 = 従来の左右)
 }
 
 // === Split Glitch (Shadertoy "split glitch effect" wfcfRB) ===
-// グリッドのセルごとにカオス値を出し、各セルをランダム方向へ変位。uSplit で強度・音/拍で増幅。
-vec2 applySplit(vec2 uv){
-  float beatHit = (uBeatMode == 1) ? pow(1.0 - uBeatPhase, 1.5) : 0.0;
-  float str = uSplit * (0.30 + 1.2*max(uHit, beatHit));   // 値 + 音/拍で増幅
-  if(str <= 0.001) return uv;
-  float fine = clamp(uSplit, 0.0, 1.0);
-  float splitCurve = pow(smoothstep(0.42, 0.98, fine), 1.70);
-  float amount = str * 0.14 * mix(0.025, 1.0, splitCurve);  // 中間までは控えめ、高値側で指数的に拡大
-  // 拍(beat)の切り替わりで分割パターンを初期化。ふだんは uTime でごくゆるやかに動く。
-  float bN = (uBeatMode == 1) ? floor(uBeat) : 0.0;       // beat モード時は拍番号、drone は固定
-  vec2 BS = vec2(bN*1.73, bN*2.31);                       // 拍ごとに変わるシードオフセット
-  // モンドリアン状に再帰分割。比例分割で大小の面ができ、小さい面ほど変位する。
-  // 値が大きいほど分割を深く続けて「細かいパーツ」を増やす(大面は一部残す)。
-  vec2 lo = vec2(0.0), hi = vec2(1.0);
-  float id = 1.0;
-  int _spIt = int(min(12.0, 12.0 + uRes.x * 0.0));   // ループ展開抑止
+// Mondrian の座標: Angle で分割の向きを中心まわりに回す (アスペクト補正した空間。0 = 従来)
+vec2 splitSpace(vec2 uv){
+  if(uPatAngle <= 0.0001) return uv;
+  float aspect = uRes.x / uRes.y, a = uPatAngle * 3.1415927, s = sin(a), c = cos(a);
+  vec2 q = mat2(c, s, -s, c) * ((uv - 0.5) * vec2(aspect, 1.0));
+  return q / vec2(aspect, 1.0) + 0.5;
+}
+// モンドリアン状に再帰分割し、uv を含む面 (lo, hi, id) を返す (applySplit と境界線で共有)。比例分割で大小の面ができる。
+//   値が大きいほど分割を深く続けて「細かいパーツ」を増やす(大面は一部残す)。Count = 分割の細かさ / Var = 分割位置の偏り (0 = 二等分)
+void splitCell(vec2 uv, vec2 BS, float fine, out vec2 lo, out vec2 hi, out float id){
+  lo = vec2(0.0); hi = vec2(1.0); id = 1.0;
+  float cnt = exp2((uPatCount - 0.5) * 2.0);
+  float minAr = 0.0024 / (cnt * cnt);                   // これより小さい面は割らない (2026-12-01: 0.0015 から上げて細かく割れすぎるのを抑えた)
+  int _spIt = int(clamp(12.0 + (uPatCount - 0.5) * 16.0, 4.0, 20.0));   // uniform依存の上限 (ループ展開抑止)
   for(int i = 0; i < _spIt; i++){
     vec2 sz = hi - lo;
     float ar = sz.x * sz.y;
-    if(ar < 0.0015) break;                                // より小さい面まで分割可(細かいパーツ)
+    if(ar < minAr) break;
     float r = sg_f(lo*11.3 + hi*7.1 + id*0.37 + BS);
     // モンドリアン構図: 大きな面を 1-2 個ドンと残し、縁に帯や小矩形が集まるよう
     // 大セルはかなり残りやすく、小セルもほどほどで止める(細かくなり過ぎない)
-    if(i >= 1){ float pStop = (ar > 0.14) ? mix(0.78, 0.60, fine) : mix(0.30, 0.08, fine); if(r < pStop) break; }
+    if(i >= 1){ float pStop = (ar > 0.14) ? mix(0.78, 0.60, fine) : mix(0.34, 0.16, fine); if(r < min(0.98, pStop / cnt)) break; }
     // 分割位置: 中央二分割を避けて端寄りの非対称比 (0.20-0.38 / 0.62-0.80)。
     // 約 18% は極端な位置 (0.10-0.18) で「細い帯」を切り出す(モンドリアンの縁の帯)
     float tr = sg_f(lo*5.7 + hi*9.3 + id*0.71 + 2.0 + BS);
     float bandR = sg_f(lo*2.9 + hi*4.3 + id*1.13 + 5.0 + BS);
     float tBase;
     // 細帯は低い側(左/下)だけでなく高い側(右/上)からも 50/50 で切る (左寄り偏りの修正)
-    if(bandR < 0.18){     tBase = 0.10 + 0.08*tr; if(bandR >= 0.11) tBase = 1.0 - tBase; }   // 閾値 0.11 = 実測で左右均衡
+    if(bandR < 0.18){     tBase = 0.10 + 0.08*tr; if(bandR >= 0.09) tBase = 1.0 - tBase; }   // 閾値 0.09 = 0.18 の中点で低/高を正確に半々に (0.11 だと低い側が 61% に偏っていた)
     else if(tr < 0.5)     tBase = 0.20 + 0.36*tr;
     else                  tBase = 0.62 + 0.36*(tr - 0.5);
+    tBase = 0.5 + (tBase - 0.5) * 2.0 * uPatVar;          // Var: 0 = 二等分 / 0.5 = 従来 / 1 = 端へ寄せる
     float t = clamp(tBase + 0.03*sin(uTime*0.03 + sg_f(vec2(id*1.7, id*2.1)+BS)*6.2831), 0.07, 0.93);
     // 主に長辺を割る(正方形寄り)が、約25%は短辺を割る → 縦長・横長の矩形ができる
     bool wide = sz.x > sz.y;
@@ -1153,26 +1399,41 @@ vec2 applySplit(vec2 uv){
       if(uv.y < sy){ hi.y = sy; id = id*2.0 + 1.0; } else { lo.y = sy; id = id*2.0 + 2.0; }
     }
   }
+}
+// グリッドのセルごとにカオス値を出し、各セルをランダム方向へ変位。uSplit で強度・音/拍で増幅。
+vec2 applySplit(vec2 uv){
+  float beatHit = (uBeatMode == 1) ? pow(1.0 - uBeatPhase, 1.5) : 0.0;
+  float str = uSplit * (0.30 + 1.2*max(uHit, beatHit));   // 値 + 音/拍で増幅
+  if(str <= 0.001) return uv;
+  float fine = clamp(uSplit, 0.0, 1.0);
+  float splitCurve = pow(smoothstep(0.42, 0.98, fine), 1.70);
+  float amount = str * 0.14 * mix(0.025, 1.0, splitCurve);  // 中間までは控えめ、高値側で指数的に拡大
+  // 拍(beat)の切り替わりで分割パターンを初期化。ふだんは uTime でごくゆるやかに動く。
+  float bN = (uBeatMode == 1) ? floor(uBeat) : 0.0;       // beat モード時は拍番号、drone は固定
+  vec2 BS = vec2(bN*1.73, bN*2.31);                       // 拍ごとに変わるシードオフセット
+  vec2 lo, hi; float id;
+  splitCell(splitSpace(uv), BS, fine, lo, hi, id);
   // 大きな面ほど動きにくい。「動く面/動かない面」を時間でごくゆっくり入れ替える
   vec2 csz = hi - lo;
   float area = csz.x * csz.y;
   float ph = sg_f(lo*3.1 + hi*5.7 + id*0.91 + BS) * 6.2831;
   float activate = smoothstep(0.3, 0.8, 0.5 + 0.5*sin(uTime*0.06 + ph));   // ゆるやかに動く⇄止まる
-  // 縦長・横長・正方形・行/列をまたぐ結合セル、すべて変位対象。小片はよく動き、大矩形は控えめに動く。
-  float moveRnd = step(0.35, sg_f(lo*23.1 + hi*5.9 + id*1.7 + BS));    // 一部のセルだけ動く(大小・位置のばらつき)
-  float sizeFall = mix(0.5, 1.0, 1.0 - smoothstep(0.01, 0.4, area));   // 小片はよく動く / 大矩形は控えめに動く
-  float sizeAmt = moveRnd * sizeFall * activate;
+  // 細かいマスはよく動き (変位 + ジャンプ)、大きい面はジャンプせず少しだけ滑らかにずれる (細かいマスの 2 割。完全に止めると地味、5 割では派手でカクついた)。
+  float moveRnd = step(clamp(1.0 - 1.3 * uPatMove, 0.0, 1.0), sg_f(lo*23.1 + hi*5.9 + id*1.7 + BS));    // 一部のセルだけ動く (Move 0.5 = 65%)
+  float smallF = 1.0 - smoothstep(0.004, 0.03, area);     // 1 = 細かいマス / 0 = 大きい面
+  float sizeAmt = moveRnd * smallF * activate;            // ジャンプと細かいマスの変位
+  float driftAmt = moveRnd * mix(0.2, 1.0, smallF) * activate;   // 変位: 大きい面も 2 割だけ動く
   float c = sg_f(lo*17.0 + hi*3.3 + id*0.53 + BS);        // 矩形ごとの変位方向
   float ang = c*6.2831 + uTime*0.05;                      // 方向をごくゆっくり回す
-  vec2 disp = vec2(cos(ang), sin(ang)) * amount * sizeAmt;
+  vec2 disp = vec2(cos(ang), sin(ang)) * amount * driftAmt;
   // ジャンプ: 値が大きいほど多くのセルが「元画像の別の場所」を表示する (取り出し座標を大きくずらす)。
   // floor(uTime*1.7) 刻みで取り出し位置が切り替わり、パチパチとジャンプする。
   float jt = floor(uTime * 1.7);
   float jr = sg_f(lo*29.3 + hi*13.7 + id*2.3 + jt*0.61 + BS);
-  float jGate = step(1.0 - 0.7*fine*fine, jr);
+  float jGate = step(1.0 - 0.7*fine*fine*min(1.0, uPatMove*2.0), jr);   // Move 0 ではジャンプもしない
   vec2 jv = vec2(sg_f(lo*7.7 + id*3.1 + jt*1.3 + BS),
                  sg_f(hi*9.1 + id*4.7 + jt*2.1 + 3.0 + BS)) - 0.5;
-  disp += jv * jGate * (0.2 + 0.8*fine) * (0.4 + 0.6*sizeAmt) * max(0.025, splitCurve);
+  disp += jv * jGate * (0.2 + 0.8*fine) * sizeAmt * max(0.025, splitCurve);   // ジャンプも細かいマスだけ
   return uv + disp;
 }
 
@@ -1189,8 +1450,8 @@ vec2 applyShake(vec2 uv){
 //   基本リングの中に細い副リング (1-6px、リングごとに最大 3 本) を混ぜ、副リングは別のねじれ量で回す。
 //   戻り値 = リング番号 (副リングは小数オフセット)。edgeDist = 最寄りの境界までの距離 (リング座標単位)
 float ringsBand(float rPx, float fine, out float edgeDist){
-  float freq = mix(0.0004, 0.0026, fine) * exp2((uRingsCount - 0.5) * 3.0);   // Count: リングの数
-  float warpAmp = mix(0.5, 2.0, fine) * uRingsWobble * 2.0;                     // Wobble: 幅のゆらぎ
+  float freq = mix(0.0004, 0.0026, fine) * exp2((uPatCount - 0.5) * 3.0);     // Count: リングの数
+  float warpAmp = mix(0.5, 2.0, fine) * uPatVar * 2.0;                          // Var: 幅のゆらぎ
   float warp = warpAmp*sin(rPx*0.011 + uTime*0.6) + 0.55*warpAmp*sin(rPx*0.019 - uTime*0.4);
   float x = rPx*freq + warp;
   float id = floor(x), fr = fract(x);
@@ -1221,6 +1482,7 @@ vec2 applyRings(vec2 uv){
   float ringId = ringsBand(rPx, fine, _ed);
   // リングごとに異なる回転量(有界) → 同心円がバラバラにねじれる
   float twist = 0.6*sin(ringId*0.7) + 0.4*sin(ringId*1.9 + 1.3);
+  twist *= step(h11(floor(ringId)*4.3 + 1.7), min(1.0, uPatMove * 2.0));   // Move: ねじれるリングの割合 (0.5 以上 = すべて = 従来)
   float ang = twist * amt * 2.2 * uRingsTwist * 2.0;   // Twist: 0.5 = 従来
   float s = sin(ang), co = cos(ang);
   vec2 cc = (uv - 0.5) * vec2(aspect, 1.0);   // アスペクト補正した空間で回す (縦横比が違っても外側が伸びない)
@@ -1265,38 +1527,23 @@ vec2 applyPop(vec2 uv, out vec3 pd){
   if(uAPop <= 0.001 || uHit <= 0.001) return uv;
   float aspect = uRes.x / uRes.y;
   vec2 p = uv * vec2(aspect, 1.0);
-  int n = int(clamp(floor(uAPopCount + 0.5), 1.0, 32.0));
-  float sides = floor(uAPopSides + 0.5);
-  float maxPx = max(1.0, uAPopSize);
+  int n = int(clamp(floor(uAPopCount + 0.5), 1.0, 128.0));
   vec2 outUv = uv;
-  for(int i = 0; i < 32; i++){
+  for(int i = 0; i < 128; i++){
     if(i >= n) break;
-    float fi = float(i);
-    float per = 0.32 + 0.30 * h11(fi*4.7 + 1.9);                    // この図形の周期 (秒)
-    float tt = uTime / per + h11(fi*9.1 + 6.2);                     // 図形ごとに位相をずらす
-    float cyc = floor(tt), ph = tt - cyc;                           // 何回目の出現か / その中の進み (0..1)
-    float sd = uHitSeed * 37.1 + cyc * 17.3;                        // 出るたびに位置を選び直す
-    vec2 c = vec2(h11(fi*12.7 + sd + 0.3) * aspect, h11(fi*7.3 + sd + 3.1));
-    float th = h11(fi*3.9 + sd + 9.0) * 0.6;                       // 音が弱いときは一部だけ出る
-    float a = clamp((uHit - th) / (1.0 - th), 0.0, 1.0);
-    if(a <= 0.0) continue;
-    // 弾んで出る (前半 30% で行き過ぎて戻る) → 少し保つ → 後半 40% で縮んで消える
-    float up = clamp(ph / 0.30, 0.0, 1.0);
-    float bounce = 1.0 - pow(1.0 - up, 3.0) + 0.45 * sin(up * 3.14159265) * (1.0 - up * 0.5);
-    float life = bounce * (1.0 - smoothstep(0.60, 1.0, ph));
-    if(life <= 0.0) continue;
-    float grow = life * (0.55 + 0.45 * a);
-    float rPx = mix(1.0, maxPx, h11(fi*5.1 + sd + 2.3));           // 半径 = 1px〜上限でランダム
-    float R = rPx / uRes.y * grow * (0.4 + 0.6 * uAPop);
-    if(R <= 0.0) continue;
-    float rot = (h11(fi*8.3 + sd + 5.5) - 0.5) * 6.2831853 * uAPopSpin + (1.0 - life) * uAPopSpin * 2.5;
-    float cs = cos(rot), sn = sin(rot);
+    vec4 t1 = texelFetch(uPopTab, ivec2(i, 1), 0);
+    if(t1.w < 0.5) continue;                                         // 出ていない図形 (a <= 0 / life <= 0 / R <= 0)
+    vec4 t0 = texelFetch(uPopTab, ivec2(i, 0), 0);
+    vec2 c = t0.xy; float R = t0.z, rot = t0.w;
+    float shp = t1.x, life = t1.y;
     vec2 dp = p - c;
+    vec2 so = vec2(0.35, -0.45) * R * 0.25;                         // 落ち影 (右下)
+    if(length(dp) > R * 1.05 + length(so)) continue;                // 外接円と影の外は何も起きない
+    float cs = cos(rot), sn = sin(rot);
     vec2 q = mat2(cs, -sn, sn, cs) * dp / R;
-    float d = popShape(q, sides);
+    float d = popShape(q, shp);
     if(d < 0.0){
-      float zoom = 1.0 + uAPopZoom * 3.0 * life * uAPop;
-      outUv = (c + dp / zoom) / vec2(aspect, 1.0);
+      outUv = (c + dp / t1.z) / vec2(aspect, 1.0);
       float r = clamp(1.0 + d, 0.0, 1.0);                          // 0 = 中心 / 1 = 縁
       vec2 dir = q / max(length(q), 1e-4);
       vec3 nrm = normalize(vec3(dir * r, sqrt(max(0.0, 1.0 - r * r)) + 0.05));
@@ -1305,8 +1552,7 @@ vec2 applyPop(vec2 uv, out vec3 pd){
       pd.y = step(-d * R * uRes.y, uAPopLine * 4.0) * step(0.001, uAPopLine);
       pd.z = 0.0;
     } else {
-      vec2 so = vec2(0.35, -0.45) * R * 0.25;                       // 落ち影 (右下)
-      float ds = popShape(mat2(cs, -sn, sn, cs) * (dp - so) / R, sides);
+      float ds = popShape(mat2(cs, -sn, sn, cs) * (dp - so) / R, shp);
       if(ds < 0.0) pd.z = max(pd.z, smoothstep(0.0, -0.35, ds));
     }
   }
@@ -1339,54 +1585,36 @@ vec2 applyShatter(vec2 uv){
 
 // Slice / Mondrian / Rings の境界線マスク。線自体は main の色に合わせて白黒を決める。
 float sliceEdgeMask(vec2 uv){
-  if(uSlice <= 0.001 || uSliceLine <= 0.001) return 0.0;
+  if(uSlice <= 0.001 || uPatLine <= 0.001) return 0.0;
   float seed = floor(uBeat);
   vec2 dir; float ext, pos, bandH;
   float yPx = sliceCoord(uv, dir, ext);
   sliceBand(yPx, seed, pos, bandH);
   // 帯の上端だけを線にする (境界の両側を拾わない)。太さ = Line × 2px (0.5 = 従来の 1px)
   if(pos < 0.5 || pos > ext - 0.5) return 0.0;
-  return step(yPx - pos, uSliceLine * 2.0);
+  return step(yPx - pos, uPatLine * 2.0);
 }
 
 float splitEdgeMask(vec2 uv){
-  if(uSplit <= 0.001) return 0.0;
+  if(uSplit <= 0.001 || uPatLine <= 0.001) return 0.0;
   float bN = (uBeatMode == 1) ? floor(uBeat) : 0.0;
   vec2 BS = vec2(bN*1.73, bN*2.31);
-  float fine = clamp(uSplit, 0.0, 1.0);
-  vec2 lo = vec2(0.0), hi = vec2(1.0);
-  float id = 1.0;
-  int it = int(min(12.0, 12.0 + uRes.x * 0.0));
-  for(int i=0;i<it;i++){
-    vec2 sz = hi - lo;
-    float ar = sz.x * sz.y;
-    if(ar < 0.0015) break;
-    float r = sg_f(lo*11.3 + hi*7.1 + id*0.37 + BS);
-    if(i >= 1){ float pStop = (ar > 0.14) ? mix(0.78, 0.60, fine) : mix(0.30, 0.08, fine); if(r < pStop) break; }
-    float tr = sg_f(lo*5.7 + hi*9.3 + id*0.71 + 2.0 + BS);
-    float bandR = sg_f(lo*2.9 + hi*4.3 + id*1.13 + 5.0 + BS);
-    float tBase = (bandR < 0.18) ? ((bandR >= 0.11) ? 0.90 - 0.08*tr : 0.10 + 0.08*tr)
-                 : ((tr < 0.5) ? 0.20 + 0.36*tr : 0.62 + 0.36*(tr - 0.5));   // 細帯は左右 50/50 (applySplit と同一ロジック必須)
-    float t = clamp(tBase + 0.03*sin(uTime*0.03 + sg_f(vec2(id*1.7, id*2.1)+BS)*6.2831), 0.07, 0.93);
-    bool wide = sz.x > sz.y;
-    float axr = sg_f(lo*3.7 + hi*8.1 + id*0.5 + BS);
-    bool splitX = wide ? (axr < 0.75) : (axr < 0.25);
-    if(splitX){ float sx=mix(lo.x,hi.x,t); if(uv.x<sx){hi.x=sx;id=id*2.0+1.0;}else{lo.x=sx;id=id*2.0+2.0;} }
-    else { float sy=mix(lo.y,hi.y,t); if(uv.y<sy){hi.y=sy;id=id*2.0+1.0;}else{lo.y=sy;id=id*2.0+2.0;} }
-  }
+  vec2 lo, hi; float id;
+  uv = splitSpace(uv);
+  splitCell(uv, BS, clamp(uSplit, 0.0, 1.0), lo, hi, id);
   float dx = 1.0, dy = 1.0;
   if(lo.x > 0.002) dx = min(dx, abs(uv.x-lo.x));
   if(hi.x < 0.998) dx = min(dx, abs(hi.x-uv.x));
   if(lo.y > 0.002) dy = min(dy, abs(uv.y-lo.y));
   if(hi.y < 0.998) dy = min(dy, abs(hi.y-uv.y));
-  // x/yそれぞれの0.5px範囲だけを拾い、AA由来の太りを避ける。
-  float lineX = 0.5 / max(uRes.x, 1.0);
-  float lineY = 0.5 / max(uRes.y, 1.0);
+  // x/yそれぞれの0.5px範囲だけを拾い、AA由来の太りを避ける (Line で太さ。0.5 = 従来)
+  float lineX = uPatLine / max(uRes.x, 1.0);
+  float lineY = uPatLine / max(uRes.y, 1.0);
   return max(step(dx, lineX), step(dy, lineY));
 }
 
 float ringsEdgeMask(vec2 uv){
-  if(uRings <= 0.001 || uRingsLine <= 0.001) return 0.0;
+  if(uRings <= 0.001 || uPatLine <= 0.001) return 0.0;
   float rExp = (exp2(4.0*clamp(uRings, 0.0, 1.0)) - 1.0) / 15.0;
   float amt = rExp * 0.72;
   if(amt <= 0.001) return 0.0;
@@ -1394,9 +1622,9 @@ float ringsEdgeMask(vec2 uv){
   float rPx = length((uv-0.5)*vec2(aspect,1.0))*uRes.y;
   float edgeDist;
   ringsBand(rPx, fine, edgeDist);                              // 副リングの境界も含む
-  float freq = mix(0.0004,0.0026,fine) * exp2((uRingsCount - 0.5) * 3.0);
+  float freq = mix(0.0004,0.0026,fine) * exp2((uPatCount - 0.5) * 3.0);
   // 境界の両側を拾わないよう、リング座標で 0.5px 相当だけを線にする (Line で太さ。0.5 = 従来)
-  float lineW = max(0.00005, 0.5 * freq * fwidth(rPx)) * uRingsLine * 2.0;
+  float lineW = max(0.00005, 0.5 * freq * fwidth(rPx)) * uPatLine * 2.0;
   return step(edgeDist, lineW);
 }
 
@@ -1729,12 +1957,11 @@ void main(){
     col = s0_.rgb; srcA = s0_.a;
   }
 
-  // Slice / Mondrian / Rings の境界線。線色は inkelly と同じくキャンバスの支配的な鮮やか色相を採用。
-  // 無彩色時(uFxLineOn=0)は従来どおり地色の明暗で白黒を反転する。
+  // Slice / Mondrian / Rings の境界線 (Glitch の線)。白を差の絶対値で重ねて色相を反転する (Slit-scan も同じ)。
   float fxEdge = max(sliceEdgeMask(sliceLineUv), max(splitEdgeMask(splitLineUv), ringsEdgeMask(ringsLineUv)));
   if(fxEdge > 0.001){
-    float fxLuma = dot(col, vec3(0.299, 0.587, 0.114));
-    vec3 fxLine = (uFxLineOn > 0.5) ? uFxLineCol : ((fxLuma < 0.48) ? vec3(1.0) : vec3(0.0));
+    // 線は白を差の絶対値で重ね (|1 - 地|)、色相を 180° 回す = 地の明るさだけを反転して色相は保つ
+    vec3 fxLine = vec3(1.0 - max(max(col.r, col.g), col.b) - min(min(col.r, col.g), col.b)) + col;
     col = mix(col, fxLine, clamp(fxEdge, 0.0, 1.0));
   }
 
@@ -2055,27 +2282,7 @@ void main(){
 }`);
 
     // Dither Blur (後段パス): composite から移設 (ジッター付き 2 半径 Kawase ブラー)
-    this._linkDeferred('ditherProg', `#version 300 es
-precision highp float;
-in vec2 vUv; out vec4 frag;
-uniform sampler2D uTex;
-uniform vec2 uRes;
-uniform float uAmount;
-${this.postPatternGLSL.jitter}
-vec3 kawase(vec2 uv, float r){
-  vec2 jitter = vec2(rnd(uv), rnd(uv + 0.47));
-  vec2 o = jitter * r * vec2(uRes.x/uRes.y, 1.0);
-  vec3 c = texture(uTex, clamp(uv + o*vec2( 1.0,  1.0), 0.0, 1.0)).rgb;
-  c     += texture(uTex, clamp(uv + o*vec2(-1.0,  1.0), 0.0, 1.0)).rgb;
-  c     += texture(uTex, clamp(uv + o*vec2(-1.0, -1.0), 0.0, 1.0)).rgb;
-  c     += texture(uTex, clamp(uv + o*vec2( 1.0, -1.0), 0.0, 1.0)).rgb;
-  return c * 0.25;
-}
-void main(){
-  float d = (exp2(4.0*uAmount) - 1.0) / 15.0;   // 指数カーブ: 低値で弱く高値で一気に
-  float r = 0.12 * d;
-  frag = vec4(0.5 * (kawase(vUv, r) + kawase(vUv, r*2.0)), 1.0);
-}`);
+    this._linkDeferred('ditherProg', DITHER_BLUR_FS);   // ditherblur.js (Projector の下敷きと共有)
 
     this._linkDeferred('bleedProg', `#version 300 es
 precision highp float;
@@ -2350,13 +2557,15 @@ void main(){
 }`);
 
     // Novel (小説化): 画面を字のマス目に割り、マスの明るさで C007 の本文の字を置き直す。字は本文の流れの順に並び (縦組み / 横組み)、
-    //   アトラス (NovelTerminal.buildGlyphAtlas) から引く。Material 段 = 3D FX の前に掛かるので、紙の柄として一緒に折れる。
+    //   アトラス (NovelTerminal.buildGlyphAtlas) から引く。Tone と同じ段 (Audio のあと、Tone・Color の前) に掛かる。
     //   3D Mode の深度 (vjRelief) があれば、マス目を手前へ膨らませ、深度の勾配の方へ流して面に沿わせる (Depth)。
     this._linkDeferred('novelProg', `#version 300 es
 precision highp float;
 in vec2 vUv; out vec4 frag;
 uniform sampler2D uTex;
 uniform vec2 uRes;
+uniform float uPremul;   // 1 = 乗算済みアルファの絵 (Slot A / B の Novel): 色を戻して読み、alpha を掛け直して出す
+vec4 texN(vec2 uv){ vec4 s = texture(uTex, uv); if(uPremul > 0.5) s.rgb /= max(s.a, 1e-4); return s; }
 uniform sampler2D uAtlas;
 uniform sampler2D uStream;
 uniform float uAmount;
@@ -2423,7 +2632,7 @@ float nvLayer(vec2 q, vec2 qScreen, float cell, float tate, float off, float ch,
   // マスの中心の色
   vec2 cq = qScreen + (0.5 - fc) * cs;
   if(regSeed >= 0.0 && any(notEqual(nvRegion(cq, regSeed), rid))) return 0.0;
-  vec3 cc = texture(uTex, clamp(vec2(cq.x, uRes.y - cq.y) / uRes, vec2(0.0), vec2(1.0))).rgb;
+  vec3 cc = texN(clamp(vec2(cq.x, uRes.y - cq.y) / uRes, vec2(0.0), vec2(1.0))).rgb;
   float L = ch < 0.0 ? nvLuma(cc) : clamp(nvChan(cc, ch), 0.0, 1.0);
   if(inv > 0.5) L = 1.0 - L;
   float lv = clamp((L - uThresh) / max(0.05, 1.0 - uThresh), 0.0, 1.0);
@@ -2450,7 +2659,7 @@ float nvLayer(vec2 q, vec2 qScreen, float cell, float tate, float off, float ch,
   return a * k;
 }
 void main(){
-  vec4 src = texture(uTex, vUv);
+  vec4 src = texN(vUv);
   vec2 q = vec2(vUv.x, 1.0 - vUv.y) * uRes;   // 画面の左上が原点
   if(uDepthAmt > 0.0 && uRelief.x + uRelief.y > 0.0){
     vec2 e = vec2(2.0) / uRes;
@@ -2508,7 +2717,114 @@ void main(){
     vec3 lineCol = uSepSub > 0.5 ? vec3(0.0) : uInk;
     col = mix(col, lineCol, edge * uShape * 0.85);
   }
-  frag = vec4(mix(src.rgb, clamp(col, 0.0, 1.0), uAmount), src.a);
+  vec3 outc = mix(src.rgb, clamp(col, 0.0, 1.0), uAmount);
+  frag = vec4(uPremul > 0.5 ? outc * src.a : outc, src.a);
+}`);
+
+    // 3D 仕上げ段 (Finish): 3D 段の最後に 1 回だけ掛ける全画面パス。最後に描いた 3D 段の深度 (uDepth。1 = 物体なし) から
+    //   視点からの距離と面の向き (法線) を戻し、物体の画素にだけ 輪郭 / 陰影 / AO / 色 / 光沢 / 縁 / 霧 を重ねる。
+    //   投影 (uProj = px, py, C, D) の下では 1 / 距離 が画面上で一次式 = 面の傾きは深度の差分から厳密に戻せる (法線 = (px·∂w/∂x, py·∂w/∂y, -q))
+    this._linkDeferred('fx3dFinishProg', `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 frag;
+uniform sampler2D uTex;
+uniform vec2 uRes;
+uniform sampler2D uDepth;
+uniform vec2 uDepthRes;
+uniform vec4 uProj;
+uniform float uZRef;
+uniform float uOutline;
+uniform float uOutW;
+uniform vec3 uOutCol;
+uniform float uShade;
+uniform vec3 uLight;
+uniform float uAO;
+uniform float uFog;
+uniform vec3 uFogCol;
+uniform float uFogNear;
+uniform float uRim;
+uniform float uSpec;
+uniform float uTint;
+uniform vec3 uTintCol;
+float dAt(vec2 uv){ return texture(uDepth, clamp(uv, 0.0, 1.0)).r; }
+float wOf(float d){ return (2.0 * d - 1.0 + uProj.z) / uProj.w; }   // 1 / 視点からの距離
+float zOf(float d){ return uProj.w / (2.0 * d - 1.0 + uProj.z); }   // 視点からの距離
+void main(){
+  vec4 base = texture(uTex, vUv);
+  float d0 = dAt(vUv);
+  if(d0 >= 0.99999){ frag = base; return; }   // 物体のない画素 (背景・紙抜きの背景) には掛けない
+  vec3 col = base.rgb;
+  float wc = wOf(d0), zc = 1.0 / wc;
+  vec2 st = 1.0 / uDepthRes;
+  vec2 nd = vUv * 2.0 - 1.0;
+  // 面の法線 (視点空間。物体側へ傾きの小さい側の差分を使い、輪郭をまたがない)
+  vec3 N = vec3(0.0, 0.0, 1.0);
+  if(uShade + uRim + uSpec > 0.0){
+    float wl = wOf(dAt(vUv - vec2(st.x, 0.0))), wr = wOf(dAt(vUv + vec2(st.x, 0.0)));
+    float wd = wOf(dAt(vUv - vec2(0.0, st.y))), wu = wOf(dAt(vUv + vec2(0.0, st.y)));
+    float gx = (abs(wr - wc) < abs(wc - wl) ? wr - wc : wc - wl) / (2.0 * st.x);
+    float gy = (abs(wu - wc) < abs(wc - wd) ? wu - wc : wc - wd) / (2.0 * st.y);
+    float q = wc - gx * nd.x - gy * nd.y;
+    N = normalize(vec3(uProj.x * gx, uProj.y * gy, -q));
+    if(N.z < 0.0) N = -N;
+  }
+  // 輪郭 / 縁用の段差 (w = 1 / 距離 の 2 階差分。面の中では 0、輪郭と折れ目で立つ)。ridge = 手前に出ている側 (輪郭・稜線)、valley = 谷の折れ目
+  float ridge = 0.0, valley = 0.0;
+  if(uOutline + uRim > 0.0){
+    vec2 ow = max(vec2(uOutW) / uRes, st);
+    float wl = wOf(dAt(vUv - vec2(ow.x, 0.0))), wr = wOf(dAt(vUv + vec2(ow.x, 0.0)));
+    float wd = wOf(dAt(vUv - vec2(0.0, ow.y))), wu = wOf(dAt(vUv + vec2(0.0, ow.y)));
+    float lx = (wl + wr - 2.0 * wc) / wc, ly = (wd + wu - 2.0 * wc) / wc;
+    ridge = max(-lx, -ly);
+    float farGap = (max(max(wl, wr), max(wd, wu)) - wc) / wc;   // 近い物体に隠された側 (奥側の画素) は線を引かない
+    valley = farGap < 0.15 ? max(lx, ly) : 0.0;
+  }
+  // 陰影 (全 FX 共通の光。正面向きの面 = 1 = 元の色)
+  if(uShade > 0.0){
+    float lit = clamp(dot(N, uLight) / max(uLight.z, 0.2), 0.25, 1.35);
+    col *= mix(1.0, lit, uShade);
+  }
+  // AO: すき間・奥まった所を暗く (周りの 6 点のうち手前にある物の割合。距離が近いものだけ)
+  if(uAO > 0.0){
+    float rpx = 14.0 * uRes.y / 1080.0;
+    float a0 = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 1.0471976;
+    float occ = 0.0;
+    for(int i = 0; i < 6; i++){
+      float a = a0 + float(i) * 1.0471976;
+      float rr = rpx * (mod(float(i), 2.0) < 0.5 ? 0.45 : 1.0);
+      float zn = zOf(dAt(vUv + vec2(cos(a), sin(a)) * rr / uRes));
+      float dz = zc - zn;   // 正 = 隣のほうが手前
+      float rng = uZRef * 0.3;
+      occ += clamp(dz / (uZRef * 0.04), 0.0, 1.0) * (1.0 - smoothstep(rng * 0.5, rng, dz));
+    }
+    col *= 1.0 - clamp(occ / 6.0 * 1.6, 0.0, 1.0) * uAO;
+  }
+  // 色: 物体だけを色づけ (明るさは残す)
+  if(uTint > 0.0){
+    float l = dot(col, vec3(0.299, 0.587, 0.114));
+    col = mix(col, uTintCol * (0.25 + 1.1 * l), uTint);
+  }
+  // 光沢 (ブリン・フォンのハイライト) / 縁 (輪郭に沿う逆光)
+  if(uSpec > 0.0){
+    vec3 H = normalize(uLight + vec3(0.0, 0.0, 1.0));
+    col += mix(vec3(1.0), col, 0.35) * pow(max(dot(N, H), 0.0), 48.0) * uSpec * 0.9;
+  }
+  if(uRim > 0.0){
+    float fr = pow(1.0 - clamp(N.z, 0.0, 1.0), 2.5) + 0.7 * clamp(ridge * 6.0, 0.0, 1.0);
+    float back = 0.55 + 0.45 * dot(normalize(N.xy + 1e-5), -normalize(uLight.xy + 1e-5));
+    col += mix(vec3(1.0), col, 0.25) * fr * back * uRim;
+  }
+  // 霧: 奥ほど霧の色へ
+  if(uFog > 0.0){
+    float a = mix(0.35, 1.6, uFogNear);
+    col = mix(col, uFogCol, uFog * smoothstep(a, a + 1.0, zc / uZRef));
+  }
+  // 輪郭線 (立体の輪郭と折れ目)
+  if(uOutline > 0.0){
+    float e = smoothstep(0.015, 0.05, max(ridge, valley));
+    col = mix(col, uOutCol, e * uOutline);
+  }
+  frag = vec4(clamp(col, 0.0, 1.0), base.a);
 }`);
 
     // Gloss: Relief と同じ輝度勾配の起伏に、濡れたクリアコート (ラッカー) を一枚かける。
@@ -2580,6 +2896,66 @@ void main(){
     // Amount: 低=細かい分割(元画像に近い) → 高=少ない太い行・太いバー(抽象化)。
     // Waveform: 画面を 32 本の縦帯に分け、帯ごとに音声スペクトルの高さへ縦に圧縮する。
     // 帯の幅はゆっくり揺れる。Amount 1.0 で無音の帯は高さ 0 (中央線に消える)。
+    // Pop Up の図形表: 図形ごとの値 (画素に依らない) を 128x2 の RGBA32F に先に書く。applyPop は texelFetch で引くだけ
+    this._linkDeferred('popTabProg', `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 frag;
+uniform vec2 uRes;
+uniform float uTime, uHit, uHitSeed, uAPop, uAPopCount, uAPopSize, uAPopSides, uAPopZoom, uAPopSpin, uAPopSizeVar, uAPopSidesVar;
+float h11(float x){ x = fract(x*0.1031); x *= x+33.33; x *= x+x; return fract(x); }
+void main(){
+  int i = int(gl_FragCoord.x);
+  int row = int(gl_FragCoord.y);
+  int n = int(clamp(floor(uAPopCount + 0.5), 1.0, 128.0));
+  vec4 o0 = vec4(0.0), o1 = vec4(0.0);
+  if(i < n){
+    float aspect = uRes.x / uRes.y;
+    float sides = floor(uAPopSides + 0.5);
+    float maxPx = max(1.0, uAPopSize);
+    float fi = float(i);
+    float per = 0.32 + 0.30 * h11(fi*4.7 + 1.9);
+    float tt = uTime / per + h11(fi*9.1 + 6.2);
+    float cyc = floor(tt), ph = tt - cyc;
+    float sd = uHitSeed * 37.1 + cyc * 17.3;
+    vec2 c = vec2(h11(fi*12.7 + sd + 0.3) * aspect, h11(fi*7.3 + sd + 3.1));
+    float th = h11(fi*3.9 + sd + 9.0) * 0.6;
+    float a = clamp((uHit - th) / (1.0 - th), 0.0, 1.0);
+    float up = clamp(ph / 0.30, 0.0, 1.0);
+    float bounce = 1.0 - pow(1.0 - up, 3.0) + 0.45 * sin(up * 3.14159265) * (1.0 - up * 0.5);
+    float life = bounce * (1.0 - smoothstep(0.60, 1.0, ph));
+    float grow = life * (0.55 + 0.45 * a);
+    float hiPx = maxPx * (1.0 + 3.0 * max(uAPopSizeVar - 1.0, 0.0));   // Var 1〜2: ばらつきの上端を Pop Size の 1〜4 倍へ広げる
+    float rPx = mix(maxPx, mix(1.0, hiPx, h11(fi*5.1 + sd + 2.3)), min(uAPopSizeVar, 1.0));
+    float R = rPx / uRes.y * grow * (0.4 + 0.6 * uAPop);
+    float shp = sides;
+    if(uAPopSidesVar > 0.0 && h11(fi*6.7 + sd + 1.1) < uAPopSidesVar) shp = 2.0 + floor(h11(fi*2.9 + sd + 7.7) * 11.0);
+    float rot = (h11(fi*8.3 + sd + 5.5) - 0.5) * 6.2831853 * uAPopSpin + (1.0 - life) * uAPopSpin * 2.5;
+    float zoom = 1.0 + uAPopZoom * 3.0 * life * uAPop;
+    float valid = (a <= 0.0 || life <= 0.0 || R <= 0.0) ? 0.0 : 1.0;
+    o0 = vec4(c, R, rot);
+    o1 = vec4(shp, life, zoom, valid);
+  }
+  frag = row == 0 ? o0 : o1;
+}`);
+    // Waveform の帯の境界表: 512x1 の RGBA32F に帯ごとの (左端 = 幅の累積, 幅) を書く。画素ごとの N 回ループをやめ、本編は二分探索で引く。
+    this._linkDeferred('waveformBandsProg', `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 frag;
+uniform float uCount;
+uniform float uTime;
+uniform float uWidthVar;
+float hash11(float n){ return fract(sin(n*127.1+311.7)*43758.5453); }
+float bandWidth(float i){
+  float r0=hash11(i*3.1), r1=hash11(i*7.7+2.0);
+  return max(0.05,1.0+uWidthVar*sin(uTime*(0.35+0.5*r0)+r1*6.2831853));
+}
+void main(){
+  int idx=int(gl_FragCoord.x);
+  if(idx>=int(uCount)){ frag=vec4(0.0); return; }
+  float acc=0.0;
+  for(int i=0;i<idx;i++) acc+=bandWidth(float(i));
+  frag=vec4(acc,bandWidth(float(idx)),0.0,1.0);
+}`);
     this._linkDeferred('waveformProg', `#version 300 es
 precision highp float;
 in vec2 vUv; out vec4 frag;
@@ -2591,8 +2967,8 @@ uniform float uTime;
 uniform float uGain;
 uniform float uOnset;   // アタック (立ち上がり) 0..1
 uniform float uAmp;     // 帯の高さの倍率 (1 = 従来)
-uniform float uCount;   // 帯の本数 (32 = 従来)
-uniform float uCountVar; // 本数のゆらぎ 0..1
+uniform float uCount;   // 帯の本数 (32 = 従来。ゆらぎ込みで CPU が確定済み。最大 512)
+uniform sampler2D uBands; // 帯の境界表 (texelFetch の x = 帯番号): .r = 帯の左端 (幅の累積) / .g = 帯の幅
 uniform float uWidth;   // 帯の中身の幅の割合 (1 = 従来 = 隙間なし)
 uniform float uWidthVar; // 帯の幅のゆらぎ (0.55 = 従来)
 float hash11(float n){ return fract(sin(n*127.1+311.7)*43758.5453); }
@@ -2603,18 +2979,18 @@ float bandWidth(float i){
 void main(){
   vec3 src=texture(uTex,vUv).rgb;
   if(uAmount<=0.001){ frag=vec4(src,1.0); return; }
-  float nf=clamp(floor(uCount*(1.0+uCountVar*0.5*sin(uTime*0.4))+0.5),1.0,64.0);
+  float nf=max(uCount,1.0);
   int N=int(nf);
-  float total=0.0;
-  for(int i=0;i<64;i++){ if(i>=N) break; total+=bandWidth(float(i)); }
-  float x=vUv.x*total;
-  float acc=0.0; float band=0.0; float bw=1.0; float bx=0.0;
-  for(int i=0;i<64;i++){
-    if(i>=N) break;
-    float w=bandWidth(float(i));
-    if(x>=acc && x<acc+w){ band=float(i); bw=w; bx=x-acc; }
-    acc+=w;
+  vec2 lastB=texelFetch(uBands,ivec2(N-1,0),0).rg;
+  float x=vUv.x*(lastB.x+lastB.y);
+  int lo=0, hi=N-1;   // 帯の左端 <= x の最後の帯を二分探索 (画素あたり 9 回の読み出し)
+  for(int s=0;s<9;s++){
+    if(lo>=hi) break;
+    int mid=(lo+hi+1)/2;
+    if(texelFetch(uBands,ivec2(mid,0),0).r<=x) lo=mid; else hi=mid-1;
   }
+  vec2 bb=texelFetch(uBands,ivec2(lo,0),0).rg;
+  float band=float(lo); float bw=bb.y; float bx=x-bb.x;
   // 帯ごとの音量: 低域ほど幅広の対数配分で FFT (512 bin) を読む
   float t=(band+0.5)/nf;
   float bin=exp2(mix(1.0,8.3,t));
@@ -3516,10 +3892,18 @@ precision highp float;
 uniform vec2 uRes, uGrid;
 uniform float uMode;
 uniform mat4 uView, uProj;
-uniform float uUzN, uUzTH, uUzSpin, uUzShr, uUzZStep, uUzCard, uUzOrbR;
+uniform float uUzN, uUzTH, uUzSpin, uUzShr, uUzZStep, uUzCard, uUzOrbR, uUzSag, uUzSagR;
+// Sag の下がる量 (0..1)。t = カードの横位置 (0 = 根元の辺 / 1 = 先の辺)、r = 曲がる区間の長さ (カードの幅に対する割合)。弧は四分円 (変曲点なし)
+//   s > 0: 根元から水平に進み、先の r の区間だけ丸く落ちて下のカードに届く (⤵)
+//   s < 0: 根元の r の区間で丸く下り、残りは下のカードに水平に重なる (⤴ を逆からたどった形。根元が段差)
+float uzSagDrop(float t, float s, float r){
+  if(s > 0.0){ float k = clamp((t - (1.0 - r)) / r, 0.0, 1.0); return 1.0 - sqrt(max(1.0 - k * k, 0.0)); }
+  float k = 1.0 - clamp(t / r, 0.0, 1.0);
+  return sqrt(max(1.0 - k * k, 0.0));
+}
 uniform vec2 uUzCw;
 uniform vec2 uNvGrid;
-uniform float uNvSub, uNvMargin, uGravOn, uPaperM;
+uniform float uNvSub, uNvMargin, uGravOn;
 uniform vec4 uNvMask;   // 映っているスロットの重み (A / B) と深度を出すか (z = A / w = B)。深度を出すスロットがあれば、針はその物体 (深度 > 0) の面にだけ生やす (深度を出さないスロットは全面が物体)
 uniform vec2 uOvGrow;   // 3D Overscan: 格子の紙を素材の余白の分だけ画面の外へ広げる (Uzumaki のカードは広げない = 0)
 ${this.reliefGLSL()}
@@ -3563,11 +3947,6 @@ void main(){
     uv = uv * (1.0 + 2.0 * uOvGrow) - uOvGrow;
   }
   vec2 q = (uv - 0.5) * 2.0 * vec2(asp, 1.0);
-  // Roll だけのときは紙を巻く向きにだけ画面の外まで伸ばす (絵はミラー)。筒の軸の向きは伸ばさない = 渦巻きの端面が画面に入る
-  if(uMode < 1.5 && uPaperM > 1.0){
-    q += uRollDir * (dot(q, uRollDir) * (uPaperM - 1.0));
-    uv = q / (2.0 * vec2(asp, 1.0)) + 0.5;
-  }
   if(uFx3dHeightOn > 0.5 || uRelief.x + uRelief.y > 0.0) lift += vjRelief(uv);
   vUv = uv;
   vec3 P = f3Paper(q, lift);
@@ -3579,7 +3958,7 @@ void main(){
     float ucs = cos(uph), usn = sin(uph);
     mat2 RZ = mat2(ucs, usn, -usn, ucs);
     P.xy = RZ * ((P.xy * uUzCard - uUzCw) * usc) + uUzCw + uUzOrbR * usc * vec2(ucs, usn);
-    P.z = P.z * uUzCard * usc + ufi * uUzZStep;
+    P.z = P.z * uUzCard * usc + ufi * uUzZStep - abs(uUzSag) * uUzZStep * uzSagDrop(uv.x, uUzSag, uUzSagR);   // Sag: 片側へ 1 段ぶん下る (形は uzSagDrop)
   }
   // Gravity: 針・折り・Uzumaki のあとに重力の場で吸い込む (3D の最後。針は紙の起伏 lift として先に立ててある)
   if(uGravOn > 0.5){ float gd; P = gField(P, gd); }
@@ -3593,7 +3972,7 @@ void main(){
 precision highp float;
 in vec2 vUv; in vec3 vWorld; out vec4 frag;
 uniform sampler2D uTex;
-uniform float uMode, uShade, uBgDark, uCrystal, uNeedleMix, uPaperFade;
+uniform float uMode, uShade, uBgDark, uCrystal, uNeedleMix, uPaperFade, uNvShade;
 uniform vec3 uEye;
 ${this.ovGLSL()}
 void main(){
@@ -3630,10 +4009,10 @@ void main(){
   float fres = 0.055 + 0.945 * pow(1.0 - NoV, 5.0);
   vec3 crystal = mix(alb, frontSample, 0.14 * namp);
   crystal = mix(crystal, innerSample, 0.10 + 0.08 * namp);
-  crystal *= mix(0.58, 1.18, smoothstep(0.08, 0.92, ndl));
+  crystal *= mix(1.0, mix(0.58, 1.18, smoothstep(0.08, 0.92, ndl)), uNvShade);   // 面の向きによる明暗 (Needle Shade。1 = 従来)
   float tir = smoothstep(0.18, 0.82, 1.0 - NoV);
   crystal = mix(crystal, reflSample * 0.9 + crystal * 0.18, tir * (0.10 + 0.22 * namp));
-  crystal += vec3(1.0) * (pow(specBase, 96.0) * 1.6 + fres * fres * 0.10);
+  crystal += vec3(1.0) * (pow(specBase, 96.0) * 1.6 + fres * fres * 0.10) * uNvShade;
   crystal = mix(crystal, alb, 0.24);
   vec3 res = mix(paper, crystal, uNeedleMix);
   frag = vec4(mix(alb, res, uShade), cov) * (1.0 - uPaperFade);   // uPaperFade: 3D FX の段で物体に抜けた分だけ紙を薄く (前乗算)
@@ -3653,15 +4032,28 @@ void main(){
       const UVS = `#version 300 es
 precision highp float;
 uniform vec2 uRes;
-uniform float uTH, uSpin, uShr, uZStep, uCard, uOrbR;
+uniform float uTH, uSpin, uShr, uZStep, uCard, uOrbR, uSag, uSagR;
 uniform vec2 uCw;
 uniform mat4 uView, uProj;
 out vec2 vUv;
+// Sag の下がる量 (0..1)。t = カードの横位置 (0 = 根元の辺 / 1 = 先の辺)、r = 曲がる区間の長さ (カードの幅に対する割合)。弧は四分円 (変曲点なし)
+//   s > 0: 根元から水平に進み、先の r の区間だけ丸く落ちて下のカードに届く (⤵)
+//   s < 0: 根元の r の区間で丸く下り、残りは下のカードに水平に重なる (⤴ を逆からたどった形。根元が段差)
+float uzSagDrop(float t, float s, float r){
+  if(s > 0.0){ float k = clamp((t - (1.0 - r)) / r, 0.0, 1.0); return 1.0 - sqrt(max(1.0 - k * k, 0.0)); }
+  float k = 1.0 - clamp(t / r, 0.0, 1.0);
+  return sqrt(max(1.0 - k * k, 0.0));
+}
 void main(){
   int vid = gl_VertexID;
-  int card = vid / 6, corner = vid - card * 6;
+  // カード 1 枚 = 横に 16 分割した帯 (Sag で曲げるため)
+  int card = vid / 96, r = vid - card * 96, seg = r / 6, corner = r - seg * 6;
   vec2 co[6] = vec2[6](vec2(0.,0.), vec2(1.,0.), vec2(1.,1.), vec2(0.,0.), vec2(1.,1.), vec2(0.,1.));
-  vec2 uv = co[corner];
+  // 横の分割: 16 本のうち 12 本を Sag の曲がる区間に割り、弧の急な側へ詰める (等間隔だと急な所が角ばる)。残り 4 本が水平な区間
+  float su = (float(seg) + co[corner].x) / 16.0, sx;
+  if(uSag >= 0.0) sx = su < 0.25 ? su * 4.0 * (1.0 - uSagR) : (1.0 - uSagR) + uSagR * sin((su - 0.25) / 0.75 * 1.5707963);
+  else            sx = su < 0.75 ? uSagR * (1.0 - cos(su / 0.75 * 1.5707963)) : uSagR + (su - 0.75) * 4.0 * (1.0 - uSagR);
+  vec2 uv = vec2(sx, co[corner].y);
   vUv = uv;
   float asp = uRes.x / max(uRes.y, 1.0);
   float fi = float(card + 1);
@@ -3673,6 +4065,7 @@ void main(){
   float cs = cos(ph), sn = sin(ph);
   mat2 R = mat2(cs, sn, -sn, cs);
   vec3 P = vec3(R * ((q - uCw) * sc) + uCw + uOrbR * sc * vec2(cs, sn), fi * uZStep);
+  P.z -= abs(uSag) * uZStep * uzSagDrop(uv.x, uSag, uSagR);   // Sag: 片側へ 1 段ぶん下る (形は uzSagDrop)
   gl_Position = uProj * (uView * vec4(P, 1.0));
 }`;
       const UFS = `#version 300 es
@@ -4015,52 +4408,90 @@ uniform float uSign;        // +1/-1 スクロール方向
 uniform float uBands;       // 画面の縦分割数
 uniform float uSlitSize;    // 書き込みスリットの高さ(帯内ローカルUV)
 uniform float uSeed;        // 帯高さランダム用シード
+uniform float uBoundMove;   // 境界の動きの大きさ (低い値ほど 1。0 = 境界は固定 = 従来)
+uniform float uBoundT;      // 境界の動きの時計 (visual beat)
+uniform float uPatLine;     // Pattern 共通: 境界線の太さ (0 = 線なし / 0.5 = 従来)
+uniform float uPatVar;      //   帯の高さのばらつき (0 = 均等 / 0.5 = 従来)
+uniform float uPatMove;     //   流れる帯の割合 (0.5 以上 = すべて = 従来)
+uniform float uPatAngle;    //   帯の向き (0 = 横 / 0.5 = 縦)
 uniform vec2 uRes;          // 線幅を1px基準にするための解像度
-uniform vec3 uFxLineCol;    // 線色: キャンバスの支配的な鮮やか色相 or 明暗反転色(inkelly方式)
-uniform float uFxLineOn;    // 1=採用 / 0=従来の白黒フォールバック
 float h11(float n){ return fract(sin(n*127.1)*43758.5453); }
-float slitWeight(float i, float count, float seed){
+float slitWeight0(float i, float count, float seed){
   float t = h11(i*1.7 + seed*3.1 + 0.5);
   if(count < 4.5) return 0.65 + 0.70*h11(i*5.0 + seed);       // 低分割は極端に細い帯を作らない
   if(t < 0.12)      return 2.70 + 0.95*h11(i*5.0 + seed);     // 大
   else if(t < 0.30) return 0.22 + 0.32*h11(i*7.0 + seed);     // 細
   return 0.75 + 1.05*h11(i*9.0 + seed);                       // 中
 }
+float slitWeight(float i, float count, float seed){ return pow(slitWeight0(i, count, seed), 2.0 * uPatVar); }   // Var: 0 = 均等 / 0.5 = 従来
+// 境界を動かす帯の高さ: 帯ごとに周期 (2.5〜8 拍) と位相の違う揺らぎを掛ける (中身は流さず、切れ目だけが伸び縮みする)
+float slitWeightM(float i, float count, float seed){
+  float w = slitWeight(i, count, seed);
+  if(uBoundMove <= 0.0) return w;
+  float f = 0.125 + 0.275*h11(i*3.3 + seed*1.9 + 0.2), ph = h11(i*8.1 + seed*0.37 + 0.6);
+  return w * exp(uBoundMove * 0.9 * sin(6.2831853 * (uBoundT * f + ph)));
+}
+// 帯の座標系 (Angle で回す): x = 帯に沿う向き、y = 帯に直交する向き (0..1)。Angle 0 = 従来の横帯 (画面の uv そのまま)
+vec2 slitAxisN(){ float a = uPatAngle * 3.1415927; return vec2(-sin(a), cos(a)); }
+float slitExt(vec2 n){ return abs(n.x) * uRes.x / uRes.y + abs(n.y); }
+vec2 slitToBand(vec2 uv){
+  vec2 n = slitAxisN(), t = vec2(n.y, -n.x);
+  vec2 c = (uv - 0.5) * vec2(uRes.x / uRes.y, 1.0);
+  return vec2(dot(c, t), dot(c, n) / slitExt(n) + 0.5);
+}
+vec2 slitToUv(vec2 b){
+  vec2 n = slitAxisN(), t = vec2(n.y, -n.x);
+  vec2 c = t * b.x + n * ((b.y - 0.5) * slitExt(n));
+  return c / vec2(uRes.x / uRes.y, 1.0) + 0.5;
+}
 void main(){
+  vec2 bq = slitToBand(vUv);
   float count = clamp(floor(uBands + 0.5), 1.0, 64.0);
-  float total = 0.0;
+  float total = 0.0, total0 = 0.0;
   int _sl1 = int(min(64.0, 64.0 + uBands * 0.0));   // ループ展開抑止
   for(int i = 0; i < _sl1; i++){
     float fi = float(i);
     if(fi >= count) break;
-    total += slitWeight(fi, count, uSeed);
+    total += slitWeightM(fi, count, uSeed);
+    total0 += slitWeight(fi, count, uSeed);
   }
-  float bandStart = 0.0, bandH = 1.0;
-  float pos = 0.0;
+  float bandStart = 0.0, bandH = 1.0, bandStart0 = 0.0;
+  float pos = 0.0, pos0 = 0.0;
   int _sl2 = int(min(64.0, 64.0 + uBands * 0.0));   // ループ展開抑止
   for(int i = 0; i < _sl2; i++){
     float fi = float(i);
     if(fi >= count) break;
-    float hh = slitWeight(fi, count, uSeed) / max(total, 0.0001);
+    float hh = slitWeightM(fi, count, uSeed) / max(total, 0.0001);
     bandStart = pos;
+    bandStart0 = pos0;
     bandH = hh;
-    if(vUv.y < pos + hh || fi >= count - 1.0) break;
+    if(bq.y < pos + hh || fi >= count - 1.0) break;
     pos += hh;
+    pos0 += slitWeight(fi, count, uSeed) / max(total0, 0.0001);
   }
-  float localY = clamp((vUv.y - bandStart) / max(bandH, 0.0001), 0.0, 1.0);
+  float localY = clamp((bq.y - bandStart) / max(bandH, 0.0001), 0.0, 1.0);
+  float bandI = floor(bandStart0 * 977.0 + 0.5);   // 流れる / 止まるの選びは動かない境界で決める (境界が動いても帯ごとに変わらない)
+  bool still = h11(bandI * 4.3 + uSeed * 0.7 + 1.7) >= min(1.0, uPatMove * 2.0);   // Move: 流れない帯は今のフレームのまま
   float e = (uSign >= 0.0) ? localY : (1.0 - localY);       // 各帯の注入端(e=0)からの距離
-  float writeH = max(uScroll, clamp(uSlitSize, 0.0, 1.0));
+  float slitH = clamp(uSlitSize, 0.0, 1.0);
+  if(uBoundMove > 0.0){   // 低い値: 取り込み口と流れる部分の切れ目も帯ごとに往復させる (3〜6 拍で 1 往復)
+    float sw = 0.5 + 0.38 * sin(6.2831853 * (uBoundT / (3.0 + 3.0*h11(bandI*2.9 + uSeed*0.53)) + h11(bandI*6.7 + uSeed*0.21)));
+    slitH = mix(slitH, sw, uBoundMove);
+  }
+  float writeH = max(uScroll, slitH);
   vec3 outc;
-  if(e < writeH){
+  if(still){
+    outc = texture(uLive, vUv).rgb;
+  } else if(e < writeH){
     float srcE = fract(uSrcPos + e);                       // 参照元も帯内でずらす → 該当するキャンバス範囲を取り込む
     float srcLocal = (uSign >= 0.0) ? srcE : (1.0 - srcE);
     float srcVy = bandStart + srcLocal * bandH;
-    outc = texture(uLive, vec2(vUv.x, srcVy)).rgb;
+    outc = texture(uLive, slitToUv(vec2(bq.x, srcVy))).rgb;
   } else {
     float pe = e - uScroll;                                // 前バッファを帯内で uScroll だけスクロール
     float prevLocal = (uSign >= 0.0) ? pe : (1.0 - pe);
     float pvy = bandStart + prevLocal * bandH;
-    outc = texture(uPrev, vec2(vUv.x, pvy)).rgb;
+    outc = texture(uPrev, slitToUv(vec2(bq.x, pvy))).rgb;
   }
   // 帯と帯の境界に1px前後の線を追加。地色の輝度に応じて白/黒を自動反転する。
   float topInterior = step(0.001, bandStart);
@@ -4068,18 +4499,13 @@ void main(){
   float dTop = (topInterior > 0.5) ? localY : 1.0;
   float dBottom = (bottomInterior > 0.5) ? (1.0 - localY) : 1.0;
   // 各帯の中で live と prev が切り替わる位置も「スリットの切れ目」として線を引く。
-  float slitEdge = (writeH < 0.999) ? abs(e - writeH) : 1.0;
+  float slitEdge = (writeH < 0.999 && !still) ? abs(e - writeH) : 1.0;
   float edgeDist = min(min(dTop, dBottom), slitEdge);
-  // 境界の両側を含めず、最寄りの1pxだけを線にする。
-  float lineW = max(0.00005, 0.5 * fwidth(localY));
-  float lineMask = step(edgeDist, lineW);
-  // 境界自身の画素ではなく、上下1pxの現在地色を平均して線色を決める。
-  // これで明るい断片/暗い断片が線上に重なっても、線が地色へ埋もれにくい。
-  float ypx = 1.0 / max(uRes.y, 1.0);
-  vec3 edgeBase = 0.5 * (texture(uLive, vec2(vUv.x, clamp(vUv.y - ypx, 0.0, 1.0))).rgb
-                      + texture(uLive, vec2(vUv.x, clamp(vUv.y + ypx, 0.0, 1.0))).rgb);
-  float baseLuma = dot(edgeBase, vec3(0.299, 0.587, 0.114));
-  vec3 lineCol = (uFxLineOn > 0.5) ? uFxLineCol : ((baseLuma < 0.48) ? vec3(1.0) : vec3(0.0));
+  // 境界の両側を含めず、最寄りの1pxだけを線にする (Line で太さ。0 = 線なし / 0.5 = 従来)。
+  float lineW = max(0.00005, 0.5 * fwidth(localY)) * uPatLine * 2.0;
+  float lineMask = uPatLine > 0.001 ? step(edgeDist, lineW) : 0.0;
+  // 線は白を差の絶対値で重ね (|1 - 地|)、色相を 180° 回す = 地の明るさだけを反転して色相は保つ (Slice / Mondrian / Rings と同じ)
+  vec3 lineCol = vec3(1.0 - max(max(outc.r, outc.g), outc.b) - min(min(outc.r, outc.g), outc.b)) + outc;
   outc = mix(outc, lineCol, lineMask);
   frag = vec4(outc, 1.0);                                  // 純粋なロール(帰還用) / スライス・フェードは別パス
 }`);
@@ -4583,6 +5009,7 @@ void main(){
   snapFinal(){                                  // 現在の最終出力を退避 (トランジションの「旧」)
     const gl=this.gl; if(!this._finalFBO) return;
     const w=this._finalFBO.w, h=this._finalFBO.h;
+    this._touch('_presetSnap');
     if(!this._presetSnap) this._presetSnap=this._mkFBO(w,h); else this._resizeFBO(this._presetSnap,w,h);
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this._finalFBO.fbo);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this._presetSnap.fbo);
@@ -4595,9 +5022,11 @@ void main(){
     this._presetTr = { on:true, t0:BPM.beatCount(), beats:beats, style:style||0, seed: Math.random(),
                        rt0: now(), rdur: Math.max(0.05, beats*60/Math.max(20, BPM.bpm)) };
   },
-  _applyPresetTrans(){                          // 旧(snap) と 新(_finalFBO) を style で mix → _finalFBO に書き戻し
+  _applyPresetTrans(){
+    if(this._stagePass) return;                          // 旧(snap) と 新(_finalFBO) を style で mix → _finalFBO に書き戻し
     const tr=this._presetTr;
     if(!tr || !tr.on || !this._presetSnap || !this._finalFBO || !this.slotTransProg) return;
+    this._touch('_presetSnap'); this._touch('_presetTrTmp');
     const gl=this.gl;
     let ph=(BPM.beatCount()-tr.t0)/Math.max(0.0625, tr.beats);
     if(tr.rdur) ph=Math.max(ph, (now()-tr.rt0)/tr.rdur);   // 実時間フォールバック: ビート位相リセット(setBpm/tap/reset)で固まらない
@@ -4625,8 +5054,56 @@ void main(){
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     if(phEnd) tr.on=false;
   },
+  // ── 使っていない FX の作業バッファの後片付け ──
+  // 各 FX は作業バッファを確保・使う箇所で _touch(キー) を呼ぶ。RES_IDLE_MS のあいだ触られなかったキーは
+  // GPU の物 (テクスチャ / FBO / renderbuffer) を消して null に戻す。次に使うときは各 FX の既存の確保処理が作り直す。
+  // キー = GL のプロパティ名 ('Fx3d.' で始まれば Fx3d のプロパティ)。別の所から .tex / .fbo を握られているバッファは載せない。
+  RES_IDLE_MS: 60000,
+  _resUse: {},
+  _touch(k){ this._resUse[k] = performance.now(); },
+  _resOwner(k){
+    if(k.startsWith('Fx3d.')) return [typeof Fx3d !== 'undefined' ? Fx3d : null, k.slice(5)];
+    if(k.startsWith('PhotoShards.')) return [typeof PhotoShards !== 'undefined' ? PhotoShards : null, k.slice(12)];
+    return [this, k];
+  },
+  _resFree(v, depth = 0){
+    const gl = this.gl;
+    if(!v || typeof v !== 'object' || depth > 2) return;
+    for(const x of (Array.isArray(v) ? v : Object.values(v))){
+      if(x instanceof WebGLTexture) gl.deleteTexture(x);
+      else if(x instanceof WebGLFramebuffer) gl.deleteFramebuffer(x);
+      else if(x instanceof WebGLRenderbuffer) gl.deleteRenderbuffer(x);
+      else if(x && typeof x === 'object') this._resFree(x, depth + 1);
+    }
+  },
+  // 確保中のバッファの一覧と概算の大きさ (MB。RGBA8 / 半精度 / MSAA を区別しない w×h×4 の目安)
+  resStats(){
+    const out = {}, mb = (v, d = 0)=>{
+      if(!v || typeof v !== 'object' || d > 2) return 0;
+      let n = (v.w > 0 && v.h > 0 && (v.tex || v.fbo)) ? v.w * v.h * 4 / 1048576 : 0;
+      if(Array.isArray(v) || !(v.w > 0)) for(const x of Object.values(v)) n += mb(x, d + 1);
+      return n;
+    };
+    for(const k of Object.keys(this._resUse)){ const [o, n] = this._resOwner(k); if(o && o[n]) out[k] = +mb(o[n]).toFixed(1); }
+    return out;
+  },
+  _resSweep(){
+    const now = performance.now();
+    if(now - (this._resLast || 0) < 2000) return;
+    this._resLast = now;
+    if(typeof Movie !== 'undefined' && Movie.pauseIdle) Movie.pauseIdle();
+    for(const k of Object.keys(this._resUse)){
+      if(now - this._resUse[k] < this.RES_IDLE_MS) continue;
+      const [o, n] = this._resOwner(k);
+      delete this._resUse[k];
+      if(!o || !o[n]) continue;
+      this._resFree(o[n]);
+      o[n] = null;
+    }
+  },
   _mkFBO(w,h){
     const gl = this.gl;
+    const prevTex = gl.getParameter(gl.TEXTURE_BINDING_2D), prevFb = gl.getParameter(gl.FRAMEBUFFER_BINDING);   // 描画の途中で作っても、いまのバインドを壊さない
     const tex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
@@ -4637,7 +5114,8 @@ void main(){
     const fbo = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, prevFb);
+    gl.bindTexture(gl.TEXTURE_2D, prevTex);
     return {tex, fbo, w, h};
   },
   _resizeFBO(o,w,h){
@@ -4645,6 +5123,9 @@ void main(){
     const gl = this.gl;
     gl.bindTexture(gl.TEXTURE_2D, o.tex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+    // 付いたままの深度 (2 枚目、_ensureSlotDepth) も同じ大きさに。旧サイズのまま残ると FBO が不完全になり、
+    //   解像度を変えたあと深度を書かない Visual (Inkelly・動画など) を読むと何も描かれず真っ黒になる
+    if(o.dtex){ gl.bindTexture(gl.TEXTURE_2D, o.dtex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, w, h, 0, gl.RED, gl.UNSIGNED_BYTE, null); o.dw=w; o.dh=h; }
     o.w=w; o.h=h;
     o.depthValid = false;   // 色の領域を作り直したので、深度も次の描画まで無効
   },
@@ -4682,7 +5163,7 @@ void main(){
   //   読む側は slotOs(fbo) (= 全体 / 画面分 - 1。0 = 余白なし) で uv を中央へ切り戻す。3D 段の素材は _ovSrc (composite 参照)。
   OS_FOLD: ['origami','kaiser','kaiserOld','fx3dRoll','uzumaki'],
   // 3D 段より前で画面全体の見た目を変える段。これが掛かっているときは余白にその段が入らず継ぎ目になるので overscan しない
-  OS_PRE3D: ['sketch','boltz','sdfChrome','bleed','impasto','chrome','gloss','novel'],
+  OS_PRE3D: ['sketch','boltz','sdfChrome','bleed','impasto','chrome','gloss'],
   slotOs(f){ return (f && f.pad && f.bw) ? [(f.w / f.bw) - 1, (f.h / f.bh) - 1] : [0, 0]; },
   // スロットの中身が overscan できるか (画面の外まで描ける 3D 対応の Visual で、自分や他のスロットの絵を読んでいない)
   _osCapable(k){
@@ -4764,6 +5245,14 @@ void main(){
   // 描画解像度をプルダウンから変更(4:3)。canvas/各 FBO は resize と
   // 毎フレームの _ensureFinalFBO / Post FX が canvas サイズに追従して再構成する。
   setResolution(w, h){
+    // iMouse は画面の px で持つので、新しい解像度へ換算する (凍結した値・プリセットから戻した値が画面の外へずれないように)
+    const sx = (w|0) / this.FIXED_W, sy = (h|0) / this.FIXED_H;
+    const scaleMouse = m=>{ if(m){ m.x *= sx; m.dx *= sx; m.y *= sy; m.dy *= sy; } };
+    if(typeof App !== 'undefined') scaleMouse(App.mouse);
+    for(const k of ['A','B']) scaleMouse(this.slots[k] && this.slots[k]._mouse);
+    // 切替の途中なら終える (退避した旧フレームは作り直しで中身が消え、残りの拍の間に黒が混ざる)
+    if(this._presetTr) this._presetTr.on = false;
+    for(const k of ['A','B']){ const sl = this.slots[k]; if(sl && sl._tr) sl._tr.on = false; }
     this.FIXED_W = w|0; this.FIXED_H = h|0;
     // 表示枠のアスペクト比を先に解像度へ追従(縦長/正方/横長すべて歪まず表示)。
     // resize() が例外を投げても確実に適用されるよう resize より前に設定。
@@ -4871,8 +5360,10 @@ void main(){
   _foldPaperGLSL(pre){
     const src = `uniform float uNeedleAmt, uNt, uWarp2, uWt2, uTwist, uFitScale, uNeedleScat, uNeedleLen, uNeedleThick, uNeedleSides;
 uniform float uBeat, uBeatMode, uHit;
-uniform vec2 uRollDir;
-uniform float uRollOff, uRollR, uRollShift, uRollK;
+uniform vec2 uCurlDir;
+uniform float uCurlOff, uCurlR, uCurlUnder;
+uniform float uScroll, uScrollSpin, uScrollShift, uScrollK, uScrollS, uScrollTw, uScrollZ;   // Page Curl の Scroll: uScroll = 0 (Page) / ±1 (手前 / 奥へ巻く)
+uniform vec4 uScrollM;   // Scroll: これまでの周期で裏返った紙の置き方 (紙の座標 → 画面の 2×2。列優先)
 uniform vec3 uCenter;
 uniform int uFoldN;
 uniform vec2 uCreaseP[28];
@@ -4945,22 +5436,35 @@ vec3 f3Paper(vec2 q, float lift){
   // Drape 固有の折り前変形: 布のなめらかなうねり (サイン波。角の立つ蛇腹にしない)
   float jab = uWarp2 * 0.26 * sin(6.2831853 * (q.x * 0.75 + uWt2 * 0.055) + 0.8 * sin(q.y * 1.3 + uWt2 * 0.07));
   vec3 P = vec3(q, nz + jab + lift);
-  // Roll: 巻き始めの線 (uRollOff) から先の紙を、外周の半径 uRollR から内へ細くなる渦巻き (spiral) に巻き取る (折りの前。折りは巻いた紙をそのまま折る)
-  //   uRollShift: 平らな残りと渦巻きを合わせた塊が画面の中央に来るよう、巻く向きに沿って寄せる
-  //   巻き始めの手前 (平らだった側) も半径 1/uRollK の大きな弧でゆるく丸める = 平面から急に巻かない。巻き始めは半径 1.7 倍から渦巻きへ締まっていく
-  float rollS = dot(q, uRollDir) - uRollOff;
-  if(uRollR > 0.0 && rollS > 0.0){
-    float r0 = uRollR * 1.7;
-    float phi = rollS / mix(r0, uRollR, 0.5);
-    float rad = max(uRollR * (1.0 + 0.7 * exp(-phi * 0.9)) * (1.0 - 0.03 * phi), uRollR * 0.22);   // ゆるく入って締まり、一周ごとに細く (層が重ならない渦巻き)
-    P.xy += uRollDir * (rad * sin(phi) - rollS);
-    P.z += r0 - rad * cos(phi);
-  } else if(uRollR > 0.0 && uRollK > 1e-4){
-    float ak = rollS * uRollK;
-    P.xy += uRollDir * (sin(ak) / uRollK - rollS);
-    P.z += (1.0 - cos(ak)) / uRollK;
+  // Page Curl: めくりの線 (uCurlOff) から先の紙を半径 uCurlR の円筒に沿って巻き上げ、半周より先は裏返して手前側へ平らに重ねる (折りの前。折りはめくった紙をそのまま折る)
+  //   uCurlUnder = 1: めくれた下に見える同じ紙 (めくらず、わずかに奥へ)
+  if(uCurlUnder > 0.5) P.z -= 0.006;
+  else if(uCurlR > 0.0 && abs(uScroll) > 0.5){
+    // Scroll: めくりの線から先を外周の半径 uCurlR から内へ締まる渦巻きに巻き (締まり方 = uScrollK)、
+    //   紙全体を渦巻きの中心まわりに uScrollSpin 回して、巻いた向きと反対へ伸ばす。uScrollShift で塊を画面の中央へ寄せる
+    vec2 qb = mat2(uScrollM.xy, uScrollM.zw) * q;   // 前の周期で反対へ伸ばした (裏返った) 紙の画面上の位置
+    P.xy += qb - q;
+    float cS = dot(qb, uCurlDir) - uCurlOff;
+    vec2 cv = vec2(cS, -uCurlR);   // 渦巻きの中心から見た (向き, 高さ)。平らな所は中心の真下の平面
+    if(cS > 0.0){
+      float ph = (1.0 - sqrt(max(0.0, 1.0 - 2.0 * uScrollK * cS * uScrollS / uCurlR))) / max(uScrollK, 1e-4);   // uScrollS = 巻いた所だけ紙を長さ方向に伸ばす倍率 (何重にも巻いても外周の大きさを保つ)   // 弧の長さ → 角度 (半径 = uCurlR (1 - uScrollK ph))
+      float rad = uCurlR * max(0.05, 1.0 - uScrollK * ph);
+      cv = vec2(rad * sin(ph), -rad * cos(ph));
+    }
+    float spn = uScrollSpin + uScrollTw * dot(qb, vec2(-uCurlDir.y, uCurlDir.x));   // ひねり: 巻物の軸に沿って断面の回転をずらす (紙がねじれたリボンになる)
+    float sc = cos(spn), ss = sin(spn);
+    cv = vec2(sc * cv.x - ss * cv.y, ss * cv.x + sc * cv.y);
+    P.xy += uCurlDir * (uCurlOff + cv.x + uScrollShift - dot(qb, uCurlDir));
+    P.z += (uCurlR * sc + cv.y + uScrollZ) * uScroll;   // 半回転し終えた平らな紙は元の高さ (z = 0) に戻る
   }
-  P.xy -= uRollDir * uRollShift;
+  else if(uCurlR > 0.0){
+    float cS = dot(q, uCurlDir) - uCurlOff;
+    if(cS > 0.0){
+      float cA = cS / uCurlR;
+      if(cA < 3.14159265){ P.xy += uCurlDir * (uCurlR * sin(cA) - cS); P.z += uCurlR * (1.0 - cos(cA)); }
+      else { P.xy += uCurlDir * (3.14159265 * uCurlR - 2.0 * cS); P.z += 2.0 * uCurlR; }
+    }
+  }
   for(int i = 0; i < min(28, uFoldN); i++){
     float s = dot(q - uCreaseP[i], uCreaseN[i]);   // 側判定は元の紙座標
     float k = clamp(-s / uEps[i], 0.0, 1.0);
@@ -4987,7 +5491,7 @@ vec3 f3Paper(vec2 q, float lift){
   return P;
 }
 `;
-    return pre === 'u' ? src : src.replace(/\bu(NeedleAmt|NeedleScat|NeedleLen|NeedleThick|NeedleSides|Nt|Warp2|Wt2|Twist|FitScale|Beat|BeatMode|Hit|RollDir|RollOff|RollR|RollShift|RollK|Center|FoldN|CreaseP|CreaseN|Theta|Eps|AxisO|AxisD)\b/g, pre + '$1');
+    return pre === 'u' ? src : src.replace(/\bu(NeedleAmt|NeedleScat|NeedleLen|NeedleThick|NeedleSides|Nt|Warp2|Wt2|Twist|FitScale|Beat|BeatMode|Hit|CurlDir|CurlOff|CurlR|CurlUnder|Scroll|ScrollSpin|ScrollShift|ScrollK|ScrollS|ScrollTw|ScrollZ|ScrollM|Center|FoldN|CreaseP|CreaseN|Theta|Eps|AxisO|AxisD)\b/g, pre + '$1');
   },
   _compile(type, src){
     const gl = this.gl;
@@ -5027,23 +5531,19 @@ vec3 f3Paper(vec2 q, float lift){
     opts = opts || {};
     const gl = this.gl;
     const slot = this.slots[slotKey];
-    const pp = Shader.preprocess(src);
-    // 先読み (precompile) 済みならそのプログラムを使う。コンパイルが終わっていればこの場で確定する
-    const pre = this._pre && this._pre.get(pp.code);
-    if(pre) this._pre.delete(pp.code);
-    const { fs, prog } = pre || this._startCompile(pp.code);
-    const rec = { slotKey, src, pp, fs, prog, params: opts.params || null, editor: !!opts.editor };
+    // 同じソースを再び使うときはリンク済みのプログラムを使い、値だけを読み直す。
+    // A/B は別々のプログラムを所有する。同じシェーダを両方に置いても uniform は混ざらない。
+    this._cancelPendingCompile(slotKey);
+    const cached = slot._shaderProgram?.src === src ? slot._shaderProgram : this._pre?.get(src);
+    if(cached && cached !== slot._shaderProgram) this._pre.delete(src);
+    const entry = cached || this._newSlotProgram(src);
+    const rec = { slotKey, entry, params:opts.params, kdStyleParams:opts.kdStyleParams, editor:!!opts.editor, presetApply:!!App._applyingPreset };
     const ext = this._parallelCompileExt;
-    let ready = false;
-    if(pre && ext){ try{ ready = gl.getProgramParameter(prog, ext.COMPLETION_STATUS_KHR) === true; }catch(e){} }
-    if(ready) this._cancelPendingCompile(slotKey);
-    // 並列コンパイル対応 & 同期強制でなければ、ステータス照会を tick へ遅延(UI を固めない)。
-    //   旧 slot.prog はそのまま描画し続け、完了後に差し替える(黒フラッシュ無し)。
-    if(ext && !opts.sync && !ready){
-      this._cancelPendingCompile(slotKey);   // 同じ Slot の未完了コンパイルは破棄(最新のみ)
+    if(!entry.bindings && ext && !opts.sync){
+      if(cached && gl.getProgramParameter(entry.prog, ext.COMPLETION_STATUS_KHR)) return this._finalizeCompile(rec, false);
       rec.t0 = performance.now();
       this._pendingCompiles.push(rec);
-      return true;   // 楽観的に成功扱い。実エラーは finalize で slot.errors に反映。
+      return true;   // 完了まで旧プログラムを描く
     }
     return this._finalizeCompile(rec, false);
   },
@@ -5060,29 +5560,46 @@ vec3 f3Paper(vec2 q, float lift){
     gl.linkProgram(prog);
     return { fs, prog };
   },
-  // 先読みコンパイル: タイルにホバーしたシェーダを裏でコンパイルしておく (並列コンパイル対応環境のみ)。
-  //   切替時に compileSlot が前処理後のコードで引き当てて使う = コンパイル待ち (100〜250ms、その間は旧シェーダが映る) が消える
-  PRE_MAX: 6,
+  _newSlotProgram(src){
+    const pp = Shader.preprocess(src);
+    return { src, pp, ...this._startCompile(pp.code) };
+  },
+  _deleteSlotProgram(entry){
+    if(entry.fs) this.gl.deleteShader(entry.fs);
+    this.gl.deleteProgram(entry.prog);
+  },
+  // 使用を終えたプログラムと先読みを合わせて最大 32 個。使用中・確定待ちのものは入れない。
+  PRE_MAX: 32,
+  _cacheSlotProgram(entry){
+    const cache = this._pre;
+    if(!cache){ this._deleteSlotProgram(entry); return; }
+    const old = cache.get(entry.src);
+    if(old){
+      cache.delete(entry.src);
+      this._deleteSlotProgram(old);
+    }
+    cache.set(entry.src, entry);
+    if(cache.size > this.PRE_MAX){
+      const first = cache.keys().next().value;
+      this._deleteSlotProgram(cache.get(first));
+      cache.delete(first);
+    }
+  },
   precompile(src){
     const gl = this.gl;
     if(!gl || !this._parallelCompileExt || !this._pre || !src || gl.isContextLost()) return;
-    if(['A', 'B'].some(k => this.slots[k] && this.slots[k].src === src)) return;
-    const pp = Shader.preprocess(src);
-    const hit = this._pre.get(pp.code);
-    if(hit){ this._pre.delete(pp.code); this._pre.set(pp.code, hit); return; }   // 最近使った順へ
-    this._pre.set(pp.code, this._startCompile(pp.code));
-    while(this._pre.size > this.PRE_MAX){
-      const [k, e] = this._pre.entries().next().value;
-      this._pre.delete(k);
-      try{ gl.deleteShader(e.fs); gl.deleteProgram(e.prog); }catch(e2){}
-    }
+    if(['A', 'B'].some(k => this.slots[k]?._shaderProgram?.src === src)) return;
+    if(this._pendingCompiles.some(r => r.entry.src === src)) return;
+    const hit = this._pre.get(src);
+    if(hit){ this._pre.delete(src); this._pre.set(src, hit); return; }
+    this._cacheSlotProgram(this._newSlotProgram(src));
   },
   // 同じ Slot に対する未完了の非同期コンパイルを破棄
   _cancelPendingCompile(slotKey){
     if(!this._pendingCompiles || !this._pendingCompiles.length) return;
-    const gl = this.gl, keep = [];
+    const keep = [];
     for(const r of this._pendingCompiles){
-      if(r.slotKey === slotKey){ try{ gl.deleteShader(r.fs); gl.deleteProgram(r.prog); }catch(e){} }
+      if(r.slotKey === slotKey) this._deleteSlotProgram(r.entry);
       else keep.push(r);
     }
     this._pendingCompiles = keep;
@@ -5094,7 +5611,7 @@ vec3 f3Paper(vec2 q, float lift){
     const still = [];
     for(const r of this._pendingCompiles){
       let done = true;
-      try{ done = gl.getProgramParameter(r.prog, ext.COMPLETION_STATUS_KHR); }catch(e){ done = true; }
+      try{ done = gl.getProgramParameter(r.entry.prog, ext.COMPLETION_STATUS_KHR); }catch(e){ done = true; }
       if(done) this._finalizeCompile(r, true);
       else still.push(r);
     }
@@ -5110,24 +5627,26 @@ vec3 f3Paper(vec2 q, float lift){
   // コンパイル/リンク結果を確定してスロットへ適用 (deferred=非同期完了時: UI を再同期)
   _finalizeCompile(rec, deferred){
     const gl = this.gl;
-    const { slotKey, src, pp, fs, prog } = rec;
+    const { slotKey, entry } = rec;
+    const { src, pp, fs, prog } = entry;
     const slot = this.slots[slotKey];
     // 同期確定(deferred=false)のときは、拡張有効下でも完了を待ってから状態照会する
-    if(!deferred) this._awaitGLComplete(prog, true);
+    if(!entry.bindings && !deferred) this._awaitGLComplete(prog, true);
     // ここで初めてステータス照会 (parallel 拡張下では既に完了しているので非ブロック)
-    if(!gl.getProgramParameter(prog, gl.LINK_STATUS)){
+    if(!entry.bindings && !gl.getProgramParameter(prog, gl.LINK_STATUS)){
       let log = '';
       if(!gl.getShaderParameter(fs, gl.COMPILE_STATUS)) log = gl.getShaderInfoLog(fs);
       else log = gl.getProgramInfoLog(prog) || 'link error';
-      try{ gl.deleteShader(fs); gl.deleteProgram(prog); }catch(e){}
+      this._deleteSlotProgram(entry);
       slot.errors = Shader.remapErrors(log || 'compile error', pp.headerLines);
       if(!slot.prog) slot.ready = false;   // 旧 prog があれば描画は継続(直近の正常シェーダを維持)
       if(!slot.prog && !rec.editor && typeof CrashGuard !== 'undefined') CrashGuard.onCompileFail(slotKey);   // 描くものが無くなったスロット → 直前の正常な状態へ
       if(deferred && typeof UI !== 'undefined' && UI.showError) UI.showError(slot.errors);
       return false;
     }
-    gl.deleteShader(fs);
-    if(slot.prog) gl.deleteProgram(slot.prog);
+    if(fs){ gl.deleteShader(fs); entry.fs = null; }
+    if(slot._shaderProgram && slot._shaderProgram !== entry) this._cacheSlotProgram(slot._shaderProgram);
+    slot._shaderProgram = entry;
     slot.prog = prog;
     slot.src = src;
     slot._wdSrc = src;
@@ -5136,43 +5655,67 @@ vec3 f3Paper(vec2 q, float lift){
     slot.beatJump = !/_setBgTime|getBeat|iBeat\b|iBeatPhase|iBeatMode/.test(src);
     slot.gradMask = /@gradmask/.test(src);
     slot.bKey = /@bkey/.test(src);
+    slot.frame = /@frame\b/.test(src);   // フレームの visual: Slot B に置くと最前面に重ねる (_frameOverlayFbo)
     { const m = /@blendover\b[ \t]*(\w+)?/.exec(src); slot.blendOver = m ? (m[1] || true) : false; }   // 実 alpha の画素をブレンドモードに関わらず A の上へ合成 (リング等)。param 名つきは、その値が 0 のときだけ有効 (Paper を敷いたらブレンドを効かせる)
     slot.matte = (/@matte\s+(\w+)/.exec(src) || [])[1] || null;   // 3D FX 中に紙を透過で出せるシェーダの、紙の色の param 名
     slot.matteAlpha = /@mattealpha\b/.test(src);   // 3D Target = Object で深度ではなく透過で抜く (_matteFrame)
     { const m = /@mattepal\s+(\w+)\s+(\S+)/.exec(src);   // 組み込みパレットを持つシェーダ: パレット番号の param 名と、番号 1〜 の紙の色 (0 は @matte の色 param)
       slot.mattePal = m ? { name:m[1], papers:m[2].split(',').map(h=>[1, 3, 5].map(i=>parseInt(h.slice(i, i + 2), 16) / 255)) } : null; }
-    slot.params = pp.params;
+    // pp.params は工場値のまま保持する。保存値・ユーザーの既定値・UI の参照はその呼び出しだけのもの。
+    slot.params = pp.params.map(p => p.type === 'color'
+      ? { ...p, value:p.value.slice(), defaultValue:p.defaultValue.slice() } : { ...p });
     if(typeof App !== 'undefined' && App.applyShaderParamDefaults) App.applyShaderParamDefaults(slot);   // 保存済みシェーダ既定値を反映
     // 状態の復元 (opts.params): 保存した値を同名のパラメータへ戻す。
     // 非同期コンパイルでは、完了したここで初めて slot.params が新しいシェーダのものになる
     if(rec.params){
       for(const p of slot.params){
         const m = rec.params.find(x=>x.name===p.name);
-        if(m && (typeof m.value==='number' || Array.isArray(m.value))) p.value = ParamValues.shader(p, m.value);
+        if(m && Array.isArray(m.value)) p.value = m.value.slice();
+        else if(m && typeof m.value === 'number') p.value = ParamValues.shader(p, m.value);
       }
     }
+    // 保存スロットの控えはコンパイル完了時に反映。旧プリセットは直前の控えを引き継がない。
+    if(rec.params) App.restoreKdStyleParams(slot, rec.kdStyleParams);
     slot.errors = '';
     slot.ready = true;
     slot.format = pp.format;
-    slot.uniforms = {};
+    const firstUse = !entry.bindings;
+    if(firstUse) entry.bindings = this._slotProgramBindings(prog, pp.params);
+    Object.assign(slot, entry.bindings);
+    if(firstUse) this._warmSlotProgram(slot);
+    // 非同期完了時: パラメータ UI 等を新シェーダに再同期(loadPreset の初回 refresh は旧 params だったため)
+    //   (_pollCompiles が待ちのなくなった時点で 1 回だけ作り直す)
+    if(deferred && typeof UI !== 'undefined') UI._refreshAllPending = true;
+    // Draw フリーズ / Pause 中でも、コンパイル完了した新シェーダを 1 フレーム描画して切替を見せる
+    if(!rec.presetApply || this.paused || App._drawFrozen) this.forceRenderOnce();
+    return true;
+  },
+
+  _slotProgramBindings(prog, params){
+    const gl = this.gl;
+    const uniforms = {};
     const U = (n)=> gl.getUniformLocation(prog, n);
     for(const n of ['iResolution','iTime','iTimeDelta','iFrame','iMouse','iDate','iSampleRate',
                     'iChannel0','iChannel1','iChannel2','iChannel3',
                     'iBPM','iBeat','iBeatPhase','iEnergy','iAttack','iAttackEnv','iCrossfade','iBeatMode','iPan','iZoom',
                     'time','mouse','resolution','backbuffer','beat','uCosGrad','uCosPalette','uFFT','uBsodText','uSlotIsA','uSlotIsAReal','uFx3dMatte','iAudio','iAudioSeed','uGradStops[0]','uGradPos[0]','uGradN','uVjOs']){
-      slot.uniforms[n] = U(n);
+      uniforms[n] = U(n);
     }
-    slot.uniforms.iChannelResolution = U('iChannelResolution[0]');
-    slot.customLocs = {};
-    for(const p of pp.params) slot.customLocs[p.name] = U(p.name);
+    uniforms.iChannelResolution = U('iChannelResolution[0]');
+    const customLocs = {};
+    for(const p of params) customLocs[p.name] = U(p.name);
     // ドラッグで置く吹き出し: シェーダが uPlaced / uPlacedB / uPlacedN を宣言しているときだけ (S128 Uni Flash)
-    slot.placedLocs = { a: U('uPlaced[0]'), b: U('uPlacedB[0]'), n: U('uPlacedN') };
+    const placedLocs = { a: U('uPlaced[0]'), b: U('uPlacedB[0]'), n: U('uPlacedN') };
+    return { uniforms, customLocs, placedLocs };
+  },
+  _warmSlotProgram(slot){
+    const gl = this.gl;
     try{
       const fsrc = slot.fbos && slot.fbos[slot.fbIdx];
       if(fsrc){
         gl.bindFramebuffer(gl.FRAMEBUFFER, fsrc.fbo);
         gl.viewport(0, 0, 1, 1);
-        gl.useProgram(prog);
+        gl.useProgram(slot.prog);
         // 試し描きでも uniform を 0 のまま回さない (0 だと終わらないループを持つシェーダがある: S105 の uLayerRatio など)
         for(const p of slot.params){
           const loc = slot.customLocs[p.name]; if(!loc) continue;
@@ -5186,12 +5729,6 @@ vec3 f3Paper(vec2 q, float lift){
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       }
     }catch(e){ /* ウォームアップ失敗は致命的でない */ }
-    // 非同期完了時: パラメータ UI 等を新シェーダに再同期(loadPreset の初回 refresh は旧 params だったため)
-    //   (_pollCompiles が待ちのなくなった時点で 1 回だけ作り直す)
-    if(deferred && typeof UI !== 'undefined') UI._refreshAllPending = true;
-    // Draw フリーズ / Pause 中でも、コンパイル完了した新シェーダを 1 フレーム描画して切替を見せる
-    this.forceRenderOnce();
-    return true;
   },
 
   makeTexEmpty(){
@@ -5291,8 +5828,8 @@ vec3 f3Paper(vec2 q, float lift){
     if(u.iTimeDelta) gl.uniform1f(u.iTimeDelta, dt);
     if(u.iFrame) gl.uniform1i(u.iFrame, slotFrame);
     // iMouse / Sandbox mouse: M キーで拾う/拾わないをトグル(App.mouseCapture)。
-    // 拾う間は、そのスロットがアクティブなときだけ実マウスを反映(非アクティブ/OFFは最後の値で凍結)。
-    if(App.mouseCapture && slotKey === App.activeSlot){ slot._mouse = { x: App.mouse.x, y: App.mouse.y, dx: App.mouse.dx, dy: App.mouse.dy }; }
+    // 拾う間は、ステージ (A+B) 上の実マウスをそのまま両方のスロットへ反映 (OFF は最後の値で凍結)。
+    if(App.mouseCapture){ slot._mouse = { x: App.mouse.x, y: App.mouse.y, dx: App.mouse.dx, dy: App.mouse.dy }; }
     const m = slot._mouse || { x: 0, y: 0, dx: 0, dy: 0 };
     if(u.iMouse){
       const sx=tw/Math.max(1,this.FIXED_W), sy=th/Math.max(1,this.FIXED_H);
@@ -5415,6 +5952,8 @@ vec3 f3Paper(vec2 q, float lift){
   //   tex を渡すとそのテクスチャを深度として読む) を置く。
   KIND_DEPTH: {
     imgconstruct: ()=> (typeof ImageConstruct !== 'undefined') ? ImageConstruct : null,
+    svgvertex: ()=> (typeof SvgVertex !== 'undefined') ? SvgVertex : null,
+    photoshards: ()=> (typeof PhotoShards !== 'undefined') ? PhotoShards : null,
     photoplane: ()=> (typeof PhotoPlane !== 'undefined') ? PhotoPlane : null,
     shredder: ()=> (typeof Shredder !== 'undefined') ? Shredder : null,
     liquidpeel: ()=> (typeof LiquidPeel !== 'undefined') ? LiquidPeel : null,
@@ -5430,7 +5969,42 @@ vec3 f3Paper(vec2 q, float lift){
     aratanagara: ()=> (typeof Aratanagara !== 'undefined') ? Aratanagara : null,
     chrometype: ()=> (typeof ChromeType !== 'undefined') ? ChromeType : null,
     glitchtype: ()=> (typeof GlitchType !== 'undefined') ? GlitchType : null,
+    symtype: ()=> (typeof SymType !== 'undefined') ? SymType : null,
+    symjed: ()=> (typeof SymTypeKinds !== 'undefined') ? SymTypeKinds.symjed : null,
+    symdiag: ()=> (typeof SymTypeKinds !== 'undefined') ? SymTypeKinds.symdiag : null,
+    symposter: ()=> (typeof SymTypeKinds !== 'undefined') ? SymTypeKinds.symposter : null,
+    symlaff: ()=> (typeof SymTypeKinds !== 'undefined') ? SymTypeKinds.symlaff : null,
+    symcosmo: ()=> (typeof SymTypeKinds !== 'undefined') ? SymTypeKinds.symcosmo : null,
+    symacid: ()=> (typeof SymTypeKinds !== 'undefined') ? SymTypeKinds.symacid : null,
+    symtile: ()=> (typeof SymTypeKinds !== 'undefined') ? SymTypeKinds.symtile : null,
+    symcosmos: ()=> (typeof SymTypeKinds !== 'undefined') ? SymTypeKinds.symcosmos : null,
+    symedit: ()=> (typeof SymTypeKinds !== 'undefined') ? SymTypeKinds.symedit : null,
+    symatlas: ()=> (typeof SymTypeKinds !== 'undefined') ? SymTypeKinds.symatlas : null,
+    symscore: ()=> (typeof SymTypeKinds !== 'undefined') ? SymTypeKinds.symscore : null,
+    symblue: ()=> (typeof SymTypeKinds !== 'undefined') ? SymTypeKinds.symblue : null,
+    symflap: ()=> (typeof SymTypeKinds !== 'undefined') ? SymTypeKinds.symflap : null,
+    symgenko: ()=> (typeof SymTypeKinds !== 'undefined') ? SymTypeKinds.symgenko : null,
+    symgeo: ()=> (typeof SymTypeKinds !== 'undefined') ? SymTypeKinds.symgeo : null,
+    symcircle: ()=> (typeof SymTypeKinds !== 'undefined') ? SymTypeKinds.symcircle : null,
+    symtate: ()=> (typeof SymTypeKinds !== 'undefined') ? SymTypeKinds.symtate : null,
+    symscope: ()=> (typeof SymTypeKinds !== 'undefined') ? SymTypeKinds.symscope : null,
+    symhud: ()=> (typeof SymTypeKinds !== 'undefined') ? SymTypeKinds.symhud : null,
+    symlock: ()=> (typeof SymTypeKinds !== 'undefined') ? SymTypeKinds.symlock : null,
+    symseal: ()=> (typeof SymTypeKinds !== 'undefined') ? SymTypeKinds.symseal : null,
+    symradiant: ()=> (typeof SymTypeKinds !== 'undefined') ? SymTypeKinds.symradiant : null,
+    symtreat: ()=> (typeof SymTypeKinds !== 'undefined') ? SymTypeKinds.symtreat : null,
+    symjring: ()=> (typeof SymTypeKinds !== 'undefined') ? SymTypeKinds.symjring : null,
+    symjpol: ()=> (typeof SymTypeKinds !== 'undefined') ? SymTypeKinds.symjpol : null,
+    symjstar: ()=> (typeof SymTypeKinds !== 'undefined') ? SymTypeKinds.symjstar : null,
+    symjency: ()=> (typeof SymTypeKinds !== 'undefined') ? SymTypeKinds.symjency : null,
+    symjindex: ()=> (typeof SymTypeKinds !== 'undefined') ? SymTypeKinds.symjindex : null,
+    symjwall: ()=> (typeof SymTypeKinds !== 'undefined') ? SymTypeKinds.symjwall : null,
+    symvstack: ()=> (typeof SymTypeKinds !== 'undefined') ? SymTypeKinds.symvstack : null,
+    symvscroll: ()=> (typeof SymTypeKinds !== 'undefined') ? SymTypeKinds.symvscroll : null,
+    symvrain: ()=> (typeof SymTypeKinds !== 'undefined') ? SymTypeKinds.symvrain : null,
     tower4149: ()=> (typeof Tower4149 !== 'undefined') ? Tower4149 : null,
+    svgvertex: ()=> (typeof SvgVertex !== 'undefined') ? SvgVertex : null,
+    photoshards: ()=> (typeof PhotoShards !== 'undefined') ? PhotoShards : null,
     rhizome: ()=> (typeof Rhizome !== 'undefined') ? Rhizome : null,
     rzfan: ()=> (typeof RhizomeFan !== 'undefined') ? RhizomeFan : null,
     rzpacks: ()=> (typeof RhizomePacks !== 'undefined') ? RhizomePacks : null,
@@ -5552,6 +6126,11 @@ void main(){
   },
 
   composite(toDefault=true){
+    this._matteRestore = null;
+    try{ return this._compositeBody(toDefault); }
+    finally{ if(this._matteRestore){ this._matte = this._matteRestore.M; this._matteRestore = null; } }   // Material 専用の紙抜きで _matte を外すのは、この合成の間だけ
+  },
+  _compositeBody(toDefault=true){
     const gl = this.gl;
     if(this._fx3dHeight) this._fx3dHeight.valid = false;   // Material / Code に前フレームの H を渡さない
     // 本命の巨大合成シェーダが完成するまでは軽量フォールバックで描く (Windows/FXC はコンパイルに
@@ -5565,25 +6144,35 @@ void main(){
     if(M && M.depth && (!matteD || (M.slot === 'AB' && !matteD2))){
       this._matte = M.only ? Object.assign({}, M, { depth:false }) : null;
     }
+    // Color Slot = A / B: そのスロットの絵へ先に Color を掛け、合成とフレームの重ねはそれを読む
+    this._slotGraded = { A:this._slotColorGrade('A'), B:this._slotColorGrade('B') };
     // 中間 FBO (_finalFBO) に composite し、Post FX を順に掛けてから最後に画面へ blit
     this._ensureFinalFBO();
     gl.bindFramebuffer(gl.FRAMEBUFFER, this._finalFBO.fbo);
     gl.viewport(0, 0, this._finalFBO.w, this._finalFBO.h);
     gl.useProgram(P);
     gl.bindVertexArray(this.quadVAO);
-    const A = this.slots.A.fbos[this.slots.A.fbIdx ^ 1];
-    const B = this.slots.B.fbos[this.slots.B.fbIdx ^ 1];
+    const A = this._slotGraded.A || this.slots.A.fbos[this.slots.A.fbIdx ^ 1];
+    const B = this._slotGraded.B || this.slots.B.fbos[this.slots.B.fbIdx ^ 1];
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, A.tex);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, B.tex);
     const U = (n)=>gl.getUniformLocation(P, n);
+    // Audio / Pattern パス (_applyAudioPatternPost) が写す uniform は、本命の合成プログラムへ送った値をここで控える (getUniform は GPU 往復で遅い)
+    const rec = this._cuRec || (this._cuRec = { uOvM:[0,0], uFFT:0 }), own = P === this.compositeProg;
+    const uf = (n, v)=>{ gl.uniform1f(U(n), v); if(own) rec[n] = v; };
+    const ui = (n, v)=>{ gl.uniform1i(U(n), v); if(own) rec[n] = v; };
+    const u3 = (n, a, b, c)=>{ gl.uniform3f(U(n), a, b, c); if(own){ const r = rec[n] || (rec[n] = [0,0,0]); r[0] = a; r[1] = b; r[2] = c; } };
     gl.uniform1i(U('uA'), 0);
     gl.uniform1i(U('uB'), 1);
     gl.uniform1f(U('uMix'),       App.crossfade);
     const _showA = App.slotVisibleAmount ? App.slotVisibleAmount('A') : (App.slotVisible && App.slotVisible.A === false ? 0 : 1);
-    const _showB = (App.slotVisibleAmount ? App.slotVisibleAmount('B') : (App.slotVisible && App.slotVisible.B === false ? 0 : 1)) * (this._fx3dBMul == null ? 1 : this._fx3dBMul);
+    this._frameOv = this._frameOverlayFbo();   // フレームの visual (SYM TYPE / JED TYPE) が Slot B なら、合成から外して Color の直前に最前面へ重ねる
+    const _showB = this._frameOv ? 0 : (App.slotVisibleAmount ? App.slotVisibleAmount('B') : (App.slotVisible && App.slotVisible.B === false ? 0 : 1)) * (this._fx3dBMul == null ? 1 : this._fx3dBMul);
     gl.uniform1f(U('uShowA'),     _showA);
     gl.uniform1f(U('uShowB'),     _showB);
     { const bg = App.bgAColor(); gl.uniform3f(U('uBgColA'), bg[0], bg[1], bg[2]); }   // Slot A の背景色 (本命/フォールバック共通)
+    { const bt = this._slotGraded.A && this._bgAGraded; gl.uniform1i(U('uBgTexOn'), bt ? 1 : 0); gl.uniform1i(U('uBgTexA'), 7);
+      gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, bt ? bt.tex : null); gl.activeTexture(gl.TEXTURE0); }
     gl.uniform1i(U('uMatte'), (this._matte && P === this.compositeProg) ? ({ A:1, B:2, AB:3 })[this._matte.slot] : 0);
     // mode エンジン(FBO 独立描画)には user zoom/pan を合成段でテクスチャ適用 (shader は iZoom 済のため 1.0)
     { const modeSet = GL._modeZoomSet || (GL._modeZoomSet = new Set(App.modeStateKinds || []));
@@ -5603,10 +6192,10 @@ void main(){
     { const oa = this.slotOs(A), ob = this.slotOs(B); gl.uniform2f(U('uOsA'), oa[0], oa[1]); gl.uniform2f(U('uOsB'), ob[0], ob[1]); }
     gl.uniform1i(U('uBlendMode'), App.blendModeIdx());
     gl.uniform1i(U('uTransStyle'), App.transStyle || 0);
-    gl.uniform1f(U('uTime'),      (this.postClock != null ? this.postClock : this.clock));   // Post FX は D フリーズ中も進む時計
-    gl.uniform1f(U('uBeat'),      BPM.beatCount());
-    gl.uniform1f(U('uBeatPhase'), BPM.beatPhase());
-    gl.uniform1i(U('uBeatMode'),  App.beatMode === 'beat' ? 1 : 0);
+    uf('uTime',      (this.postClock != null ? this.postClock : this.clock));   // Post FX は D フリーズ中も進む時計
+    uf('uBeat',      BPM.beatCount());
+    uf('uBeatPhase', BPM.beatPhase());
+    ui('uBeatMode',  App.beatMode === 'beat' ? 1 : 0);
     gl.uniform2f(U('uRes'),       this.canvas.width, this.canvas.height);
     const pRaw = App.post || {};
     const p = App.effectivePost ? App.effectivePost(pRaw) : pRaw;
@@ -5615,7 +6204,7 @@ void main(){
     p.fbAdd = fbMode==='add' ? fbAmount : 0;
     p.fbMultiply = fbMode==='multiply' ? fbAmount : 0;
     p.fbResidue = fbMode==='residue' ? fbAmount : 0;
-    if(this._activeFbMode!==fbMode){
+    if(this._activeFbMode!==fbMode && !this._stagePass){   // 仮置きのプレビューでは、出力側の残像の履歴を消さない
       if(this._fbTrail){ this._fbTrail.count=0; this._fbTrail.head=-1; }
       this._activeFbMode=fbMode;
     }
@@ -5631,16 +6220,16 @@ void main(){
     // Audio (Scan Hit / Shockwave / Pixel Expl / Mosaic / Shake / Flash / Strobe) と Pattern (Slice / Mondrian / Rings / Voxel) は
     //   合成では掛けず、3D 段のあとの _applyAudioPatternPost で掛ける (3D で折れた・吸い込まれた絵に乗る)。ここでは 0 を送る
     gl.uniform1f(U('uAScan'),  0);
-    { const c = this._fxLineRGB || [1,1,1]; gl.uniform3f(U('uFxLineCol'), c[0], c[1], c[2]); gl.uniform1f(U('uFxLineOn'), this._fxLineOn ? 1 : 0); }
+    { const c = this._fxLineRGB || [1,1,1]; u3('uFxLineCol', c[0], c[1], c[2]); uf('uFxLineOn', this._fxLineOn ? 1 : 0); }
     gl.uniform1f(U('uAStrobe'),  0);
     gl.uniform1f(U('uAShock'),   0);
     gl.uniform1f(U('uAExplode'), 0);
     // Slit-scan(時間差スライス)は _applySlitScan で適用(履歴バッファ使用)。ここでは何もしない。
-    gl.uniform1f(U('uOnset'),     (typeof Audio!=='undefined') ? (Audio.onset||0) : 0);
-    gl.uniform1f(U('uAttack'),    (typeof Audio!=='undefined') ? (Audio.attack||0) : 0);
-    gl.uniform1f(U('uHit'),       (typeof Audio!=='undefined') ? (Audio.hit||0) : 0);
-    gl.uniform1f(U('uHitSeed'),   (typeof Audio!=='undefined') ? (Audio.hitSeed||0) : 0);
-    if(this.audioTex){ gl.activeTexture(gl.TEXTURE0 + 5); gl.bindTexture(gl.TEXTURE_2D, this.audioTex); gl.uniform1i(U('uFFT'), 5); }
+    uf('uOnset',     (typeof Audio!=='undefined') ? (Audio.onset||0) : 0);
+    uf('uAttack',    (typeof Audio!=='undefined') ? (Audio.attack||0) : 0);
+    uf('uHit',       (typeof Audio!=='undefined') ? (Audio.hit||0) : 0);
+    uf('uHitSeed',   (typeof Audio!=='undefined') ? (Audio.hitSeed||0) : 0);
+    if(this.audioTex){ gl.activeTexture(gl.TEXTURE0 + 5); gl.bindTexture(gl.TEXTURE_2D, this.audioTex); ui('uFFT', 5); }
     gl.uniform1f(U('uScn'),       p.scn);
     gl.uniform1f(U('uGrn'),       p.grn);
     gl.uniform1f(U('uTexN'),      p.texNoise || 0);
@@ -5664,16 +6253,11 @@ void main(){
     gl.uniform1f(U('uBKeyWhite'), this.slots.B.bKeyWhite ? 1.0 : 0.0);   // ribbon 等を Slot B で白キー透過
     gl.uniform1f(U('uBlm'),       p.blm);
     gl.uniform1f(U('uSlice'),     0);
-    { // Slice / Rings の詳細 (生の値 0..1。Pattern パスが合成から写す)
-      const rv = (k, d)=>{ const x = +(App.post || p || {})[k]; return Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : d; };
-      gl.uniform1f(U('uSliceLine'), rv('sliceLine', 0.5));
-      gl.uniform1f(U('uSliceCount'), rv('sliceCount', 0.5));
-      gl.uniform1f(U('uSliceMove'), rv('sliceMove', 0.5));
-      gl.uniform1f(U('uSliceAngle'), rv('sliceAngle', 0));
-      gl.uniform1f(U('uRingsLine'), rv('ringsLine', 0.5));
-      gl.uniform1f(U('uRingsCount'), rv('ringsCount', 0.5));
-      gl.uniform1f(U('uRingsTwist'), rv('ringsTwist', 0.5));
-      gl.uniform1f(U('uRingsWobble'), rv('ringsWobble', 0.5));
+    { // Pattern の共通の値と Rings の詳細 (生の値 0..1。Pattern パスが合成から写す)
+      const pv = this.patVals();
+      uf('uPatLine', pv.line); uf('uPatVar', pv.vari); uf('uPatCount', pv.count); uf('uPatMove', pv.move); uf('uPatAngle', pv.angle);
+      const x = +(App.post || p || {}).ringsTwist;
+      uf('uRingsTwist', Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : 0.5);
     }
     gl.uniform1f(U('uSplit'),     0);
     gl.uniform1f(U('uMosaic'),    0);
@@ -5690,7 +6274,7 @@ void main(){
     gl.uniform1f(U('uSpecWarp'),  0);
     gl.uniform1f(U('uZoomPump'),  0);
     gl.uniform1f(U('uShatter'),   0);
-    gl.uniform1f(U('uEnergy'),    (typeof Audio!=='undefined') ? (Audio.energy||0) : 0);
+    uf('uEnergy',    (typeof Audio!=='undefined') ? (Audio.energy||0) : 0);
     // 3D 段のあとの Audio / Pattern パスへ渡す値
     this._apVals = { uAScan: p.aScan || 0, uAStrobe: p.aStrobe || 0, uAShock: p.aShock || 0, uAExplode: p.aExplode || 0,
       uSlice: p.slice || 0, uSplit: p.split || 0, uMosaic: p.mosaic || 0, uShake: p.shake || 0,
@@ -5704,13 +6288,15 @@ void main(){
       this._apVals.uAPopLine = Number.isFinite(+raw.aPopLine) ? +raw.aPopLine : 0.5;
       this._apVals.uAPopShade = Number.isFinite(+raw.aPopShade) ? +raw.aPopShade : 0.5;
       this._apVals.uAPopSpin = Number.isFinite(+raw.aPopSpin) ? +raw.aPopSpin : 0.5;
+      this._apVals.uAPopSizeVar = Number.isFinite(+raw.aPopSizeVar) ? Math.max(0, Math.min(2, +raw.aPopSizeVar)) : 1;
+      this._apVals.uAPopSidesVar = Number.isFinite(+raw.aPopSidesVar) ? Math.max(0, Math.min(1, +raw.aPopSidesVar)) : 0;
     }
     gl.uniform1f(U('uClarity'),   p.clarity || 0);
     gl.uniform1f(U('uDenoise'),   _safe ? 0 : (p.denoise || 0));
     gl.uniform1f(U('uDeband'),    _safe ? 0 : (p.deband || 0));
     gl.uniform1i(U('uGradMask'),  this._gradInComposite() ? 1 : 0);
     // Obj (Relief / Watercolor / Impasto / Chrome / Gloss のサブパラメータ): A BG が色でも物体 (A BG でない所) だけに掛ける。合成の alpha を中身の割合にして各パスのあとで戻す
-    this._matObj = (!_safe && !this._matte && App.slotABg !== 'none' && p) ? Object.keys(this.MAT_OBJ_KEYS).filter(k=>(+p[k] || 0) > 0.001 && (p[this.MAT_OBJ_KEYS[k]] == null || +p[this.MAT_OBJ_KEYS[k]] >= 0.5)) : [];
+    this._matObj = (!_safe && !this._matte && App.slotABg !== 'none' && p) ? Object.keys(this.MAT_OBJ_KEYS).filter(k=>((+p[k] || 0) > 0.001 || (k === 'boltz' && this._boltzRunning)) && (p[this.MAT_OBJ_KEYS[k]] == null || +p[this.MAT_OBJ_KEYS[k]] >= 0.5)) : [];
     gl.uniform1i(U('uABgClear'),  (App.slotABg === 'none' || this._matObj.length) ? (this.slots.A.kind === 'none' ? 2 : 1) : 0);
     this._abgKeep = !_safe && !this._matte && ((App.slotABg === 'none' && this.MATTE_KEEP_KEYS.some(k=>(+(p && p[k]) || 0) > 0.001)) || this._matObj.length > 0);
     gl.uniform1i(U('uABgKeepA'),  this._abgKeep ? 1 : 0);
@@ -5766,11 +6352,27 @@ void main(){
       if(M.only){
         const MO = this._matteOtherTarget(this._finalFBO.w, this._finalFBO.h);
         const sl = U(M.slot === 'A' ? 'uShowA' : 'uShowB'), sv = M.slot === 'A' ? _showA : _showB;
+        // 3D Slot = A: A の中身だけを透明に差し替え、A BG のベタの上に B を重ねる (3D にした A の後ろに A BG を残す)。A BG = None / A が隠れているときは A ごと外す
+        const abg = M.slot === 'A' && !M.hidden && App.slotABg !== 'none';
         gl.uniform1i(U('uMatteDepth'), 0);
-        gl.uniform1f(sl, 0);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, MO.fbo);
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
-        gl.uniform1f(sl, sv);
+        if(abg){
+          if(!this._clearTex){
+            this._clearTex = gl.createTexture();
+            gl.bindTexture(gl.TEXTURE_2D, this._clearTex);
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+          }
+          gl.activeTexture(gl.TEXTURE0);
+          const texA = gl.getParameter(gl.TEXTURE_BINDING_2D);
+          gl.bindTexture(gl.TEXTURE_2D, this._clearTex);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, MO.fbo);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+          gl.bindTexture(gl.TEXTURE_2D, texA);
+        } else {
+          gl.uniform1f(sl, 0);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, MO.fbo);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+          gl.uniform1f(sl, sv);
+        }
       }
       gl.uniform1i(U('uMatte'), mi);
       gl.uniform1i(U('uMatteDepth'), M.depth ? 1 : (M.hidden ? 4 : 3));
@@ -5791,26 +6393,40 @@ void main(){
     //   0) 合成シェーダ: Auto Map・Rain・Mondrian/Rings・Voxel ほか (Grad Map は @gradmask シェーダだけここ)
     //   1) Water → Boltzmann
     //   2) マチエール: Relief → Bleed → Impasto → Chrome → Gloss
-    //   2.5) IMAGON (Overlay の筆跡)
     //   3.5) 3D FX: Build = Extrude (H) → Slicer → Photos → Layers → Box → Blinds → Diorama → Points → 形 (Tunnel / Globe)
     //        Chain = Extrude → Photos → Slicer → Layers → Diorama → Points → Box → Blinds → Tunnel → Gravity → Globe
-    //   4) 3D 段 (折り紙系): Origami → Kaiser (+ Roll) → Passage → Uzumaki → Needle → Gravity (最後)
-    //      Gravity は Needle / Origami / Kaiser / Roll / Uzumaki / Globe のどれかと一緒のときは、3D FX の段でなく統合パスの最後に掛かる
-    //   4.5) Pattern (Slice / Mondrian / Rings / Voxel)
-    //   5) Glitch 段: Slit-scan → Barcode → Datamosh
-    //   6) Lens 段: Mirror → Pixelate → Chroma Ab
-    //   7) Twist → FB Add/Multiply
-    //   8) FXAA → Unsharp → Sharpen → Crisp → Shock → Outline → Hatching → Ink Bleed → Dither Blur → Ring Blur → Gaussian → Film Blur
-    //   9) Pollock → FB Residue (動いた輪郭を残す)
-    //   9.5) Audio: Scan Hit / Shockwave / Pixel Expl / Mosaic / Shake / Flash / Strobe / Spectrum Warp / Bass Zoom-Pump / Freeze-Shatter / Pop Up → RGB → Shards → Waveform → Pixelsort
-    //   9.6) Tone: ディザ / 網点 / 線 (Color の直前。Grad Map で再彩色できる)
+    //   4) 3D 段 (折り紙系): Origami → Drape (+ Page Curl) → Passage → Uzumaki → Needle → Gravity (最後)
+    //      Gravity は Needle / Origami / Drape / Page Curl / Uzumaki / Globe のどれかと一緒のときは、3D FX の段でなく統合パスの最後に掛かる
+    //   4.2) フレームの visual (Slot B の SYM TYPE / JED TYPE) を最前面に
+    //   4.5〜9.6) 2D の欄 (固定順)
+    //   Glitch: Pattern (Slice / Mondrian / Rings / Voxel) → Slit-scan → Barcode → Datamosh → Lens (Mirror → Pixelate → Chroma Ab) → Twist
+    //   → FB Add/Multiply (固定)
+    //   → Blur: FXAA → Shock → Gloss Smooth → Contour Ink → Unsharp → Sharpen → Crisp → Outline → Ink (Hatching → Ink Bleed) → Dither Blur → Ring Blur → Gaussian → Film Blur
+    //   → Pollock → FB Residue (動いた輪郭を残す) → FB のトレイルの取り込み (固定)
+    //   → Novel → Tone: ディザ / 網点 / 線 (Grad Map で再彩色できる)
+    //   → Audio: Scan Hit / Shockwave / Pixel Expl / Mosaic / Shake / Flash / Strobe / Spectrum Warp / Bass Zoom-Pump / Freeze-Shatter / Pop Up → RGB → Shards → Waveform → Pixelsort
     //  10) Color: Gamma → Bri → Con → Sat → Vibrance → Grad Map → Hue → Posterize → Vignette → Invert
-    //  11) プリセット切替トランジション (最後): 旧の最終画面と新の最終画面を混ぜる
+    //  11) プリセット切替トランジション: 旧の最終画面と新の最終画面を混ぜる
+    //  12) IMAGON (最後): 筆跡を上描き
 
     // Material 段 (Water〜Gloss) は、紙抜きのフレーム (物体だけを alpha で 3D 段へ運ぶ) と A BG = None (透過) のときは alpha 0 の所に掛けない: 段の前の alpha を控え、段のあとで戻す
+    // Boltzmann Obj だけで紙抜きにしたフレーム (3D FX なし): 物体の形 (alpha) を控えてから背景を敷き、紙抜きをここで終える (この先は普通の不透明なフレーム)。
+    //   背景 = 深度で抜いたフレームは抜かない元の絵 (_matteFlat) / 透過で抜いたフレームは紙の色 (シェーダの背景色・エンジンの背景色)。
+    //   Boltzmann は背景込みの絵に掛け、あとで物体の形の外だけを掛ける前の絵へ戻す (背景を抜いたまま掛けると、物体の内側へ黒が流れ込む)
+    const _mo = !_safe && !!this._matte && !!this._matteMatOnly;
+    if(_mo){
+      const M = this._matte;
+      this._matteKeepBegin();
+      this._fx3dBgUnder((M.depth && this._matteFlat) ? this._matteFlat.tex : this._paperTex(M.paper()));
+      this._matteRestore = { M };
+      this._matte = null;
+    }
     const _mk = !_safe && ((!!this._matte && this.MATTE_KEEP_KEYS.some(k=>(+(p && p[k]) || 0) > 0.001)) || (!!this._abgKeep && !(this._matObj && this._matObj.length)));
-    const _ob = (!_safe && this._matObj && this._matObj.length) ? this._matObj : null;   // Obj: 段の前の alpha (中身の割合) を控え、各パスの直前の絵を背景の色として戻す
-    if(_ob) this._matteKeepBegin();
+    // Obj: 段の前の alpha (中身の割合) を控え、各パスの直前の絵を背景の色として戻す
+    //   Boltzmann Obj の紙抜き (_mo) では、背景を敷く前に控えた物体の形 (_mkSrc) を、あとの Material の Obj にも使う
+    const _ob = (!_safe && this._matObj && this._matObj.length) ? this._matObj
+      : (_mo ? (a=>a.length ? a : null)(Object.keys(this.MAT_OBJ_KEYS).filter(k=>k !== 'boltz' && (+p[k] || 0) > 0.001 && (p[this.MAT_OBJ_KEYS[k]] == null || +p[this.MAT_OBJ_KEYS[k]] >= 0.5))) : null);
+    if(_ob && !_mo) this._matteKeepBegin();
     const _obRun = (k, fn)=>{ const on = _ob && _ob.includes(k); if(on) this._matteKeepPre(); fn(); if(on) this._matteKeepEnd(true, true); };
     if(_mk) this._matteKeepBegin();
     // 1) Water (Ballpoint Sketch) / Boltzmann
@@ -5819,7 +6435,8 @@ void main(){
       SketchFX.apply(gl, this._finalFBO, p.sketch, sketchPost);
       gl.viewport(0, 0, this._finalFBO.w, this._finalFBO.h);
     }
-    this._applyBoltzmannFinal(p);
+    if(_mo){ this._matteKeepPre(); this._applyBoltzmannFinal(p); this._matteKeepEnd(true, true); }
+    else _obRun('boltz', ()=>this._applyBoltzmannFinal(p));   // Obj: 物体 (透過していない所) だけに掛け、背景は直前の絵のまま
 
     // 2) マチエール系
     _obRun('sdfChrome', ()=>this._applyReliefPost(p, _safe));
@@ -5828,15 +6445,12 @@ void main(){
     _obRun('chrome',    ()=>this._applyChromePost(p, _safe));
     _obRun('gloss',     ()=>this._applyGlossPost(p, _safe));
     if(_mk) this._matteKeepEnd(!this._matte);
-    this._applyNovelPost(p, _safe);   // 小説化 (3D FX の前 = 紙の柄として一緒に折れる)
-
-    this._applyImagonPost();    // IMAGON (Overlay) の筆跡を上描き (以降の Post FX・最後の Color 段が筆跡にも掛かる)
 
     // 3.5) 3D FX: Stack の順で処理。Build は最後の分け方の頂点へ球 / 筒を掛ける。Needle / 折りも既存の直接フックを使う
     this._fx3dBgPrep(p, _safe);   // 3D 段の背景 (3D BG: Auto = 元の画面をぼかして沈めた絵 / Color = Params の背景色)
     this._apply3dFx(p, _safe);
 
-    // 4) 3D 段 (Needle → Origami → Kaiser)。2つ以上有効なら統合パスで頂点ごと重ねがけ。
+    // 4) 3D 段 (Needle → Origami → Drape)。2つ以上有効なら統合パスで頂点ごと重ねがけ。
     // 3D のまま掛けているフレーム (g > 0) は、折りを対象スロットの頂点で掛け済み。画面段の折りは飛ばす
     // 切り替わり (_blend) のフレームは、_finalFBO の平面の絵を平面方式と同じ折りで折り、そこへ 3D の絵を重ねる
     const _fx3dDone = (!!this._fx3dFrame && !_blend) || !!this._fx3dPostFold;   // 3D FX の段で物体へ折りを掛け済みなら画面段の折りは飛ばす
@@ -5853,38 +6467,20 @@ void main(){
     this._applyUzumakiPost(p, _safe);   // 渦巻き展開 (折り紙系と同じ幾何変形枠)
     if(this._matte) this._fx3dBgNeed = true;   // 紙抜き中は、どの段も描かなかったフレームでも紙を敷く (alpha 0 の紙を画面へ出さない)
     this._fx3dBgUnder();                // 折り系 / Uzumaki が抜いた背景 (alpha < 1) に 3D BG を敷く
-    this._applyAudioPatternPost(p, _safe, 'pattern');   // 4.5) Pattern: 3D 段のあと (3D で折れた・吸い込まれた絵に乗る)
-
-    // 5) Glitch 段: 折った結果にグリッチを掛ける (Slit-scan → Barcode → Datamosh。Waveform / Pixelsort は Audio 段)
-    this._applySlitScan(p, _safe);
-    this._applyBarcodePost(p, _safe);
-    this._applyGlitchTrail(p);
-
-    // 6) Lens 段: Mirror → Pixelate → Chroma Ab (全 0 / Off ならパスごとスキップ)
-    this._applyLensPost(p && p.aRgb ? Object.assign({}, p, { aRgb: 0 }) : p, _safe);   // Audio の RGB は Tone の直前の Audio 段で掛ける
-
-    // 7) Twist / Feedback (折った結果ごとうねらせ、トレイルを残す)
-    this._applyTwistPost(p, _safe);
+    // 3D 仕上げ (Finish): 3D 段の最後の 1 回。折り系 (画面段) / Uzumaki / Passage / Gravity の統合パスが深度とずれる絵にしたときは掛けない
+    this._applyFx3dFinish(p, _safe, (!_fx3dDone && (['origami', 'kaiser', 'kaiserOld', 'fx3dRoll'].some(k=>(+(_pF && _pF[k]) || 0) > 0.001) || this._gravFold > 0))
+      || (+(p && p.uzumaki) || 0) > 0.001 || (+(p && p.river) || 0) > 0.001);
+    this._apply2dUnit('glitch', p, _safe);
     this._applyFeedbackBlend(p, _safe);
-
-    // 8) 仕上げの線とブラー (FXAA → Outline → Ink Bleed → Dither Blur → Ring Blur → Gaussian → Film Blur)
-    if(App.post && App.post.fxaa){ this._applyFXAA(); }
-    this._applyUnsharpPost(p, _safe);
-    this._applySharpPosts(p, _safe);   // Sharpen (CAS) → Crisp (ラプラシアン) → Shock (ショックフィルタ)
-    this._applyOutlinePost(p, _safe);
-    this._applyHatchPost(p, _safe);      // Hatching (形に沿うストローク + 紙質感)。Outline のあと、Ink Bleed の前
-    this._applyInkBleedPost(p, _safe);
-    this._applyDitherPost(p, _safe);
-    this._applyRingBlurPost(p, _safe);    // Ring Slice と同じ同心円の帯ごとの回転ブラー
-    this._applyGaussianPost(p, _safe);
-    this._applyFilmBlurPost(p, _safe);
+    this._apply2dUnit('blur', p, _safe);
 
     // 9) Pollock の上から動きの残像を重ねる
     this._applyPollockFinal(p, _safe);
     this._applyFbResiduePost(p, _safe);
 
     // Feedback トレイル: 個別の時刻の絵を最大12枚保持する。
-    if(!_safe && p && (Math.max(p.fbAdd || 0,p.fbMultiply || 0) > 0.001)){
+    if(this._stagePass){ /* 仮置きのプレビュー: 出力側の FB トレイルに触れない */ }
+    else if(!_safe && p && (Math.max(p.fbAdd || 0,p.fbMultiply || 0) > 0.001)){
       const w = this._finalFBO.w, h = this._finalFBO.h;
       const ew=Math.max(2,Math.ceil(w*0.5)), eh=Math.max(2,Math.ceil(h*0.5));
       if(!this._fbTrail || this._fbTrail.w !== ew || this._fbTrail.h !== eh){
@@ -5899,20 +6495,12 @@ void main(){
       this._fbTrail = null;
     }
 
-    // 9.5) Audio 段 (Tone の直前): 音・拍で画面を揺らす / 光らせる / 割る。FB のトレイルは上で採り終えているので、残像には入らない
-    this._applyAudioPatternPost(p, _safe, 'audio');   // Scan Hit / Shockwave / Pixel Expl / Mosaic / Shake / Flash / Strobe / Spectrum Warp / Bass Zoom-Pump / Freeze-Shatter / Pop Up
-    if(p && (+p.aRgb || 0) > 0) this._applyLensPost({ chr: 0, pix: 0, mir: 0, aRgb: p.aRgb }, _safe);   // RGB (音量で色収差)
-    this._applyShardsPost(p, _safe);
-    this._applyWaveformPost(p, _safe);
-    if(typeof PixelSortFX !== 'undefined' && p && (p.pixsort || 0) > 0.001 && !(App.safeMode)){
-      const psHit = (typeof Audio !== 'undefined') ? (Audio.hit || 0) : 0;
-      const psTime = this.clock || 0;
-      PixelSortFX.apply(gl, this._finalFBO, p.pixsort, psHit, psTime);
-      gl.viewport(0, 0, this._finalFBO.w, this._finalFBO.h);
-    }
+    this._apply2dUnit('tone', p, _safe);
+    this._apply2dUnit('audio', p, _safe);
 
-    // 9.6) Tone: Audio で変形した画面を印刷調にする。FB へは焼き込まず、Color で一度だけ色付けする
-    this._applyTonePost(p, _safe);
+    // 9.5) フレームの visual (Slot B の SYM TYPE / JED TYPE) を最前面に重ねる。Color の直前 = 3D 段と 2D の欄 (Glitch・FB・Blur・Pollock・Novel / Tone・Audio) は
+    //      掛けず (折れない・残像に入らない)、このあとの Color・プリセット切替だけを掛ける
+    this._drawFrameOverlay();
 
     // 10) Color 段。@gradmask / A BG = None の Grad Map は従来どおり合成段で適用済み
     this._applyFinalColorGrade();
@@ -5920,6 +6508,9 @@ void main(){
     // 11) プリセット切替トランジション (最後)。旧の画面 (snapFinal) は前のフレームの最終画面 = 3D FX も Color も掛け終わった絵なので、
     //     新の最終画面とそのまま混ぜる (3D FX より前で混ぜると、切替中だけ旧の画面に 3D FX と Color が二重に掛かっていた)
     this._applyPresetTrans();
+
+    // 12) IMAGON (Overlay) の筆跡を最後に上描き (2026-11-30〜。筆が拾う絵も全部掛け終わった画面。筆跡には FX・Color・プリセット切替を掛けない)
+    this._applyImagonPost();
 
     // _finalFBO → default FB に blit (toDefault=true のとき)
     if(toDefault){
@@ -5935,7 +6526,159 @@ void main(){
     }
   },
 
+  // 3D 段のあとの 2D の欄を 1 つ掛ける
+  _apply2dUnit(name, p, safe){
+    const gl = this.gl;
+    switch(name){
+      case 'glitch': {  // Glitch: Pattern (Slice → Mondrian → Rings。3D で折れた・吸い込まれた絵に乗る → Slit-scan) → Barcode → Datamosh → Lens (Mirror → Pixelate → Voxel → Chroma Ab) → Twist
+        this._applyAudioPatternPost(p, safe, 'pattern');
+        this._applySlitScan(p, safe);
+        this._applyBarcodePost(p, safe);
+        this._applyGlitchTrail(p);
+        const lens = p && p.aRgb ? Object.assign({}, p, { aRgb: 0 }) : p;   // Audio の RGB は Audio で掛ける
+        if(!safe && p && (+p.voxel || 0) > 0.001){   // Voxel は Pixelate と Chroma Ab のあいだ (Lens を 2 回に分ける)
+          this._applyLensPost(Object.assign({}, lens, { chr: 0 }), safe);
+          this._applyAudioPatternPost(p, safe, 'voxel');
+          this._applyLensPost({ chr: lens.chr, pix: 0, mir: 0 }, safe);
+        } else this._applyLensPost(lens, safe);
+        this._applyTwistPost(p, safe);
+        break; }
+      case 'blur':      // Blur: FXAA → Shock → Gloss Smooth → Contour Ink → Unsharp → Sharpen → Crisp → Outline → Ink (Hatching → Ink Bleed) → Dither Blur → Ring Blur → Gaussian → Film Blur
+        if(App.post && App.post.fxaa){ this._applyFXAA(); }
+        this._applyShockPost(p, safe);
+        this._applySurfaceFinish(p, safe);   // Gloss Smooth → Contour Ink
+        this._applyUnsharpPost(p, safe);
+        this._applySharpPosts(p, safe);      // Sharpen → Crisp
+        this._applyOutlinePost(p, safe);
+        this._applyHatchPost(p, safe);      // Hatching (形に沿うストローク + 紙質感)。Outline のあと、Ink Bleed の前
+        this._applyInkBleedPost(p, safe);
+        this._applyDitherPost(p, safe);
+        this._applyRingBlurPost(p, safe);    // Ring Slice と同じ同心円の帯ごとの回転ブラー
+        this._applyGaussianPost(p, safe);
+        this._applyFilmBlurPost(p, safe);
+        break;
+      case 'audio':     // Audio: 音・拍で画面を揺らす / 光らせる / 割る。FB のトレイルの取り込みより後なので残像には入らない
+        this._applyAudioPatternPost(p, safe, 'audio');   // Scan Hit / Shockwave / Pixel Expl / Mosaic / Shake / Flash / Strobe / Spectrum Warp / Bass Zoom-Pump / Freeze-Shatter / Pop Up
+        if(p && (+p.aRgb || 0) > 0) this._applyLensPost({ chr: 0, pix: 0, mir: 0, aRgb: p.aRgb }, safe);   // RGB (音量で色収差)
+        this._applyShardsPost(p, safe);
+        this._applyWaveformPost(p, safe);
+        if(typeof PixelSortFX !== 'undefined' && p && (p.pixsort || 0) > 0.001 && !(App.safeMode)){
+          const psHit = (typeof Audio !== 'undefined') ? (Audio.hit || 0) : 0;
+          const psTime = this.clock || 0;
+          PixelSortFX.apply(gl, this._finalFBO, p.pixsort, psHit, psTime);
+          gl.viewport(0, 0, this._finalFBO.w, this._finalFBO.h);
+        }
+        break;
+      case 'tone':      // Novel (小説化: 画面を字で描き直す) → Tone (印刷調: ディザ / 網点 / 線。Color で一度だけ色付けする)
+        this._applyNovelPost(p, safe);
+        this._applyTonePost(p, safe);
+        break;
+    }
+  },
+  // フレームの visual: Slot B が SYM TYPE / JED TYPE (SymTypeKinds) で表示中なら、その出力の FBO
+  _frameOverlayFbo(){
+    const s = this.slots && this.slots.B;
+    if(!s || !s.fbos) return null;
+    const isFrame = (typeof SymTypeKinds !== 'undefined' && SymTypeKinds[s.kind]) || (s.kind === 'shader' && s.frame);   // SYM / JED、または @frame のシェーダ
+    if(!isFrame) return null;
+    if((App.slotVisibleAmount ? App.slotVisibleAmount('B') : 1) <= 0) return null;
+    return (this._slotGraded && this._slotGraded.B) || s.fbos[s.fbIdx ^ 1] || null;
+  },
+  // @frame のシェーダ (乗算前のアルファ) なら 1、SYM / JED (乗算済み) なら 0
+  _frameOvPremul(){ const s = this.slots && this.slots.B; return (s && s.kind === 'shader' && s.frame) ? 1 : 0; },
+  // 最前面に重ねる (乗算済みのアルファ。濃さ = B の表示 × クロスフェード = 合成で透過のある B を重ねるときと同じ)。
+  //   Blend が Mix 以外なら、合成と同じく不透明な画素 (字・線) にだけそのブレンドを掛け、半透明の画素は上へ重ねる
+  _drawFrameOverlay(){
+    const f = this._frameOv, F = this._finalFBO, gl = this.gl;
+    if(!f || !F) return;
+    const k = Math.max(0, Math.min(1, +App.crossfade || 0)) * (App.slotVisibleAmount ? App.slotVisibleAmount('B') : 1);
+    if(k <= 0) return;
+    if(!this._frameOvProg){
+      const mk = (t, src)=>{ const sh = gl.createShader(t); gl.shaderSource(sh, src); gl.compileShader(sh); return sh; };
+      const p = gl.createProgram();
+      gl.attachShader(p, mk(gl.VERTEX_SHADER, '#version 300 es\nout vec2 vUv;\nvoid main(){ vec2 q = vec2((gl_VertexID<<1)&2, gl_VertexID&2); vUv = q; gl_Position = vec4(q*2.0-1.0, 0.0, 1.0); }'));
+      gl.attachShader(p, mk(gl.FRAGMENT_SHADER, '#version 300 es\nprecision highp float;\nin vec2 vUv; out vec4 o;\nuniform sampler2D uT;\nuniform vec2 uOs;\nuniform float uK;\nuniform float uPremul;\nvoid main(){ vec4 s = texture(uT, (vUv - 0.5)/(1.0 + uOs) + 0.5); if(uPremul > 0.5) s.rgb *= s.a; o = s*uK; }'));
+      gl.linkProgram(p);
+      if(!gl.getProgramParameter(p, gl.LINK_STATUS)){ console.warn('[frameOverlay]', gl.getProgramInfoLog(p)); this._frameOvProg = { bad:true }; return; }
+      this._frameOvProg = { p, uT:gl.getUniformLocation(p, 'uT'), uOs:gl.getUniformLocation(p, 'uOs'), uK:gl.getUniformLocation(p, 'uK'), uPremul:gl.getUniformLocation(p, 'uPremul'), vao:gl.createVertexArray() };
+    }
+    const P = this._frameOvProg; if(P.bad) return;
+    const mi = App.blendModeIdx ? App.blendModeIdx() : 0;
+    if(mi !== 0 && this._drawFrameOverlayBlend(f, F, k, mi)) return;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, F.fbo); gl.viewport(0, 0, F.w, F.h);
+    gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(P.p);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, f.tex); gl.uniform1i(P.uT, 0);
+    const o = this.slotOs(f); gl.uniform2f(P.uOs, o[0], o[1]); gl.uniform1f(P.uK, k);
+    gl.uniform1f(P.uPremul, this._frameOvPremul());   // @frame のシェーダは乗算前のアルファなので乗算済みへ直す
+    gl.bindVertexArray(P.vao); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.bindVertexArray(null);
+    gl.disable(gl.BLEND);
+    gl.bindTexture(gl.TEXTURE_2D, null); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  },
+
+  // Blend が Mix 以外のフレームの重ね: 下の絵 (F) を写し取り、合成の式 (uBlendMode) で F へ書き戻す
+  _drawFrameOverlayBlend(f, F, k, mi){
+    const gl = this.gl;
+    if(!this._frameOvBlendProg){
+      const mk = (t, src)=>{ const sh = gl.createShader(t); gl.shaderSource(sh, src); gl.compileShader(sh); return sh; };
+      const p = gl.createProgram();
+      gl.attachShader(p, mk(gl.VERTEX_SHADER, '#version 300 es\nout vec2 vUv;\nvoid main(){ vec2 q = vec2((gl_VertexID<<1)&2, gl_VertexID&2); vUv = q; gl_Position = vec4(q*2.0-1.0, 0.0, 1.0); }'));
+      gl.attachShader(p, mk(gl.FRAGMENT_SHADER, `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 o;
+uniform sampler2D uT, uD;
+uniform vec2 uOs;
+uniform float uK;
+uniform float uPremul;
+uniform int uMode;
+// Diff: |a - b|。両方に絵がある所 (どちらも黒でない = 重なり) は色相を 180° 回す (U と同じ YIQ の回転 = 明るさは保つ)
+vec3 _blendDiff(vec3 a, vec3 b){
+  vec3 r = abs(a - b);
+  float w = smoothstep(0.02, 0.12, min(max(a.r, max(a.g, a.b)), max(b.r, max(b.g, b.b))));
+  return mix(r, clamp(2.0 * dot(r, vec3(0.299, 0.587, 0.114)) - r, 0.0, 1.0), w);
+}
+void main(){
+  vec4 s = texture(uT, (vUv - 0.5)/(1.0 + uOs) + 0.5), d = texture(uD, vUv);
+  if(uPremul > 0.5) s.rgb *= s.a;
+  if(s.a < 0.999){ o = s*uK + d*(1.0 - s.a*uK); return; }
+  vec3 a = d.rgb, b = s.rgb, r;
+  float la = dot(a, vec3(0.299,0.587,0.114)), lb = dot(b, vec3(0.299,0.587,0.114));
+  if(uMode == 1)      r = a + b;
+  else if(uMode == 2) r = a * b;
+  else if(uMode == 3) r = 1.0 - (1.0-a)*(1.0-b);
+  else if(uMode == 4) r = (la <= lb) ? a : b;
+  else if(uMode == 5) r = (la >= lb) ? a : b;
+  else if(uMode == 6) r = _blendDiff(a, b);
+  else if(uMode == 7) r = mix(2.0*a*b, 1.0 - 2.0*(1.0-a)*(1.0-b), step(0.5, a));
+  else                r = b;
+  o = vec4(mix(a, r, uK), max(d.a, uK));
+}`));
+      gl.linkProgram(p);
+      if(!gl.getProgramParameter(p, gl.LINK_STATUS)){ console.warn('[frameOverlayBlend]', gl.getProgramInfoLog(p)); this._frameOvBlendProg = { bad:true }; return false; }
+      const U = n=>gl.getUniformLocation(p, n);
+      this._frameOvBlendProg = { p, uT:U('uT'), uD:U('uD'), uOs:U('uOs'), uK:U('uK'), uPremul:U('uPremul'), uMode:U('uMode'), vao:gl.createVertexArray() };
+    }
+    const P = this._frameOvBlendProg; if(P.bad) return false;
+    this._touch('_frameOvDst');
+    if(!this._frameOvDst) this._frameOvDst = this._mkFBO(F.w, F.h); else this._resizeFBO(this._frameOvDst, F.w, F.h);
+    const D = this._frameOvDst;
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, F.fbo);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, D.fbo);
+    gl.blitFramebuffer(0, 0, F.w, F.h, 0, 0, F.w, F.h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, F.fbo); gl.viewport(0, 0, F.w, F.h);
+    gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
+    gl.useProgram(P.p);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, f.tex); gl.uniform1i(P.uT, 0);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, D.tex); gl.uniform1i(P.uD, 1);
+    const o = this.slotOs(f); gl.uniform2f(P.uOs, o[0], o[1]); gl.uniform1f(P.uK, k); gl.uniform1f(P.uPremul, this._frameOvPremul()); gl.uniform1i(P.uMode, mi);
+    gl.bindVertexArray(P.vao); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.bindVertexArray(null);
+    gl.bindTexture(gl.TEXTURE_2D, null); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return true;
+  },
+
   _applyBoltzmannFinal(p){
+    if(this._stagePass) return;   // FX の仮置きのプレビューでは、前のフレームを持つ段を掛けない (出力側の履歴を崩さない)
     const gl = this.gl;
     if(!p || typeof Boltzmann === 'undefined' || !this._finalFBO) return;
     const target = +p.boltz || 0;
@@ -5968,6 +6711,7 @@ void main(){
       this._boltzRunning = active;
     }
     const w = this._finalFBO.w, h = this._finalFBO.h;
+    this._touch('_boltzTmp');
     if(!this._boltzTmp) this._boltzTmp = this._mkFBO(w, h); else this._resizeFBO(this._boltzTmp, w, h);
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this._finalFBO.fbo);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this._boltzTmp.fbo);
@@ -5987,10 +6731,11 @@ void main(){
   },
 
   _applyPollockFinal(p, safe){
+    if(this._stagePass) return;   // FX の仮置きのプレビューでは、前のフレームを持つ段を掛けない (出力側の履歴を崩さない)
     const gl = this.gl;
     if(!p || typeof PollockFX === 'undefined' || !this._finalFBO) return;
     // Flat: matt ジオメトリ + uFlat / Metal: gloss ジオメトリ + uMetal
-    const amount = !safe && p.pollockOn && p.pollock > 0.001 ? p.pollock : 0;
+    const amount = !safe && p.pollock > 0.001 ? p.pollock : 0;
     const pkVal = amount && p.pollockType === 'matt' ? -amount : amount;
     const pkFlat = amount > 0.001 && p.pollockType === 'flat';
     const pkMetal = amount > 0.001 && p.pollockType === 'metal';
@@ -6008,6 +6753,7 @@ void main(){
       this._pkCapture = false;
     }
     const w = this._finalFBO.w, h = this._finalFBO.h;
+    this._touch('_pollockTmp');
     if(!this._pollockTmp) this._pollockTmp = this._mkFBO(w, h); else this._resizeFBO(this._pollockTmp, w, h);
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this._finalFBO.fbo);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this._pollockTmp.fbo);
@@ -6148,6 +6894,7 @@ void main(){
     if(typeof Overlay === 'undefined' || !Overlay.initialized || !Overlay.P.enabled || !Overlay.strokes.length || !this._finalFBO) return;
     const gl = this.gl, fb = this._finalFBO;
     // pickup ソース = _finalFBO のコピー (同一テクスチャの read/write 衝突を避ける)
+    this._touch('_ovSrcFBO');
     if(!this._ovSrcFBO) this._ovSrcFBO = this._mkFBO(fb.w, fb.h); else this._resizeFBO(this._ovSrcFBO, fb.w, fb.h);
     const os = this._ovSrcFBO;
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fb.fbo);
@@ -6162,17 +6909,16 @@ void main(){
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   },
 
-  _applyFinalColorGrade(){
-    const gl = this.gl;
-    if(!this.pipProg || !this._finalFBO) return;
-    const p = App.effectivePost ? App.effectivePost(App.post || {}) : (App.post || {});
+  // Color 欄の実効値 (MINI_FX の post override + デッドゾーン後の Grad Mix / Gamma)。全部既定なら null。
+  //   slotCol = Slot A / B の値 (post.colA / colB): 中立値の上に重ねて、そのスロットだけに合成の前で掛ける。無ければ全体 (A+B) の値
+  _colorGradeParams(gradMixIn, slotCol, force){
+    const src = slotCol ? Object.assign({}, App.post || {}, App.slotNeutral(), slotCol) : (App.post || {});
+    const p = App.effectivePost ? App.effectivePost(src) : src;
     const hueImage = App.imageHue ? App.imageHue(p) : 0;
-    const hueManual = 0;                    // 手動 Hue は imageHue に集約 (常にライブで最終出力へ)
     const sat = (p.sat != null ? p.sat : 1);
     const bri = p.bri || 0;
     const con = (p.con != null ? p.con : 1);
-    // Color 段の残り (旧: 合成シェーダ内)。@gradmask シェーダの Grad Map だけは合成内で掛け済み
-    const gradMix = this._gradInComposite() ? 0 : (p.gradMix || 0);
+    const gradMix = gradMixIn ? (p.gradMix || 0) : 0;
     const gamma = p.gamma != null ? p.gamma : 1;
     const inv = p.inv === true ? 1 : (Number(p.inv) || 0);
     const pos = p.pos || 0, vig = p.vig || 0, vibrance = p.vibrance || 0;
@@ -6182,15 +6928,10 @@ void main(){
     let mixH = mixArr('Hue'), mixS = mixArr('Sat'), mixL = mixArr('Lum');
     if(![...mixH, ...mixS, ...mixL].some(v=>Math.abs(v) > 0.0001)) mixH = mixS = mixL = null;
     if(Math.abs(bri) <= 0.0001 && Math.abs(con - 1) <= 0.0001 && Math.abs(sat - 1) <= 0.0001 && Math.abs(hueImage) <= 0.0001
-       && Math.abs(gradMix) <= 0.0001 && gamma === 1 && inv <= 0.001 && pos < 1.5 && vig <= 0.0001 && Math.abs(vibrance) <= 0.001 && !mixH && Math.abs(colorTemp) <= 0.0001 && Math.abs(colorTint) <= 0.0001) return;
-    const w = this._finalFBO.w, h = this._finalFBO.h;
-    if(!this._finalGradeTmp || this._finalGradeTmp.w !== w || this._finalGradeTmp.h !== h){
-      if(this._finalGradeTmp){ gl.deleteTexture(this._finalGradeTmp.tex); gl.deleteFramebuffer(this._finalGradeTmp.fbo); }
-      this._finalGradeTmp = this._mkRGBA8FBO(w, h);
-    }
+       && Math.abs(gradMix) <= 0.0001 && gamma === 1 && inv <= 0.001 && pos < 1.5 && vig <= 0.0001 && Math.abs(vibrance) <= 0.001 && !mixH && Math.abs(colorTemp) <= 0.0001 && Math.abs(colorTint) <= 0.0001 && !force) return null;
     const post = {
-      bri, con, sat, hue: hueManual, hueImage,
-      gradMix:0,                      // gradMix / gamma はヘルパのデッドゾーンを二重に掛けないよう下で実効値を直接入れる
+      bri, con, sat, hue: 0, hueImage,   // 手動 Hue は imageHue に集約 (常にライブで最終出力へ)
+      gradMix:0,                      // gradMix / gamma はヘルパのデッドゾーンを二重に掛けないよう実効値を直接入れる
       gradA: p.gradA, gradB: p.gradB, gradStops: p.gradStops,
       gamma:1,
       inv, pos, vig, vibrance, colorTemp, colorTint, mixH, mixS, mixL,
@@ -6198,18 +6939,200 @@ void main(){
       unsharpRadius:1.5,
       slit2:0,
     };
+    return { post, gradMix, gamma };
+  },
+  // src のテクスチャへ Color を掛けて dst (w × h) へ描く。premul = 乗算済みアルファの絵 (スロット) として色を戻してから掛ける
+  _drawColorGrade(c, srcTex, dst, w, h, premul){
+    const gl = this.gl;
     gl.useProgram(this.pipProg);
     gl.bindVertexArray(this.quadVAO);
     gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this._finalGradeTmp.fbo);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
     gl.viewport(0, 0, w, h);
     gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, this._finalFBO.tex);
-    _applyMiniFxUniforms(gl, this.pipProg, w, h, false, post);
-    gl.uniform1f(gl.getUniformLocation(this.pipProg, 'uGradMix'), gradMix);
-    gl.uniform1f(gl.getUniformLocation(this.pipProg, 'uGamma'), gamma);
+    gl.bindTexture(gl.TEXTURE_2D, srcTex);
+    _applyMiniFxUniforms(gl, this.pipProg, w, h, false, c.post);
+    gl.uniform1f(gl.getUniformLocation(this.pipProg, 'uGradMix'), c.gradMix);
+    gl.uniform1f(gl.getUniformLocation(this.pipProg, 'uGamma'), c.gamma);
+    gl.uniform1f(gl.getUniformLocation(this.pipProg, 'uPremul'), premul ? 1 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindVertexArray(null);
+  },
+  // Slot A / B の Color / Novel / Tone (post.colA / colB): そのスロットのいま描き終えたフレームへ Color → Novel → Tone を掛けた FBO (合成とフレームの重ねがこれを読む)。掛けないときは null
+  _slotColorGrade(k){
+    const col = App.post && App.post['col' + k];
+    if(!this.pipProg || !col || !Object.keys(col).length) return null;
+    const s = this.slots[k], src = s && s.fbos && s.fbos[s.fbIdx ^ 1];
+    if(!src || s.kind === 'none' || src.w < 2 || App.slotVisibleAmount(k) <= 0) return null;   // 非表示の Slot には掛けない
+    const tp = App.effectivePost(Object.assign({}, App.post, App.slotNeutral(), col));
+    const toneOn = !App.safeMode && (+tp.tone || 0) > 0.001;
+    const novelOn = !App.safeMode && (+tp.novel || 0) > 0.001;
+    let c = this._colorGradeParams(true, col);
+    if(!c && !toneOn && !novelOn) return null;
+    if(!c) c = this._colorGradeParams(true, col, true);   // Novel / Tone だけ: 素通しで写してから掛ける
+    const gl = this.gl;
+    this._touch('_slotGradeTmp');
+    if(!this._slotGradeTmp) this._slotGradeTmp = {};
+    let T = this._slotGradeTmp[k];
+    if(!T || T.w !== src.w || T.h !== src.h){
+      if(T){ gl.deleteTexture(T.tex); gl.deleteFramebuffer(T.fbo); }
+      T = this._slotGradeTmp[k] = this._mkRGBA8FBO(src.w, src.h);
+    }
+    Object.assign(T, { pad:src.pad, bw:src.bw, bh:src.bh });   // 3D Overscan の余白 (slotOs) を元の FBO から引き継ぐ
+    this._drawColorGrade(c, src.tex, T, src.w, src.h, true);
+    if(novelOn) this._applyNovelPost(tp, false, T, '_novelTmp' + k, k);
+    if(toneOn) this._applyTonePost(tp, false, T, '_toneTmp' + k);
+    // Slot A は合成で敷く背景色 (A BG) も A の絵なので、同じ Color を掛けた 1×1 を合成へ渡す
+    if(k === 'A') this._bgAGraded = null;   // B の処理で A の背景補正を消さない
+    if(k === 'A' && App.slotABg !== 'none'){
+      if(!this._bgASrc){ this._bgASrc = this._mkRGBA8FBO(1, 1); this._bgADst = this._mkRGBA8FBO(1, 1); }
+      const bg = App.bgAColor().map(v=>Math.round(Math.max(0, Math.min(1, v)) * 255));
+      gl.bindTexture(gl.TEXTURE_2D, this._bgASrc.tex);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([bg[0], bg[1], bg[2], 255]));
+      this._drawColorGrade(c, this._bgASrc.tex, this._bgADst, 1, 1, false);
+      this._bgAGraded = this._bgADst;
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return T;
+  },
+
+  // FX の仮置きのプレビュー: 出力 (_finalFBO = 左半分・Projector・録画) を控え、仮置きを足した post で合成〜 Color をもう一度回し、
+  //   その右半分を縮小して読み戻し、ステージに重ねた 2D キャンバス (#stagePreview) へ出す。最後に出力を _finalFBO へ戻す。
+  //   前のフレームを持つ段 (Slit-scan / Datamosh / FB / FB Residue / Pollock / Boltzmann / プリセット切替) はプレビューでは掛けない (_stagePass)
+  _renderStagePreview(){
+    const gl = this.gl, F = this._finalFBO;
+    if(!F || this._ctxLost) return;
+    if(this._stagePending){ this._touch('_stageLive'); this._touch('_stageSmall'); return; }   // 読み戻し待ちのフレームは結果を捨てるだけなので回さない
+    const w = F.w, h = F.h;
+    this._touch('_stageLive');
+    if(!this._stageLive || this._stageLive.w !== w || this._stageLive.h !== h){
+      if(this._stageLive){ gl.deleteTexture(this._stageLive.tex); gl.deleteFramebuffer(this._stageLive.fbo); }
+      this._stageLive = this._mkRGBA8FBO(w, h);
+    }
+    const blit = (src, dst, sx0, sx1, dw, dh)=>{
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, src.fbo); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, dst.fbo);
+      gl.blitFramebuffer(sx0, 0, sx1, h, 0, 0, dw, dh, gl.COLOR_BUFFER_BIT, gl.LINEAR);
+    };
+    blit(F, this._stageLive, 0, w, w, h);
+    const live = App.post, liveBlend = App.blendMode;
+    App.post = Object.assign({}, live, App.stagePostOnly());
+    if('@blendMode' in App.postStage) App.blendMode = App.postStage['@blendMode'];
+    // 前のフレームを持つ状態 (3D の Pop・折りの積分・Page Curl Scroll の持ち越し・Shards の音量) は出力側のものを控えて戻す。Pop だけはプレビュー用を別に持つ
+    const keep = {}, FK = ['_foldClock', '_foldLastT', '_foldPhO', '_foldPhK', '_foldCtr', '_foldFit', '_fbFrameCounter', '_fbCaptureTick', '_fbCaptureInterval'];
+    for(const k of FK) keep[k] = this[k];
+    const keepScroll = this._scrollSt ? Object.assign({}, this._scrollSt, { M: this._scrollSt.M.slice() }) : this._scrollSt;
+    const keepShards = this._shardsLv ? { lv: this._shardsLv.lv.slice(), pk: this._shardsLv.pk.slice(), t: this._shardsLv.t } : null;
+    const livePop = Fx3d._pop, liveE = Fx3d.effE;
+    Fx3d._pop = this._stagePop || (this._stagePop = {}); Fx3d.effE = {};
+    const pw = Math.max(2, Math.round(w / 4)), ph = Math.max(2, Math.round(h / 2));
+    this._touch('_stageSmall');
+    if(!this._stageSmall || this._stageSmall.w !== pw || this._stageSmall.h !== ph){
+      if(this._stageSmall){ gl.deleteTexture(this._stageSmall.tex); gl.deleteFramebuffer(this._stageSmall.fbo); }
+      this._stageSmall = this._mkRGBA8FBO(pw, ph);
+    }
+    this._stagePass = true;
+    let pRestore = null;
+    try{
+      pRestore = this._paramStagePreview();   // Params の仮置き: そのスロットを描き直して合成に読ませる
+      this.composite(false);
+      blit(F, this._stageSmall, Math.floor(w / 2), w, pw, ph);   // 右半分を半分の大きさで読み戻す
+    }
+    finally{
+      if(pRestore) pRestore();
+      App.post = live; App.blendMode = liveBlend; this._stagePass = false;
+      Fx3d._pop = livePop; Fx3d.effE = liveE;
+      for(const k of FK) this[k] = keep[k];
+      this._scrollSt = keepScroll;
+      if(keepShards) Object.assign(this._shardsLv, keepShards);
+      else this._shardsLv = null;
+      blit(this._stageLive, F, 0, w, w, h);   // 出力を戻す (例外でも、スクショ・次の段が読む _finalFBO は出力のまま)
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    const el = this._stageCanvas();
+    if(!el || this._stagePending) return;
+    this._stagePending = true;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this._stageSmall.fbo);
+    this.asyncReadPixels(pw, ph, (buf)=>{
+      this._stagePending = false;
+      if(!buf || !App.stageActive()) return;
+      const c = el.querySelector('canvas');
+      if(c.width !== pw || c.height !== ph){ c.width = pw; c.height = ph; }
+      const ctx = c.getContext('2d'), img = ctx.createImageData(pw, ph);
+      for(let y = 0; y < ph; y++) img.data.set(buf.subarray((ph - 1 - y) * pw * 4, (ph - y) * pw * 4), y * pw * 4);   // 上下反転 (GL は下が原点)
+      for(let i = 3; i < img.data.length; i += 4) img.data[i] = 255;
+      ctx.putImageData(img, 0, 0);
+      el.style.display = '';
+    });
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  },
+  // Params の仮置きのプレビュー: 仮置きのスロットをプレビュー用の FBO へ描き直し、合成がそれを読むようにする (戻す関数を返す。仮置きが無ければ null)。
+  //   Code = 仮置きを重ねた分身 (BShift.stage。状態を持たないエンジンは本体の P を描く間だけ差し替える) / シェーダ = @param の値を描く間だけ差し替える。
+  //   スロットの時計は進めず (本番と同じ瞬間)、トランジション (_applySlotTrans) も掛けない
+  _paramStagePreview(){
+    const ps = (typeof App !== 'undefined' && App.paramStageOn && App.paramStageOn()) ? App.paramStage : null;
+    if(!ps) return null;
+    const k = ps.slot, slot = this.slots[k], gl = this.gl;
+    if(!slot || !slot.fbos || !slot.fbos[0]) return null;
+    const ref = slot.fbos[0];
+    this._touch('_pStageFbos');
+    if(!this._pStageFbos) this._pStageFbos = [this._mkFBO(ref.w, ref.h), this._mkFBO(ref.w, ref.h)];
+    for(const f of this._pStageFbos){
+      if(f.w !== ref.w || f.h !== ref.h) this._resizeFBO(f, ref.w, ref.h);
+      if(ref.dtex) this._ensureSlotDepth(f);
+    }
+    const KEEP = ['fbos', 'fbIdx', '_uBeat', '_uScaledBeat', '_uT', '_mouse'];
+    const keep = {}; for(const key of KEEP) keep[key] = slot[key];
+    const restore = ()=>{ for(const key of KEEP) slot[key] = keep[key]; };
+    slot.fbos = this._pStageFbos; slot.fbIdx = 0;
+    try{
+      if(slot.kind === 'shader'){
+        const old = slot.params.map(p=>p.value);
+        try{
+          for(const p of slot.params) if(p.name in ps.sp) p.value = ps.sp[p.name];
+          this.renderSlot(k);
+        } finally { slot.params.forEach((p, i)=>{ p.value = old[i]; }); }
+      } else {
+        const inst = BShift.stage(slot.kind, k, ps.P);
+        if(inst) this._stageEng = inst;
+        const base = inst ? null : BShift.bases[slot.kind];
+        const oldP = base ? JSON.parse(JSON.stringify(base.P)) : null;
+        try{
+          if(base) Object.assign(base.P, JSON.parse(JSON.stringify(ps.P)));
+          this._renderAnySlot(k);
+        } finally {
+          this._stageEng = null;
+          if(base) for(const key of Object.keys(ps.P)) base.P[key] = oldP[key];
+        }
+      }
+    } catch(e){ restore(); throw e; }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return restore;
+  },
+  _stageCanvas(){
+    if(this._stageEl) return this._stageEl;
+    const si = document.getElementById('stageInner');
+    if(!si) return null;
+    const el = document.createElement('div');
+    el.id = 'stagePreview'; el.style.display = 'none';
+    el.innerHTML = '<canvas></canvas><div class="stage-preview-label">PREVIEW · Enter = Apply / Backspace = Discard</div>';
+    si.appendChild(el);
+    return this._stageEl = el;
+  },
+  _stageHide(){ this._stagePop = null; if(this._stageEl) this._stageEl.style.display = 'none'; },
+
+  _applyFinalColorGrade(){
+    const gl = this.gl;
+    if(!this.pipProg || !this._finalFBO) return;
+    // @gradmask シェーダ / A BG = None の Grad Map だけは合成内で掛け済み
+    const c = this._colorGradeParams(!this._gradInComposite());
+    if(!c) return;
+    const w = this._finalFBO.w, h = this._finalFBO.h;
+    this._touch('_finalGradeTmp');
+    if(!this._finalGradeTmp || this._finalGradeTmp.w !== w || this._finalGradeTmp.h !== h){
+      if(this._finalGradeTmp){ gl.deleteTexture(this._finalGradeTmp.tex); gl.deleteFramebuffer(this._finalGradeTmp.fbo); }
+      this._finalGradeTmp = this._mkRGBA8FBO(w, h);
+    }
+    this._drawColorGrade(c, this._finalFBO.tex, this._finalGradeTmp, w, h, false);
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this._finalGradeTmp.fbo);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this._finalFBO.fbo);
     gl.blitFramebuffer(0,0,w,h, 0,0,w,h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
@@ -6220,20 +7143,14 @@ void main(){
   // Slit-scan (移動式 / 参照元スクロール) を最終フレームに適用。前フレームバッファを ping-pong で保持。
   // Datamosh: 専用 ping-pong バッファでマクロブロックの時間残留を保持する。
   GLITCH_TRAIL_TYPES: ['mondrian', 'block', 'melt', 'tear', 'freeze'],
-  // post.glitchTrailType はカンマ区切りで複数持てる ('block,melt')。'' = 未選択 (Datamosh は掛からない)。
-  //   未設定 (古い保存) と無効な指定は Mondrian
-  glitchTrailMask(types){
-    if(types == null) return 1;
-    const s = String(types).trim();
-    if(s === '') return 0;
-    let mask = 0;
-    for(const t of s.split(',')){ const i = this.GLITCH_TRAIL_TYPES.indexOf(t.trim()); if(i >= 0) mask |= 1 << i; }
-    return mask || 1;
-  },
+  // post.glitchTrailType は種類 1 つ (重ねがけなし。2026-11-30〜)。未設定 (古い保存) と無効な指定は Mondrian
+  glitchTrailType(t){ return this.GLITCH_TRAIL_TYPES.includes(t) ? t : 'mondrian'; },
+  glitchTrailMask(t){ return 1 << this.GLITCH_TRAIL_TYPES.indexOf(this.glitchTrailType(t)); },
   _applyGlitchTrail(p){
+    if(this._stagePass) return;   // FX の仮置きのプレビューでは、前のフレームを持つ段を掛けない (出力側の履歴を崩さない)
     const gl = this.gl;
     if(!this.glitchProg || !this._finalFBO) return;
-    const amt = (p && this.glitchTrailMask(p.glitchTrailType)) ? (p.glitchTrail || 0) : 0;   // glitch は軽いので safe でも有効。Type が未選択なら掛けない
+    const amt = (p && p.glitchTrail) || 0;   // glitch は軽いので safe でも有効
     const w = this._finalFBO.w, h = this._finalFBO.h;
     if(!(amt > 0.001)){
       // 無効時はバッファを破棄(再有効化時に古い残像を出さない)
@@ -6245,6 +7162,7 @@ void main(){
       this._glitchPP = [this._mkFBO(w,h), this._mkFBO(w,h)];
       this._glitchIdx = 0;
     }
+    this._touch('_glitchDisp');
     if(!this._glitchDisp || this._glitchDisp.w !== w || this._glitchDisp.h !== h){
       if(this._glitchDisp){ gl.deleteTexture(this._glitchDisp.tex); gl.deleteFramebuffer(this._glitchDisp.fbo); }
       this._glitchDisp = this._mkFBO(w, h);
@@ -6288,7 +7206,16 @@ void main(){
     this._glitchIdx ^= 1;
   },
 
+  // Pattern (Slice / Mondrian / Rings / Slit-scan) の共通の値。生の値 (デッドゾーン前の App.post) を 0..1 で読む
+  patVals(){
+    const rv = (k, d)=>{ const x = +(App.post || {})[k]; return Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : d; };
+    // Line: 0〜0.5 は従来どおり (0 = 線なし / 0.5 = 1px)、0.5〜1 は 1px → 8px へ太くする (2026-12-01 永良さん指定。それまでは 1 で 2px)
+    const L = rv('patLine', 0.5), line = L <= 0.5 ? L : 0.5 + (L - 0.5) * 7;
+    return { line, vari: rv('patVar', 0.5), count: rv('patCount', 0.5), move: rv('patMove', 0.5), angle: rv('patAngle', 0) };
+  },
+  SLIT_FADE_SEC: 0.3,   // Slit-scan を止めたとき、止めた絵から元の絵へ溶かす秒数
   _applySlitScan(p, safe){
+    if(this._stagePass) return;   // FX の仮置きのプレビューでは、前のフレームを持つ段を掛けない (出力側の履歴を崩さない)
     const gl = this.gl;
     if(!this.slitProg || !this.sliceProg || !this._finalFBO) return;
     const target = safe ? 0 : (p.slitScan || 0);
@@ -6309,7 +7236,7 @@ void main(){
       this._slitLastA = aT;
     } else {
       this._slitDirFlipAt = null;
-      if(wasRunning && !(this._slitTail > 0)) this._slitTail = 1.0;
+      if(wasRunning && !(this._slitTail > 0)){ this._slitTail = 1.0; this._slitTailT = now(); }   // 止めたら流れを止め、元の絵へ溶かす (SLIT_FADE_SEC)
       if(!(this._slitTail > 0)){
         this._slitPrevBase = null; this._slitAcc = 0; this._slitSrc = 0; this._slitBands = null; this._slitSeed = null; this._slitRunning = false; this._slitTail = 0; return;
       }
@@ -6317,7 +7244,8 @@ void main(){
 
     const a = active ? aT : (this._slitLastA || 0.35);
     const an = Math.min(1, a);
-    const bands = 1.0 + Math.floor(Math.pow(an, 2.8) * 23.999); // |値|=分割数。低値はかなり少ない広い帯で粘り、高値で最大24分割
+    const pv = this.patVals();
+    const bands = Math.min(64, Math.max(1, Math.round((1.0 + Math.floor(Math.pow(an, 2.8) * 23.999)) * Math.pow(2, (pv.count - 0.5) * 2))));   // |値|=分割数。低値はかなり少ない広い帯で粘り、高値で最大24分割 (Count で 1/2〜2 倍)
     const baseC = App.visualBeat ? App.visualBeat() : ((typeof BPM !== 'undefined' && BPM.beatCount ? BPM.beatCount() : 0) * (App.beatScale || 1));
     const resetSeed = ()=>{
       this._slitSeed = Math.floor(baseC) * 17 + bands * 131 + (this._slitLastDir < 0 ? 53 : 0);
@@ -6332,6 +7260,7 @@ void main(){
       }
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     };
+    this._touch('_slitPP'); this._touch('_slitDisp');
     if(!this._slitPP || this._slitPP[0].w !== w || this._slitPP[0].h !== h){
       if(this._slitPP){ for(const f of this._slitPP){ gl.deleteTexture(f.tex); gl.deleteFramebuffer(f.fbo); } }
       this._slitPP = [this._mkFBO(w,h), this._mkFBO(w,h)];
@@ -6352,10 +7281,10 @@ void main(){
     const stepv = bands / h;                            // 1pxぶんを「帯内ローカルUV」に換算
     // 低い値ほど上下の動きを穏やかに: 1 フレームの移動 px を (|値|/0.6)^(1+2*Calm) 倍 (0.6 以上は等倍)。
     //   値と Calm は生の値で見る (デッドゾーンを通すと UI の 0.60 が 0.6 未満になって減速し、既定の Calm 0.5 もずれる)。
-    //   止めた後の流れ切り (tail) は従来どおり等倍 (値 0 では倍率 0 になり、流れ切りが終わらなくなる)
     const rawP = App.post || p, rawCalm = rawP.slitCalm, rawA = Math.abs(+rawP.slitScan || 0);
     const calmGain = active ? Math.pow(Math.min(1, rawA / 0.6), 1 + 2 * (rawCalm != null ? +rawCalm : 0.5)) : 1;
-    this._slitAcc = (this._slitAcc || 0) + Math.abs(db) * calmGain;
+    //   流れる速さは画面上の px で一定 (帯が 24 本のときの 1 拍 1 周と同じ)。帯が少ない (= 1 本が大きい) ほど 1 周をゆっくりにして、低い値で画面ごと大きく上下しないようにする
+    this._slitAcc = (this._slitAcc || 0) + (active ? Math.abs(db) * calmGain * Math.min(1, bands / 24) : 0);   // 止めた後は流さない
     let px = Math.trunc(this._slitAcc / stepv);
     const maxpx = Math.max(1, Math.floor(0.5 * h / bands));
     if(px > maxpx) px = maxpx;
@@ -6364,7 +7293,7 @@ void main(){
     this._slitSrc = (((this._slitSrc || 0) + scroll) % 1 + 1) % 1;   // 参照元の読み取り位置も同期して進む
     let finishAfter = false;
     if(!active){
-      this._slitTail = Math.max(0, (this._slitTail || 0) - scroll);
+      this._slitTail = Math.max(0, 1 - (now() - (this._slitTailT || 0)) / this.SLIT_FADE_SEC);
       finishAfter = this._slitTail <= 0;
     }
 
@@ -6386,8 +7315,12 @@ void main(){
     gl.uniform1f(U1('uBands'), bands);
     gl.uniform1f(U1('uSlitSize'), Math.min(0.90, Math.max(0.16, 0.95 / Math.sqrt(bands))));
     gl.uniform1f(U1('uSeed'), this._slitSeed || 0);
+    // 低い値ほど境界を大きく動かす (|値| 0.6 以上は 0 = 従来の固定)。止めた後の溶かしの間は最後の形で止める
+    if(active){ this._slitBoundM = Math.max(0, 1 - Math.min(1, rawA / 0.6)); this._slitBoundT = baseC; }
+    gl.uniform1f(U1('uBoundMove'), this._slitBoundM || 0);
+    gl.uniform1f(U1('uBoundT'), this._slitBoundT || 0);
+    gl.uniform1f(U1('uPatLine'), pv.line); gl.uniform1f(U1('uPatVar'), pv.vari); gl.uniform1f(U1('uPatMove'), pv.move); gl.uniform1f(U1('uPatAngle'), pv.angle);
     gl.uniform2f(U1('uRes'), w, h);
-    { const c = this._fxLineRGB || [1,1,1]; gl.uniform3f(U1('uFxLineCol'), c[0], c[1], c[2]); gl.uniform1f(U1('uFxLineOn'), this._fxLineOn ? 1 : 0); }
     gl.drawArrays(gl.TRIANGLES, 0, 3);   // → next = クリーンなロール(帰還用)
 
     // 2) Slice パス: next(ロール) を _slitDisp へ反映
@@ -6404,7 +7337,7 @@ void main(){
     gl.uniform1i(U2('uRoll'), 0);
     gl.uniform1i(U2('uLive'), 1);
     gl.uniform2f(U2('uRes'), w, h);
-    gl.uniform1f(U2('uFade'), 1.0);
+    gl.uniform1f(U2('uFade'), active ? 1.0 : this._slitTail);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindVertexArray(null);
     gl.activeTexture(gl.TEXTURE0);
@@ -6460,8 +7393,8 @@ void main(){
   }
   float fxEdge = max(sliceEdgeMask(sliceLineUv), max(splitEdgeMask(splitLineUv), ringsEdgeMask(ringsLineUv)));
   if(fxEdge > 0.001){
-    float fxLuma = dot(col, vec3(0.299, 0.587, 0.114));
-    vec3 fxLine = (uFxLineOn > 0.5) ? uFxLineCol : ((fxLuma < 0.48) ? vec3(1.0) : vec3(0.0));
+    // 線は白を差の絶対値で重ね (|1 - 地|)、色相を 180° 回す = 地の明るさだけを反転して色相は保つ
+    vec3 fxLine = vec3(1.0 - max(max(col.r, col.g), col.b) - min(min(col.r, col.g), col.b)) + col;
     col = mix(col, fxLine, clamp(fxEdge, 0.0, 1.0));
   }
   if(uVoxel > 0.001) col = vxRender();
@@ -6490,14 +7423,15 @@ void main(){
   frag = vec4(max(col, 0.0), 1.0);
 }`;
   },
-  // part = 'pattern' (3D 段のあと: Slice / Mondrian / Rings / Voxel) か
+  // part = 'pattern' (3D 段のあと: Slice / Mondrian / Rings) か 'voxel' (Lens の Pixelate のあと: Voxel) か
   //        'audio' (Color の直前: Scan Hit / Shockwave / Pixel Expl / Mosaic / Shake / Flash / Strobe / Spectrum Warp / Bass Zoom-Pump / Freeze-Shatter / Pop Up)。
-  //   同じプログラムを、もう一方の欄の値を 0 にして 2 回通す
-  AUDIO_AP_KEYS: ['uAScan','uAStrobe','uAShock','uAExplode','uMosaic','uShake','uGain','uSpecWarp','uZoomPump','uShatter','uAPop','uAPopCount','uAPopSize','uAPopSides','uAPopZoom','uAPopLine','uAPopShade','uAPopSpin'],
+  //   同じプログラムを、ほかの段の値を 0 にして段ごとに通す
+  AUDIO_AP_KEYS: ['uAScan','uAStrobe','uAShock','uAExplode','uMosaic','uShake','uGain','uSpecWarp','uZoomPump','uShatter','uAPop','uAPopCount','uAPopSize','uAPopSides','uAPopZoom','uAPopLine','uAPopShade','uAPopSpin','uAPopSizeVar','uAPopSidesVar'],
   _applyAudioPatternPost(p, safe, part){
     const V0 = this._apVals;
     let V = null;
-    if(V0){ V = {}; for(const k in V0) V[k] = ((part === 'audio') === this.AUDIO_AP_KEYS.includes(k)) ? V0[k] : 0; }
+    const own = k => part === 'audio' ? this.AUDIO_AP_KEYS.includes(k) : part === 'voxel' ? k === 'uVoxel' : !this.AUDIO_AP_KEYS.includes(k) && k !== 'uVoxel';
+    if(V0){ V = {}; for(const k in V0) V[k] = own(k) ? V0[k] : 0; }
     if(!this.compositeProg) return;
     // 合成のプログラムが上がったら裏でコンパイルを始めておく (スライダーを上げた瞬間に待たせない)
     if(!this._audioPatQueued){ this._audioPatQueued = true; this._linkDeferred('audioPatProg', this._audioPatFS()); }
@@ -6508,6 +7442,14 @@ void main(){
     const P = this.audioPatProg, C = this.compositeProg;
     if(!P) return;   // 非同期コンパイル待ち
     const gl = this.gl;
+    // 合成のプログラムへ送った値は composite() が this._cuRec に控えている。控えに無い名前だけ getUniform (遅い) で読む
+    const rec = this._cuRec || {}, warned = this._cuWarned || (this._cuWarned = {});
+    const rd = (nm, lc)=>{
+      const v = rec[nm];
+      if(v !== undefined) return v;
+      if(!warned[nm]){ warned[nm] = true; console.warn('[audioPat] uniform not recorded, using getUniform:', nm); }
+      return gl.getUniform(C, lc);
+    };
     // 合成のプログラムから同じ名前の uniform を写す (時間・拍・音・線の色・Voxel の設定など)
     if(!this._audioPatCopy){
       const list = [], n = gl.getProgramParameter(P, gl.ACTIVE_UNIFORMS);
@@ -6519,20 +7461,69 @@ void main(){
         for(let j = 0; j < u.size; j++){
           const nm = u.size > 1 ? base + '[' + j + ']' : u.name;
           const lc = gl.getUniformLocation(C, nm), lp = gl.getUniformLocation(P, nm);
-          if(lc && lp) list.push({ type: u.type, lc, lp });
+          if(lc && lp) list.push({ type: u.type, nm, lc, lp });
         }
       }
       this._audioPatCopy = list;
     }
     const w = this._finalFBO.w, h = this._finalFBO.h;
+    this._touch('_audioPatTmp');
     let tmp = this._audioPatTmp;
     if(!tmp || tmp.w !== w || tmp.h !== h){
       if(tmp){ gl.deleteTexture(tmp.tex); gl.deleteFramebuffer(tmp.fbo); }
       tmp = this._audioPatTmp = this._mkRGBA8FBO(w, h);
     }
+    // Pop Up の図形表を先に描く (applyPop は audioPatProg の中。'pattern' 段では Pop を使わないので作らない)
+    const popOn = part === 'audio' && V.uAPop > 0.001 && this.popTabProg;
+    if(popOn){
+      if(!this._popTab){
+        const tex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 128, 2, 0, gl.RGBA, gl.FLOAT, null);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        const fbo = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+        const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        this._popTab = { tex, fbo, ok };
+      }
+      if(!this._popTab.ok) return;
+      const PT = this.popTabProg;
+      const cv = (nm)=>{ const l = gl.getUniformLocation(C, nm); return l ? rd(nm, l) : 0; };   // 時間・発火は合成と同じ値
+      gl.useProgram(PT);
+      gl.bindVertexArray(this.quadVAO);
+      gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this._popTab.fbo);
+      gl.viewport(0, 0, 128, 2);
+      gl.uniform2f(gl.getUniformLocation(PT, 'uRes'), w, h);
+      gl.uniform1f(gl.getUniformLocation(PT, 'uTime'), cv('uTime'));
+      gl.uniform1f(gl.getUniformLocation(PT, 'uHit'), cv('uHit'));
+      gl.uniform1f(gl.getUniformLocation(PT, 'uHitSeed'), cv('uHitSeed'));
+      for(const k of ['uAPop','uAPopCount','uAPopSize','uAPopSides','uAPopZoom','uAPopSpin','uAPopSizeVar','uAPopSidesVar']) gl.uniform1f(gl.getUniformLocation(PT, k), V[k]);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.bindVertexArray(null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    }
     gl.useProgram(P);
+    if(this._auPatVerify){   // 検証: 控えの値と getUniform の値を比べ、食い違った名前を _auPatMismatch に積む (このフレームだけ)
+      this._auPatVerify = false;
+      const mm = this._auPatMismatch = [];
+      const eq = (a, b)=>{
+        if(typeof a === 'number' || typeof b === 'number') return Math.fround(+a) === Math.fround(+b);
+        if(!a || !b || a.length !== b.length) return false;
+        for(let i = 0; i < a.length; i++) if(Math.fround(a[i]) !== Math.fround(b[i])) return false;
+        return true;
+      };
+      for(const c of this._audioPatCopy){
+        if(rec[c.nm] === undefined || !eq(rec[c.nm], gl.getUniform(C, c.lc))) mm.push(c.nm);
+      }
+    }
     for(const c of this._audioPatCopy){
-      const v = gl.getUniform(C, c.lc);
+      const v = rd(c.nm, c.lc);
       switch(c.type){
         case gl.FLOAT: gl.uniform1f(c.lp, v); break;
         case gl.FLOAT_VEC2: gl.uniform2fv(c.lp, v); break;
@@ -6551,12 +7542,14 @@ void main(){
     gl.activeTexture(gl.TEXTURE0 + 8);
     gl.bindTexture(gl.TEXTURE_2D, this._finalFBO.tex);
     gl.uniform1i(U('uPost3D'), 8);
+    if(popOn){ gl.activeTexture(gl.TEXTURE0 + 12); gl.bindTexture(gl.TEXTURE_2D, this._popTab.tex); gl.uniform1i(U('uPopTab'), 12); }
     if(this.audioTex){ gl.activeTexture(gl.TEXTURE0 + 5); gl.bindTexture(gl.TEXTURE_2D, this.audioTex); gl.uniform1i(U('uFFT'), 5); }   // Spectrum Warp
     gl.uniform2f(U('uRes'), w, h);
     gl.bindFramebuffer(gl.FRAMEBUFFER, tmp.fbo);
     gl.viewport(0, 0, w, h);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.activeTexture(gl.TEXTURE0 + 8); gl.bindTexture(gl.TEXTURE_2D, null);
+    if(popOn){ gl.activeTexture(gl.TEXTURE0 + 12); gl.bindTexture(gl.TEXTURE_2D, null); }
     gl.activeTexture(gl.TEXTURE0);
     gl.bindVertexArray(null);
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, tmp.fbo);
@@ -6694,6 +7687,7 @@ void main(){
     const key = App.beatMode === 'drone' ? 'h' + (A ? A.hitSeed : 0) : 'b' + Math.floor(App.visualBeat ? App.visualBeat() : 0);
     if(key !== this._shardsKey){ this._shardsKey = key; this._shardsSeed = Math.random() * 1000; }
     const w = this._finalFBO.w, h = this._finalFBO.h;
+    this._touch('_shardsTmp');
     let tmp = this._shardsTmp;
     if(!tmp || tmp.w !== w || tmp.h !== h){
       if(tmp){ gl.deleteTexture(tmp.tex); gl.deleteFramebuffer(tmp.fbo); }
@@ -6735,10 +7729,13 @@ void main(){
     gl.bindTexture(gl.TEXTURE_2D, null);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   },
-  _runFinalPost(P, tmpKey, setup){
+  // target = 掛ける先の FBO (既定 _finalFBO。Slot A / B の Tone はスロットの写し)
+  _runFinalPost(P, tmpKey, setup, target){
     const gl = this.gl;
-    if(!P || !this._finalFBO) return;
-    const w = this._finalFBO.w, h = this._finalFBO.h;
+    const F = target || this._finalFBO;
+    if(!P || !F) return;
+    const w = F.w, h = F.h;
+    this._touch(tmpKey);
     let tmp = this[tmpKey];
     if(!tmp || tmp.w !== w || tmp.h !== h){
       if(tmp){ gl.deleteTexture(tmp.tex); gl.deleteFramebuffer(tmp.fbo); }
@@ -6750,14 +7747,14 @@ void main(){
     gl.bindFramebuffer(gl.FRAMEBUFFER, tmp.fbo);
     gl.viewport(0, 0, w, h);
     gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, this._finalFBO.tex);
+    gl.bindTexture(gl.TEXTURE_2D, F.tex);
     gl.uniform1i(gl.getUniformLocation(P, 'uTex'), 0);
     gl.uniform2f(gl.getUniformLocation(P, 'uRes'), w, h);
     setup(P, w, h);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindVertexArray(null);
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, tmp.fbo);
-    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this._finalFBO.fbo);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, F.fbo);
     gl.blitFramebuffer(0,0,w,h, 0,0,w,h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   },
@@ -6804,6 +7801,7 @@ void main(){
     const gl = this.gl;
     const w = this._finalFBO.w, h = this._finalFBO.h;
     const lw = Math.max(2, Math.round(w / 4)), lh = Math.max(2, Math.round(h / 4));
+    this._touch('_filmBlurFBOs');
     if(!this._filmBlurFBOs) this._filmBlurFBOs = [0,1,2,3].map(()=> this._mkFBO(lw, lh));
     const [fDown, fLong, fBlur, fGlow] = this._filmBlurFBOs;
     this._filmBlurFBOs.forEach((f)=> this._resizeFBO(f, lw, lh));
@@ -6881,7 +7879,7 @@ void main(){
     });
   },
 
-  // Hatching (Ink Bleed 欄の先頭、Outline のあと・Ink Bleed の前)。濃淡をデッサンのストロークで描く。
+  // Hatching (Blur 欄の Ink の先頭、Outline のあと・Ink Bleed の前)。濃淡をデッサンのストロークで描く。
   //   本体 = 形に沿うストローク: ぼかした明るさの等高線を 1 層目の線にする (輪郭・面の向きをなぞる)。平らな所と、輪郭が急で
   //          線が詰まりすぎる所は固定角度 (Angle) の線に任せる。Flow で混ぜる割合。暗い所ほど層 (直交 → 斜め 2 方向) が増える。
   //          Length = 明るさをぼかす半径 = 線の長さ・なめらかさ
@@ -7003,9 +8001,9 @@ void main(){
     });
   },
   // p は effectivePost 済み。deadParam を重ねると 0.10 で効かなくなるので、ここでは再適用しない。
-  _applyTonePost(p, safe){
+  _applyTonePost(p, safe, target, tmpKey){
     const amount = Math.max(0, Math.min(1, +(p && p.tone) || 0));
-    if(safe || amount <= 0.001 || !this._finalFBO) return;
+    if(safe || amount <= 0.001 || !(target || this._finalFBO)) return;
     if(!this._toneQueued){
       this._toneQueued = true;
       this._linkDeferred('toneProg', `#version 300 es
@@ -7014,8 +8012,12 @@ in vec2 vUv; out vec4 frag;
 uniform sampler2D uTex;
 uniform vec2 uRes;
 uniform float uAmount, uCell, uAngle, uThreshold, uContrast, uLevels, uMix;
-uniform int uType;
+uniform int uType, uNeighborRadius, uOctaves;
+uniform vec4 uDetail;
+uniform bool uDetailActive;
 uniform vec3 uInk, uPaper;
+uniform float uPremul;   // 1 = 乗算済みアルファの絵 (Slot A / B の Tone): 色を戻して読み、alpha を掛け直して出す
+vec4 texS(vec2 uv){ vec4 s = texture(uTex, uv); if(uPremul > 0.5) s.rgb /= max(s.a, 1e-4); return s; }
 ${this.postPatternGLSL.luma}
 ${this.postPatternGLSL.hash}
 ${this.postPatternGLSL.jitter}
@@ -7039,7 +8041,7 @@ float blue(vec2 c){
 float cellLum(vec2 c, vec2 t, vec2 n){
   vec2 q = (c + 0.5) * uCell;
   vec2 uv = clamp(t * q.x + n * q.y, vec2(0.5), uRes - 0.5) / uRes;
-  return toneLum(texture(uTex, uv).rgb);
+  return toneLum(texS(uv).rgb);
 }
 float cellError(vec2 c, vec2 t, vec2 n, float steps){
   float v = cellLum(c, t, n) * steps;
@@ -7055,23 +8057,118 @@ float dotRank(vec2 f){
 float noiseDots(vec2 q){
   vec2 c = floor(q), f = fract(q);
   float d2 = 4.0;
-  for(int y = -1; y <= 1; y++) for(int x = -1; x <= 1; x++){
+  for(int y = -1; y <= uNeighborRadius; y++) for(int x = -1; x <= 1; x++){
     vec2 o = vec2(float(x), float(y));
     vec2 seed = c + o;
+    if(uType == 8 && uDetailActive) seed += uDetail.y;
     vec2 center = 0.15 + 0.7 * vec2(h21(seed), rnd(seed + 19.7));
+    if(uType == 8 && uDetailActive) center = 0.5 + (center - 0.5) * exp2(uDetail.x);
     vec2 d = o + center - f;
     d2 = min(d2, dot(d, d));
   }
   return clamp(exp(-3.14159265 * d2), 0.001, 0.999);
 }
+// 専用値は effectivePost 済み。ゼロから指数的に立ち上げる (ここで deadParam は重ねない)。
+float toneEase(float v){ return sign(v) * (exp2(3.0 * abs(v)) - 1.0) / 7.0; }
+float lineRank(float phase){ return 1.0 - 2.0 * abs(fract(phase) - 0.5); }
+float toneNoise(vec2 q){
+  vec2 c = floor(q), f = fract(q); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h21(c), h21(c + vec2(1,0)), f.x),
+             mix(h21(c + vec2(0,1)), h21(c + vec2(1,1)), f.x), f.y);
+}
+// 新しい 10 種も 1 パス。画像参照は通常 1 回、Engraving のみ輪郭のため +4 回。
+float patternRank(vec2 q, vec2 px, float lum, inout float v, float steps){
+  const float TAU = 6.28318530718;
+  vec4 d = vec4(toneEase(clamp(uDetail.x,-1.0,1.0)), toneEase(clamp(uDetail.y,-1.0,1.0)), toneEase(clamp(uDetail.z,-1.0,1.0)), 0.0);
+  if(uType == 9){ // Wave Lines: 明暗で太くなる連続したうねり線
+    float phase = q.y + 2.0 * d.x * sin(TAU * q.x * exp2(-3.0 + 3.0 * d.y));
+    return pow(lineRank(phase), exp2(1.0 - 2.0 * d.z));
+  }
+  if(uType == 10){ // Engraving: 平行線を局所的な等輝度線へ曲げる
+    vec2 e = vec2(uCell) / uRes;
+    float field = 0.25 * (L(texS(clamp(vUv + vec2(e.x,0), vec2(0), vec2(1))).rgb)
+                       + L(texS(clamp(vUv - vec2(e.x,0), vec2(0), vec2(1))).rgb)
+                       + L(texS(clamp(vUv + vec2(0,e.y), vec2(0), vec2(1))).rgb)
+                       + L(texS(clamp(vUv - vec2(0,e.y), vec2(0), vec2(1))).rgb));
+    v = pow(lum, exp2(2.0 * d.z)) * steps;
+    float phase = q.y + 4.0 * d.y * (field - 0.5);
+    return pow(lineRank(phase), exp2(1.0 - 2.0 * d.x));
+  }
+  if(uType == 11){ // Scribble: 3 方向の不規則な筆線。画面・時間に対して安定
+    float rank = 0.0;
+    for(int i = 0; i < 3; i++){
+      float a = float(i) * 1.04719755;
+      vec2 r = mat2(cos(a), -sin(a), sin(a), cos(a)) * q;
+      float seed = uDetail.z + 37.0 * float(i);
+      float phase = r.y + d.x * (1.6 * sin(r.x * 1.3 + seed)
+                    + 0.35 * sin(r.x * 4.7 + 2.0 * seed)) + seed;
+      rank = max(rank, lineRank(phase));
+    }
+    return pow(rank, 3.0 * exp2(1.0 - 2.0 * d.y));
+  }
+  if(uType == 12){ // Stripes: 帯幅を固定し、明暗で周期 (= 間隔) を変える
+    float width = 0.12 + 0.48 * d.x;
+    float period = width * (1.0 + 3.0 * d.y) / max(0.015, 1.0 - fract(v));
+    float phase = (q.x + q.y) * 0.70710678;
+    float distanceToBand = abs(fract(phase / period) - 0.5) * period;
+    return distanceToBand < 0.5 * width ? 0.999 : 0.001;
+  }
+  if(uType == 13){ // Jaggy Noise: 座標を粗く量子化した多段ノイズ + 階段状のギザギザ
+    float block = max(1.0 / uCell, 0.2 + 1.8 * d.x);
+    vec2 grid = floor(q / block);
+    vec2 pos = (grid + 0.5) * block * 0.3 + uDetail.w;
+    float sum = 0.0, weight = 0.0, amp = 1.0;
+    for(int i = 0; i < uOctaves; i++){
+      sum += amp * toneNoise(pos); weight += amp;
+      pos = pos * 2.03 + 17.1; amp *= 0.5;
+    }
+    float jag = h21(grid + uDetail.w + 71.0) - 0.5;
+    return clamp(sum / weight + 0.5 * d.y * jag, 0.001, 0.999);
+  }
+  if(uType == 14){ // Grain Noise: セル粒と低周波の塊。動画上でも模様は固定
+    float size = max(1.0 / uCell, 0.15 + 0.85 * d.x);
+    vec2 grain = floor(q / size) + uDetail.z;
+    return mix(h21(grain), toneNoise(grain * 0.22), 0.8 * d.y);
+  }
+  if(uType == 15){ // Glitch Blocks: 行ごとに横ずれした矩形の活版状の面
+    vec2 size = vec2(exp2(4.0 * d.x), 1.0);
+    vec2 grid = q / size;
+    grid.x += 4.0 * d.y * (h21(vec2(floor(grid.y), uDetail.z)) - 0.5);
+    return h21(floor(grid) + uDetail.z);
+  }
+  if(uType == 16){ // Grid: 縦横比と斜交を調整できる格子
+    vec2 grid = q * vec2(exp2(d.y), exp2(-d.y));
+    grid.x += d.z * grid.y;
+    vec2 f = abs(fract(grid) - 0.5);
+    float rank = 1.0 - 2.0 * min(f.x, f.y);
+    return pow(rank, 2.0 * exp2(1.0 - 2.0 * d.x));
+  }
+  if(uType == 17){ // Spiral: 一続きのアルキメデス螺旋 (atan の継ぎ目は整数周期)
+    vec2 r = px - (0.5 + 0.5 * vec2(d.y,d.z)) * uRes;
+    float theta = dot(r,r) > 0.0001 ? atan(r.y,r.x) : 0.0;
+    float phase = length(r) / min(uRes.x,uRes.y) * 2.0 * uDetail.x * (6.0 / uCell)
+                - (theta - uAngle) / TAU;
+    return lineRank(phase);
+  }
+  // Triangles: 交互に向きが変わる三角形の版。丸みを増やすと粒へ近づく
+  vec2 grid = q * vec2(exp2(d.x), exp2(-d.x));
+  float row = floor(grid.y);
+  grid.x += mod(row,2.0) * d.z;
+  vec2 f = fract(grid) - 0.5;
+  f.y *= mod(floor(grid.x) + row,2.0) * 2.0 - 1.0;
+  float tri = max(abs(f.x) * 1.7320508 + f.y, -2.0 * f.y);
+  float radius = mix(tri, 2.0 * length(f), d.y);
+  return 1.0 - clamp(radius * radius, 0.0, 1.0);
+}
 void main(){
-  vec4 src = texture(uTex, vUv);
+  vec4 src = texS(vUv);
   vec2 px = vUv * uRes;
   vec2 t = vec2(cos(uAngle), sin(uAngle)), n = vec2(-t.y, t.x);
   vec2 q = vec2(dot(px, t), dot(px, n)) / uCell;
   vec2 c = floor(q), f = fract(q) - 0.5;
   float lum = (uType < 4) ? cellLum(c, t, n) : toneLum(src.rgb);
   float steps = uLevels - 1.0, v = lum * steps, threshold;
+  if(uType <= 8){
   if(uType < 2) threshold = bayer(c, uType == 1);
   else if(uType < 4){
     threshold = blue(c);
@@ -7093,6 +8190,34 @@ void main(){
     float phase = length(px - 0.5 * uRes) / uCell;
     threshold = 1.0 - 2.0 * abs(fract(phase) - 0.5);
   } else threshold = noiseDots(q);
+    // 追加専用値が 0 なら上の旧式をそのまま使う。旧プリセットはここへ入らない。
+    if(uDetailActive){
+      if(uType < 2){
+        threshold = bayer(c + uDetail.xy, uType == 1);
+      } else if(uType == 2){
+        vec2 seed = c + uDetail.x;
+        float balance = toneEase(uDetail.y);
+        threshold = mix(blue(seed), balance < 0.0 ? h21(seed) : toneNoise(seed * 0.25), abs(balance));
+      } else if(uType == 3){
+        v = pow(clamp(v / steps,0.0,1.0), exp2(2.0 * toneEase(uDetail.x))) * steps;
+        threshold = mix(threshold, rnd(c + 31.7), toneEase(uDetail.y));
+      } else if(uType == 4){
+        vec2 shape = f * vec2(exp2(toneEase(uDetail.x)), exp2(-toneEase(uDetail.x)));
+        threshold = length(shape) >= 0.70710678 ? 0.0 : pow(dotRank(shape), exp2(-2.0 * toneEase(uDetail.y)));
+      } else if(uType == 5){
+        threshold = pow(threshold, exp2(-2.0 * toneEase(uDetail.x)));
+        threshold *= 1.0 - toneEase(uDetail.y) * h21(floor(q * vec2(0.25,1)));
+      } else if(uType == 6){
+        vec2 weight = vec2(exp2(toneEase(uDetail.x)), exp2(-toneEase(uDetail.x)));
+        float rank = clamp(1.0 - 2.0 * min(abs(f.x) * weight.x, abs(f.y) * weight.y),0.0,1.0);
+        threshold = pow(rank, 2.0 * exp2(-2.0 * toneEase(uDetail.y)));
+      } else if(uType == 7){
+        vec2 center = (0.5 + 0.5 * vec2(toneEase(uDetail.x),toneEase(uDetail.y))) * uRes;
+        threshold = lineRank(length(px - center) / uCell);
+      }
+      // Noise Dots の配置は noiseDots 内で変える (距離探索は一度だけ)。
+    }
+  } else threshold = patternRank(q, px, lum, v, steps);
   // 全種類で階調数を厳守する (縁の AA で中間色を足さない)。黒・白の端点は模様によらず保つ。
   float paper = clamp((floor(v) + step(clamp(threshold, 0.001, 0.999), fract(v))) / steps, 0.0, 1.0);
   if(lum <= 0.0) paper = 0.0;
@@ -7100,7 +8225,8 @@ void main(){
   // Mix 0 = Ink/Paper の印刷。Mix 1 = 元の絵を紙として、その上に Ink を載せる。
   vec3 col = mix(uInk, mix(uPaper, src.rgb, uMix), paper);
   float amount = (exp2(3.0 * uAmount) - 1.0) / 7.0;
-  frag = vec4(mix(src.rgb, col, amount), src.a);
+  vec3 o = mix(src.rgb, col, amount);
+  frag = vec4(uPremul > 0.5 ? clamp(o, 0.0, 1.0) * src.a : o, src.a);
 }`);
     }
     if(!this.toneProg) return;
@@ -7110,10 +8236,16 @@ void main(){
       const v = parseInt((/^#[0-9a-f]{6}$/i.test(h) ? h : d).slice(1), 16);
       return [(v >> 16) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255];
     };
-    this._runFinalPost(this.toneProg, '_toneTmp', P=>{
+    this._runFinalPost(this.toneProg, tmpKey || '_toneTmp', P=>{
       const U = n=>gl.getUniformLocation(P, n);
       gl.uniform1f(U('uAmount'), amount);
-      gl.uniform1i(U('uType'), Math.round(num('toneType', 0, 0, 8)));
+      const type = Math.round(num('toneType', 0, 0, TonePatterns.types.length - 1));
+      const detail = TonePatterns.types[type].params.map(([key,,def,lo,hi])=>num(key, App.deadParam(def), lo, hi));
+      gl.uniform1i(U('uType'), type);
+      gl.uniform4f(U('uDetail'), detail[0] || 0, detail[1] || 0, detail[2] || 0, detail[3] || 0);
+      gl.uniform1i(U('uDetailActive'), detail.some(v=>v !== 0) ? 1 : 0);
+      gl.uniform1i(U('uNeighborRadius'), 1);   // 3×3 探索の外側を uniform 上限に (ANGLE の展開対策)
+      gl.uniform1i(U('uOctaves'), type === 13 ? Math.round(num('toneJagOctaves', 3, 1, 4)) : 1);
       gl.uniform1f(U('uCell'), num('toneCell', 6, 1, 64));
       gl.uniform1f(U('uAngle'), num('toneAngle', 0, -180, 180) * Math.PI / 180);
       gl.uniform1f(U('uThreshold'), num('toneThreshold', 0, -1, 1));
@@ -7122,7 +8254,8 @@ void main(){
       gl.uniform1f(U('uMix'), num('toneMix', 0, 0, 1));
       gl.uniform3fv(U('uInk'), hex(p.toneInk, '#000000'));
       gl.uniform3fv(U('uPaper'), hex(p.tonePaper, '#ffffff'));
-    });
+      gl.uniform1f(U('uPremul'), target ? 1 : 0);   // target = スロットの FBO (乗算済みアルファ)
+    }, target);
   },
   _applyInkBleedPost(p, safe){
     const amount = safe ? 0 : p.inkBleed || 0;
@@ -7145,10 +8278,12 @@ void main(){
     };
     const buffer = (key, divisor, isFloat = false) => {
       const width = Math.ceil(w / divisor), height = Math.ceil(h / divisor);
+      this._touch(key);
       let f = this[key];
       if(!f || f.w !== width || f.h !== height){
         if(f){ gl.deleteTexture(f.tex); gl.deleteFramebuffer(f.fbo); }
         f = this[key] = isFloat ? this._mkFBO(width, height) : this._mkRGBA8FBO(width, height);
+        gl.bindTexture(gl.TEXTURE_2D, f.tex);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       }
@@ -7327,7 +8462,42 @@ void main(){
   },
   _applyWaveformPost(p, safe){
     const amount = safe ? 0 : Math.max(0, Math.min(1, +(p && p.waveform) || 0));
-    if(amount <= 0.001 || !this.waveformProg) return;
+    if(amount <= 0.001 || !this.waveformProg || !this.waveformBandsProg) return;
+    const gl0 = this.gl;
+    const raw0 = App.post || p;
+    const num0 = (v, d)=> Number.isFinite(+v) ? +v : d;
+    const wTime = this.postClock != null ? this.postClock : this.clock;
+    const wVar = Math.max(0, Math.min(0.95, num0(raw0.waveformWidthVar, 0.55)));
+    const wCount = Math.max(1, Math.min(512, Math.round(num0(raw0.waveformCount, 32))));
+    const wCountVar = Math.max(0, Math.min(1, num0(raw0.waveformCountVar, 0)));
+    const wN = Math.max(1, Math.min(512, Math.floor(wCount * (1 + wCountVar * 0.5 * Math.sin(wTime * 0.4)) + 0.5)));
+    if(!this._waveBands){
+      const tex = gl0.createTexture();
+      gl0.bindTexture(gl0.TEXTURE_2D, tex);
+      gl0.texImage2D(gl0.TEXTURE_2D, 0, gl0.RGBA32F, 512, 1, 0, gl0.RGBA, gl0.FLOAT, null);
+      gl0.texParameteri(gl0.TEXTURE_2D, gl0.TEXTURE_MIN_FILTER, gl0.NEAREST);
+      gl0.texParameteri(gl0.TEXTURE_2D, gl0.TEXTURE_MAG_FILTER, gl0.NEAREST);
+      gl0.texParameteri(gl0.TEXTURE_2D, gl0.TEXTURE_WRAP_S, gl0.CLAMP_TO_EDGE);
+      gl0.texParameteri(gl0.TEXTURE_2D, gl0.TEXTURE_WRAP_T, gl0.CLAMP_TO_EDGE);
+      const fbo = gl0.createFramebuffer();
+      gl0.bindFramebuffer(gl0.FRAMEBUFFER, fbo);
+      gl0.framebufferTexture2D(gl0.FRAMEBUFFER, gl0.COLOR_ATTACHMENT0, gl0.TEXTURE_2D, tex, 0);
+      const ok = gl0.checkFramebufferStatus(gl0.FRAMEBUFFER) === gl0.FRAMEBUFFER_COMPLETE;
+      gl0.bindFramebuffer(gl0.FRAMEBUFFER, null);
+      this._waveBands = { tex, fbo, ok };
+    }
+    if(!this._waveBands.ok) return;
+    gl0.useProgram(this.waveformBandsProg);
+    gl0.bindVertexArray(this.quadVAO);
+    gl0.disable(gl0.BLEND); gl0.disable(gl0.DEPTH_TEST);
+    gl0.bindFramebuffer(gl0.FRAMEBUFFER, this._waveBands.fbo);
+    gl0.viewport(0, 0, 512, 1);
+    gl0.uniform1f(gl0.getUniformLocation(this.waveformBandsProg, 'uCount'), wN);
+    gl0.uniform1f(gl0.getUniformLocation(this.waveformBandsProg, 'uTime'), wTime);
+    gl0.uniform1f(gl0.getUniformLocation(this.waveformBandsProg, 'uWidthVar'), wVar);
+    gl0.drawArrays(gl0.TRIANGLES, 0, 3);
+    gl0.bindVertexArray(null);
+    gl0.bindFramebuffer(gl0.FRAMEBUFFER, null);
     this._runFinalPost(this.waveformProg, '_waveformTmp', (P)=>{
       const gl = this.gl;
       gl.uniform1f(gl.getUniformLocation(P, 'uAmount'), amount);
@@ -7338,10 +8508,12 @@ void main(){
       const raw = App.post || p;
       const num = (v, d)=> Number.isFinite(+v) ? +v : d;
       gl.uniform1f(gl.getUniformLocation(P, 'uAmp'), 1 + 7 * Math.max(0, Math.min(1, num(raw.waveformAmp, 0))));
-      gl.uniform1f(gl.getUniformLocation(P, 'uCount'), Math.max(1, Math.min(64, Math.round(num(raw.waveformCount, 32)))));
-      gl.uniform1f(gl.getUniformLocation(P, 'uCountVar'), Math.max(0, Math.min(1, num(raw.waveformCountVar, 0))));
+      gl.uniform1f(gl.getUniformLocation(P, 'uCount'), wN);
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, this._waveBands.tex);
+      gl.uniform1i(gl.getUniformLocation(P, 'uBands'), 2);
       gl.uniform1f(gl.getUniformLocation(P, 'uWidth'), Math.max(0.02, Math.min(1, num(raw.waveformWidth, 1))));
-      gl.uniform1f(gl.getUniformLocation(P, 'uWidthVar'), Math.max(0, Math.min(0.95, num(raw.waveformWidthVar, 0.55))));
+      gl.uniform1f(gl.getUniformLocation(P, 'uWidthVar'), wVar);
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, this.audioTex || null);
       gl.uniform1i(gl.getUniformLocation(P, 'uFFT'), 1);
@@ -7357,13 +8529,22 @@ void main(){
       this.gl.uniform1f(this.gl.getUniformLocation(P, 'uTime'), this.postClock != null ? this.postClock : this.clock);
     });
   },
-  // Novel (小説化): 字のアトラスと本文の字番号の列は初回に一度だけ作る
-  _applyNovelPost(p, safe){
+  // Novel (小説化): 字のアトラスと本文の字番号の列は本文 (post.novelText) ごとに一度だけ作る。本文の読み込み中は C007 の本文で描く
+  // target / tmpKey = Slot A / B の Novel (乗算済みアルファの FBO へ掛ける。深度はそのスロットのものだけ)。省略 = 最終画面
+  _applyNovelPost(p, safe, target, tmpKey, slot){
     const amount = safe ? 0 : Math.max(0, Math.min(1, +(p && p.novel) || 0));
     if(amount <= 0.001 || !this.novelProg || typeof NovelTerminal === 'undefined' || !NovelTerminal.buildGlyphAtlas) return;
     const gl = this.gl;
-    if(!this._novelAtlas){
-      const A = NovelTerminal.buildGlyphAtlas(48);
+    const tk = (p && typeof p.novelText === 'string') ? p.novelText : '';
+    const paras = (tk && typeof VJText !== 'undefined') ? VJText.get(tk) : null;
+    const tkey = (paras && paras.length) ? tk : '';
+    const fn = (p && typeof p.novelFont === 'string') ? p.novelFont : '';
+    let ff = fn ? NovelTerminal.fontFamily(fn) : null;
+    if(ff && !NovelTerminal.fontReady(ff)) ff = null;   // 書体の読み込み中は既定の明朝で描く
+    const key = tkey + '\u0000' + (ff ? fn : '');
+    this._novelAtlases = this._novelAtlases || {};
+    if(!this._novelAtlases[key]){
+      const A = NovelTerminal.buildGlyphAtlas(48, tkey ? paras : null, ff);
       const at = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, at);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
@@ -7384,18 +8565,25 @@ void main(){
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       gl.bindTexture(gl.TEXTURE_2D, null);
-      this._novelAtlas = { at, st, cols: A.cols, rows: A.rows, cell: A.cell, len: n };
+      this._novelAtlases[key] = { at, st, cols: A.cols, rows: A.rows, cell: A.cell, len: n };
+      const ks = Object.keys(this._novelAtlases);   // 書体 × 本文で増えるので、使っていない古いものから捨てる (A / B / 全体の 3 つは常に新しい)
+      if(ks.length > 8){
+        const old = ks.filter(k => k !== key).sort((a, b) => this._novelAtlases[a].used - this._novelAtlases[b].used)[0];
+        gl.deleteTexture(this._novelAtlases[old].at); gl.deleteTexture(this._novelAtlases[old].st); delete this._novelAtlases[old];
+      }
     }
-    const NA = this._novelAtlas;
+    const NA = this._novelAtlases[key];
+    NA.used = performance.now();
     const v = (k, d) => { const x = +(p && p[k]); return Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : d; };
-    this._runFinalPost(this.novelProg, '_novelTmp', (P, w, h)=>{
+    this._runFinalPost(this.novelProg, tmpKey || '_novelTmp', (P, w, h)=>{
       const u = (n) => gl.getUniformLocation(P, n);
+      gl.uniform1f(u('uPremul'), target ? 1 : 0);
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, NA.at); gl.uniform1i(u('uAtlas'), 1);
       gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, NA.st); gl.uniform1i(u('uStream'), 2);
       gl.activeTexture(gl.TEXTURE0);
       const t = this.postClock != null ? this.postClock : this.clock;
       gl.uniform1f(u('uAmount'), amount);
-      const cell = Math.max(4, (6 + 42 * v('novelSize', 0.35)) * h / 1080);
+      const cell = Math.max(4, (6 + 42 * v('novelSize', 0.35)) * (target && target.bh || h) / 1080);   // Slot の Novel は余白を除いた高さで字の大きさを決める
       gl.uniform1f(u('uCell'), cell);
       gl.uniform1f(u('uThresh'), v('novelThresh', 0.25) * 0.8);
       gl.uniform1f(u('uColor'), v('novelColor', 0.6));
@@ -7468,8 +8656,8 @@ void main(){
       gl.uniform1f(u('uAtlasRows'), NA.rows);
       gl.uniform1f(u('uAtlasCell'), NA.cell);
       gl.uniform3f(u('uInk'), 0.93, 0.91, 0.86);
-      this._reliefBind(P);
-    });
+      this._reliefBind(P, null, slot);
+    }, target);
   },
   _applyGlossPost(p, safe){
     const amount = safe ? 0 : Math.max(0, Math.min(1, +(p && p.gloss) || 0));
@@ -7521,9 +8709,9 @@ void main(){
       gl.uniform1f(gl.getUniformLocation(P, 'uUnsharpRadius'), App.unsharpRadiusFromValue ? App.unsharpRadiusFromValue(u) : (p.unsharpRadius || 1.5));
     });
   },
-  // Sharp 3 種 (Blur の段、Unsharp のあと)。どれも 3×3 の近傍だけを読む、Unsharp (大きい Gaussian との差) とは別の締め方
+  // Sharp 3 種 (Blur の段)。どれも 3×3 の近傍だけを読む、Unsharp (大きい Gaussian との差) とは別の締め方
   //   Sharpen = CAS (Contrast Adaptive Sharpening): 甘い所だけ持ち上げ、硬い縁は控えめ。ハロー・ノイズが出にくい
-  //   Crisp   = ラプラシアンのエッジ強調を近傍の最小〜最大で抑える: 細い線・粒が立つ硬いシャープ
+  //   Crisp   = ラプラシアンのエッジ強調を近傍の最小〜最大で抑える: 細い線・粒が立つ硬いシャープ。負の値 = 輪郭を和らげる (3×3 のガウスを最大 4 回)
   //   Shock   = ショックフィルタ: 明るい側は近傍の最大へ、暗い側は最小へ寄せ、境界を段差にする (量で 1〜3 回繰り返す)
   _sharpFS(body){
     return `#version 300 es
@@ -7545,34 +8733,26 @@ void main(){
 ${body}
 }`;
   },
-  _applySharpPosts(p, safe){
+  _sharpAmount(value){
+    return Math.max(-1, Math.min(1, App.deadParam(+value || 0)));
+  },
+  _runSharpPost(amount, key, body, times = 1){
+    if(amount <= 0.001) return;
+    const queued = '_' + key + 'Queued';
+    if(!this[queued]){
+      this[queued] = true;
+      this._linkDeferred(key, this._sharpFS(body));
+    }
+    const prog = this[key];
+    if(!prog) return;   // 非同期コンパイル待ち
+    for(let n = 0; n < times; n++){
+      this._runFinalPost(prog, '_sharpTmp', P=>{ this.gl.uniform1f(this.gl.getUniformLocation(P, 'uAmount'), amount); });
+    }
+  },
+  _applyShockPost(p, safe){
     if(safe || !this._finalFBO || !p) return;
-    const prog = (key, body)=>{
-      if(!this['_' + key + 'Queued']){ this['_' + key + 'Queued'] = true; this._linkDeferred(key, this._sharpFS(body)); }
-      return this[key];
-    };
-    const run = (amt, key, body, times)=>{
-      if(amt <= 0.001) return;
-      const P = prog(key, body); if(!P) return;   // 非同期コンパイル待ち
-      for(let n = 0; n < (times || 1); n++){
-        this._runFinalPost(P, '_sharpTmp', (Q)=>{ this.gl.uniform1f(this.gl.getUniformLocation(Q, 'uAmount'), amt); });
-      }
-    };
-    const v = (k)=>Math.max(0, Math.min(1, (App.deadParam ? App.deadParam(+p[k] || 0) : (+p[k] || 0))));
-    run(v('sharpen'), 'sharpenProg', `
-  // CAS: 近傍のコントラストで重みを決める (最小・最大が 0〜1 の端に近いほど控えめ)
-  vec3 mnc = mn + mn9, mxc = mx + mx9;
-  vec3 amp = sqrt(clamp(min(mnc, 2.0 - mxc) / max(mxc, vec3(1e-4)), 0.0, 1.0));
-  vec3 w = amp * (-1.0 / mix(8.0, 4.0, uAmount));
-  vec3 cas = (b * w + d * w + f * w + h * w + e) / (1.0 + 4.0 * w);
-  frag = vec4(mix(e, clamp(cas, 0.0, 1.0), uAmount), 1.0);`);
-    run(v('crisp'), 'crispProg', `
-  vec3 lap = 4.0 * e - (b + d + f + h);
-  vec3 col = e + lap * (2.5 * uAmount);
-  float k = 0.06 * uAmount;   // 近傍の範囲を少しだけ越えてよい (完全に抑えると締まりが出ない)
-  frag = vec4(clamp(col, mn9 - k, mx9 + k), 1.0);`);
-    const sh = v('shock');
-    run(sh, 'shockProg', `
+    const sh = Math.max(0, this._sharpAmount(p.shock));
+    this._runSharpPost(sh, 'shockProg', `
   float lc = L(e);
   float lapL = 4.0 * lc - (L(b) + L(d) + L(f) + L(h));
   float gr = length(vec2(L(f) - L(d), L(h) - L(b)));
@@ -7580,10 +8760,30 @@ ${body}
   float m = clamp(uAmount * 1.2, 0.0, 1.0) * smoothstep(0.004, 0.06, gr);   // 平らな所は動かさない
   frag = vec4(mix(e, tgt, m), 1.0);`, 1 + Math.floor(sh * 2.99));
   },
+  _applySharpPosts(p, safe){
+    if(safe || !this._finalFBO || !p) return;
+    this._runSharpPost(Math.max(0, this._sharpAmount(p.sharpen)), 'sharpenProg', `
+  // CAS: 近傍のコントラストで重みを決める (最小・最大が 0〜1 の端に近いほど控えめ)
+  vec3 mnc = mn + mn9, mxc = mx + mx9;
+  vec3 amp = sqrt(clamp(min(mnc, 2.0 - mxc) / max(mxc, vec3(1e-4)), 0.0, 1.0));
+  vec3 w = amp * (-1.0 / mix(8.0, 4.0, uAmount));
+  vec3 cas = (b * w + d * w + f * w + h * w + e) / (1.0 + 4.0 * w);
+  frag = vec4(mix(e, clamp(cas, 0.0, 1.0), uAmount), 1.0);`);
+    // Crisp は両振り: + = ラプラシアンで輪郭を強める / - = 逆に周りへなじませて輪郭を和らげる (3×3 のガウス。量に応じて最大 4 回重ねる)
+    const cr = this._sharpAmount(p.crisp);
+    this._runSharpPost(Math.max(0, cr), 'crispProg', `
+  vec3 lap = 4.0 * e - (b + d + f + h);
+  vec3 col = e + lap * (2.5 * uAmount);
+  float k = 0.06 * uAmount;   // 近傍の範囲を少しだけ越えてよい (完全に抑えると締まりが出ない)
+  frag = vec4(clamp(col, mn9 - k, mx9 + k), 1.0);`);
+    for(let n = 0; n < 4; n++) this._runSharpPost(Math.max(0, Math.min(1, -cr * 4 - n)), 'crispSoftProg', `
+  vec3 soft = (4.0 * e + 2.0 * (b + d + f + h) + (a + c + g + i)) / 16.0;
+  frag = vec4(mix(e, soft, uAmount), 1.0);`);
+  },
   _applyLensPost(p, safe){
     if(!p || !this.lensProg || !this._finalFBO) return;
     const au = (typeof Audio !== 'undefined') ? Audio : null;
-    const chr = (+p.chr || 0) + (+p.aRgb || 0) * Math.max(au ? (au.energy || 0) : 0, au ? (au.attackEnv || 0) : 0) * 0.06;   // 音量/アタックで色収差を加算
+    const chr = (+p.chr || 0)*0.05 + (+p.aRgb || 0) * Math.max(au ? (au.energy || 0) : 0, au ? (au.attackEnv || 0) : 0) * 0.06;   // 音量/アタックで色収差を加算
     const pix = +p.pix || 0;
     const mir = p.mir | 0;
     if(chr <= 0.0001 && pix <= 0.5 && mir <= 0) return;
@@ -7613,10 +8813,125 @@ ${body}
     });
   },
 
+  _prepareSurfaceFinish(){
+    // Both controls use the same low-noise guide. Four bilinear reads average a
+    // 4×4 source footprint at half resolution without carrying previous frames.
+    this._linkDeferred('surfaceGuideProg', `#version 300 es
+precision highp float;
+out vec4 frag;
+uniform sampler2D uTex;
+uniform vec2 uRes;
+void main(){
+  vec2 d = 1.0 / uRes;
+  vec2 uv = 2.0 * gl_FragCoord.xy / uRes;
+  frag = 0.25 * (texture(uTex, uv + d) + texture(uTex, uv - d)
+               + texture(uTex, uv + vec2(d.x, -d.y)) + texture(uTex, uv + vec2(-d.x, d.y)));
+}`);
+
+    this._linkDeferred('surfaceFinishProg', `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 frag;
+uniform sampler2D uTex, uGuide;
+uniform vec2 uRes;
+uniform float uSmooth, uRadius, uSheen;
+uniform float uInk, uWidth, uThreshold;
+uniform vec3 uInkColor;
+vec3 guideAt(vec2 offsetPx){
+  // A half-size target rounds odd source dimensions up. Keep texel centres aligned.
+  return texture(uGuide, (vUv * uRes + offsetPx) / (2.0 * vec2(textureSize(uGuide, 0)))).rgb;
+}
+void main(){
+  vec4 src = texture(uTex, vUv);
+  vec3 col = src.rgb;
+  if(uSmooth > 0.0){
+    // Joint bilateral upsampling: compare against the full-resolution colour
+    // so a narrow line with no matching guide sample keeps its original colour.
+    float radius = mix(1.5, 7.0, uRadius);
+    float weights = 0.04;
+    vec3 sum = weights * col;
+    vec3 mean = vec3(0.0), lo = vec3(1.0), hi = vec3(0.0);
+    for(int y = -1; y <= 1; ++y) for(int x = -1; x <= 1; ++x){
+      vec2 offset = vec2(x, y);
+      vec3 sampleCol = guideAt(offset * radius);
+      mean += sampleCol / 9.0;
+      lo = min(lo, sampleCol);
+      hi = max(hi, sampleCol);
+      vec3 delta = sampleCol - src.rgb;
+      float w = exp2(-0.7 * dot(offset, offset) - 64.0 * dot(delta, delta));
+      sum += w * sampleCol;
+      weights += w;
+    }
+    // A dithered flat fill may have no pixels near its mean colour. In areas
+    // with no structure in the guide, use that mean even for high-contrast grain.
+    vec3 base = mix(mean, sum / weights, smoothstep(0.07, 0.20, length(hi - lo)));
+    float tone = mix(dot(base, vec3(0.2126, 0.7152, 0.0722)), max(max(base.r, base.g), base.b), 0.35);
+    float band = smoothstep(0.32, 0.70, tone) * (1.0 - 0.78 * smoothstep(0.70, 0.94, tone));
+    vec3 glaze = base * (1.0 - 0.32 * uSheen * (1.0 - tone) * (1.0 - tone));
+    glaze = mix(glaze, vec3(1.0), 0.58 * uSheen * band);
+    col = mix(col, glaze, uSmooth);
+  }
+  if(uInk > 0.0){
+    // Trace the source guide so reflection bands do not acquire outlines.
+    float d = mix(0.75, 4.0, uWidth);
+    vec3 gx = guideAt(vec2(d, 0.0)) - guideAt(vec2(-d, 0.0));
+    vec3 gy = guideAt(vec2(0.0, d)) - guideAt(vec2(0.0, -d));
+    float edge = sqrt((dot(gx, gx) + dot(gy, gy)) / 3.0);
+    float threshold = mix(0.025, 0.30, uThreshold);
+    col = mix(col, uInkColor, uInk * smoothstep(threshold, threshold + 0.10, edge));
+  }
+  frag = vec4(col, src.a);
+}`);
+  },
+
+  _applySurfaceFinish(p, safe){
+    const smooth = Math.max(0, Math.min(1, +(p && p.glossSmooth) || 0));
+    const ink = Math.max(0, Math.min(1, +(p && p.contourInk) || 0));
+    // p already passed effectivePost: do not apply the dead zone again.
+    if(safe || !(smooth || ink) || !this._finalFBO) return;
+    if(!this._surfaceFinishQueued){
+      this._surfaceFinishQueued = true;
+      this._prepareSurfaceFinish();
+    }
+    if(!this.surfaceGuideProg || !this.surfaceFinishProg) return; // async compile pending
+    const gl = this.gl, src = this._finalFBO;
+    const w = Math.ceil(src.w / 2), h = Math.ceil(src.h / 2);
+    this._touch('_surfaceGuide');
+    if(!this._surfaceGuide) this._surfaceGuide = this._mkFBO(w, h);
+    else this._resizeFBO(this._surfaceGuide, w, h);
+    const guide = this.surfaceGuideProg;
+    gl.useProgram(guide);
+    gl.bindVertexArray(this.quadVAO);
+    gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this._surfaceGuide.fbo);
+    gl.viewport(0, 0, w, h);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, src.tex);
+    gl.uniform1i(gl.getUniformLocation(guide, 'uTex'), 0);
+    gl.uniform2f(gl.getUniformLocation(guide, 'uRes'), src.w, src.h);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    const raw = App.post || p;
+    this._runFinalPost(this.surfaceFinishProg, '_surfaceFinishTmp', P=>{
+      const u = name=>gl.getUniformLocation(P, name);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, this._surfaceGuide.tex);
+      gl.uniform1i(u('uGuide'), 1);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.uniform1f(u('uSmooth'), smooth);
+      gl.uniform1f(u('uRadius'), raw.glossSmoothRadius ?? 0.5);
+      gl.uniform1f(u('uSheen'), raw.glossSmoothSheen ?? 0.65);
+      gl.uniform1f(u('uInk'), ink);
+      gl.uniform1f(u('uWidth'), raw.contourInkWidth ?? 0.35);
+      gl.uniform1f(u('uThreshold'), raw.contourInkThreshold ?? 0.35);
+      gl.uniform3fv(u('uInkColor'), App.parseHexRgb(raw.contourInkColor));
+    });
+  },
+
   _applyOutlinePost(p, safe){
     const amount=safe ? 0 : Math.max(0,Math.min(1,+(p&&p.outline)||0));
     if(amount<=0.001||!this.outlineEdgeProg||!this.outlineDrawProg||!this._finalFBO) return;
     const gl=this.gl, w=this._finalFBO.w, h=this._finalFBO.h;
+    this._touch('_outlineEdge'); this._touch('_outlineTmp');
     if(!this._outlineEdge||this._outlineEdge.w!==w||this._outlineEdge.h!==h){
       if(this._outlineEdge){ gl.deleteTexture(this._outlineEdge.tex); gl.deleteFramebuffer(this._outlineEdge.fbo); }
       this._outlineEdge=this._mkFBO(w,h);
@@ -7693,6 +9008,8 @@ ${body}
     const cw = [ (0.47 + 0.10 * Math.sin(t * 0.13 + 1.7) - 0.5) * 2 * asp,   // 渦中心はゆっくり漂う
                  (0.54 + 0.10 * Math.cos(t * 0.11) - 0.5) * 2 ];
     const zstep = 0.05 * ease * x2('uzumakiDepth');  // カードの奥行き間隔 (等間隔)
+    const sag = Math.max(-1, Math.min(1, App.deadParam(+pp.uzumakiSag || 0)));   // 片側が下のカードへ下る量と向き (0 = 平ら = 従来 / ±1 = ちょうど届く。+ = 先が丸く落ちる / - = 根元で丸く下りて水平に重なる)
+    const sagR = Math.max(0.05, Math.min(1, Number.isFinite(+pp.uzumakiSagCurve) ? +pp.uzumakiSagCurve : 0.3));   // 曲がる区間の長さ (カードの幅に対する割合)
     const card = Math.max(0.1, 1.0 - 0.45 * ease * x2('uzumakiCard'));   // カード自体のスケール (展開で縮んで 1 枚ずつ分離)
     const orbR = 0.55 * ease * x2('uzumakiSpread');  // カード中心の螺旋軌道半径 (らせん階段状に分散)
     const D = 1.35 + 0.75 * ease;                    // 展開に応じてカメラを引く (1.35 = 平紙が画面を満たす距離)
@@ -7713,7 +9030,7 @@ ${body}
     const view = [ xc[0],yc[0],zc[0],0, xc[1],yc[1],zc[1],0, xc[2],yc[2],zc[2],0, -dotv(xc,eye),-dotv(yc,eye),-dotv(zc,eye),1 ];
     const f = 1.35, zn = 0.03, zf = 30.0;            // fold 系と同じ画角
     const proj = [ f/asp,0,0,0, 0,f,0,0, 0,0,(zf+zn)/(zn-zf),-1, 0,0,2*zf*zn/(zn-zf),0 ];
-    return { N, TH, spin, shr, cw, zstep, card, orbR, eye, view, proj };
+    return { N, TH, spin, shr, cw, zstep, sag, sagR, card, orbR, eye, view, proj };
   },
 
   // Uzumaki (渦巻き展開): カード 24 枚を 3D 空間で対数螺旋にファン展開する頂点シェーダパス。
@@ -7809,8 +9126,10 @@ vec2 ovUvC(vec2 uv){ return (uOvM.x > 0.0 || uOvM.y > 0.0) ? ovUv(uv) : clamp(uv
     this._fx3dPostFold = null;
     this._fx3dNeedleTaken = false;
     this._gravFold = 0;
+    this._fx3dFinT = null;   // 仕上げ段が深度を読む T (最後に描けた 3D 段)。段を描いたフレームだけ入る
     if(safe || typeof Fx3d === 'undefined' || !this._finalFBO) return;
     const gl = this.gl;
+    const fin = this._fx3dFinishParams(p);   // 仕上げがすべて 0 のときは null = 深度の準備も仕上げ段も止める (従来と同じ絵・負荷 0)
     const fw = this._finalFBO.w, fh = this._finalFBO.h;
     const build = App.post.fx3dStack !== 'chain', order = Fx3d.order(App.post);
     const lastPart = build ? Fx3d.PARTS.filter(n=>Fx3d.effE[n] > 0.001 && Fx3d.has(n)).pop() : null;
@@ -7853,12 +9172,24 @@ vec2 ovUvC(vec2 uv){ return (uOvM.x > 0.0 || uOvM.y > 0.0) ? ovUv(uv) : clamp(uv
     for(const name of order){
       const e = Fx3d.effE[name] || 0;   // OFF にしたあとも要素が縮み終わるまでは直前の量で描く (Fx3d.popFrame)
       if(e <= 0.001 || !Fx3d.has(name) || skip(name)) continue;
+      const folded = !!this._fx3dPostFold && name === lastName;
+      Fx3d.foldFrame = folded ? this._fx3dPostFold : null;
+      Fx3d.spikeFrame = name === lastName ? spikeF : null;
+      Fx3d.shapeFrame = name === lastPart ? shape : null;
+      Fx3d.finishDepth = !!fin && !(name === 'extrude' && heightNext);
+      if(!Fx3d.ready(name, { heightOnly: name === 'extrude' && heightNext })){
+        // 準備中は素材・余白・前段の Finish 深度をそのまま渡す。折りは後続の画面段に任せる。
+        Fx3d.foldFrame = null; Fx3d.spikeFrame = null; Fx3d.shapeFrame = null; Fx3d.finishDepth = false;
+        if(name === lastName){ this._fx3dPostFold = null; this._fx3dNeedleTaken = false; }
+        continue;
+      }
       if(name === 'extrude' && heightNext){
         // 高さだけを書く。色は _finalFBO / _ovSrc の元テクスチャをそのまま後段へ渡す
         // (3D Res、背景の暗転、Pop の合成も通さない)。H は常に画面と同じ解像度。
         const ovS = this._ovSync();
         Fx3d.render(name, { heightOnly: true, srcTex: ovS ? ovS.tex : this._finalFBO.tex, ovM: ovS ? ovS.m : [0, 0],
           w: fw, h: fh, e, clock: this.postClock != null ? this.postClock : this.clock, beat: App.visualBeat ? App.visualBeat() : BPM.beatCount() });
+        Fx3d.foldFrame = null; Fx3d.spikeFrame = null; Fx3d.shapeFrame = null; Fx3d.finishDepth = false;
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.bindVertexArray(null);
         gl.activeTexture(gl.TEXTURE0);
@@ -7866,8 +9197,8 @@ vec2 ovUvC(vec2 uv){ return (uOvM.x > 0.0 || uOvM.y > 0.0) ? ovUv(uv) : clamp(uv
         continue;
       }
       let T = this._fx3dFBO;
-      if(!T || T.w !== tw || T.h !== th){
-        if(T){ gl.deleteTexture(T.tex); gl.deleteRenderbuffer(T.depth); gl.deleteFramebuffer(T.fbo); }
+      if(!T || T.w !== tw || T.h !== th || !!T.depthTex !== !!fin){
+        if(T){ gl.deleteTexture(T.tex); gl.deleteRenderbuffer(T.depth); gl.deleteTexture(T.depthTex); gl.deleteFramebuffer(T.fbo); }
         const tex = gl.createTexture();
         gl.bindTexture(gl.TEXTURE_2D, tex);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, tw, th, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
@@ -7875,26 +9206,42 @@ vec2 ovUvC(vec2 uv){ return (uOvM.x > 0.0 || uOvM.y > 0.0) ? ovUv(uv) : clamp(uv
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-        const depth = gl.createRenderbuffer();
-        gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
-        gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, tw, th);
         const fbo = gl.createFramebuffer();
         gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+        let depth = null, depthTex = null;
+        if(fin){   // 仕上げ段あり: 深度をテクスチャに持つ (最後の段の深度を仕上げ段が読む)。なしのときは従来どおり RBO
+          depthTex = gl.createTexture();
+          gl.bindTexture(gl.TEXTURE_2D, depthTex);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, tw, th, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+          gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, depthTex, 0);
+        } else {
+          depth = gl.createRenderbuffer();
+          gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+          gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, tw, th);
+          gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+        }
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-        T = this._fx3dFBO = { fbo, tex, depth, w:tw, h:th };
+        T = this._fx3dFBO = { fbo, tex, depth, depthTex, w:tw, h:th };
+      }
+      if(fin){   // 段ごとに深度を 1 (物体なし) に戻す。深度を書かないエンジン (平らな Diorama など) の前の段の深度を持ち越さない
+        gl.bindFramebuffer(gl.FRAMEBUFFER, T.fbo);
+        gl.depthMask(true); gl.clearDepth(1.0); gl.clear(gl.DEPTH_BUFFER_BIT);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       }
       const beat = App.visualBeat ? App.visualBeat() : BPM.beatCount();
       gl.bindVertexArray(null);   // Layer / Slicer は「いま bound の VAO」へ属性を張るので、必ず既定 VAO にしてから描かせる
-      const folded = !!this._fx3dPostFold && name === lastName;
-      Fx3d.foldFrame = folded ? this._fx3dPostFold : null;
-      Fx3d.spikeFrame = name === lastName ? spikeF : null;
-      Fx3d.shapeFrame = name === lastPart ? shape : null;
       // 3D Overscan: 余白に対応したエンジン (Fx3d.EXTRA[name].ov) には余白付きの素材 _ovSrc を渡す (ovM = 余白の割合)
       const ovS = (Fx3d.EXTRA[name] && Fx3d.EXTRA[name].ov) ? this._ovSync() : null;
-      const ok = Fx3d.render(name, { srcTex: ovS ? ovS.tex : this._finalFBO.tex, ovM: ovS ? ovS.m : [0, 0], fbo:T.fbo, w:tw, h:th, e, clock:this.postClock != null ? this.postClock : this.clock, beat });
-      Fx3d.foldFrame = null; Fx3d.spikeFrame = null; Fx3d.shapeFrame = null;
+      Fx3d.finishDepth = !!fin; Fx3d.finishProj = null;
+      const result = Fx3d.render(name, { srcTex: ovS ? ovS.tex : this._finalFBO.tex, ovM: ovS ? ovS.m : [0, 0], fbo:T.fbo, w:tw, h:th, e, clock:this.postClock != null ? this.postClock : this.clock, beat });
+      const ok = result !== Fx3d.PENDING && result;
+      Fx3d.foldFrame = null; Fx3d.spikeFrame = null; Fx3d.shapeFrame = null; Fx3d.finishDepth = false;
+      this._fx3dFinT = (fin && ok) ? { T, proj:Fx3d.finishProj } : null;   // 最後に描けた段の深度と投影 (Build = 組み立てた立体 / Chain = 最後の段)
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.depthMask(true);
       gl.bindVertexArray(null);
@@ -7940,11 +9287,14 @@ vec2 ovUvC(vec2 uv){ return (uOvM.x > 0.0 || uOvM.y > 0.0) ? ovUv(uv) : clamp(uv
   //   そのフレームは紙を透過 (alpha 0) のまま 3D 段まで運び、物体だけを 3D FX に乗せる。紙の色は 3D 段の最後 (_fx3dBgUnder) に敷く。
   //   3D 段より前で画面の明るさ・alpha を読む段 (Water / Boltzmann / マチエール) やプリセット切替の最中は従来どおり
   _matteFrame(p){
-    if(App.safeMode || !p || p.fx3dAmount === 0 || !this.compositeProg) return null;
+    if(App.safeMode || !p || !this.compositeProg) return null;
     const on = (k)=>(+p[k] || 0) > 0.001;
-    const fx = ['origami','kaiser','kaiserOld','fx3dRoll','uzumaki'].some(on)
-      || (typeof Fx3d !== 'undefined' && Fx3d.ORDER.some(n=>on(Fx3d.KEY[n]) || Fx3d.effE[n] > 0.001));
-    if(!fx) return null;   // Material 段 (Water〜Gloss) は紙抜きでも掛かる (alpha 0 の所には掛けない = _matteKeepBegin / End)
+    const fx = p.fx3dAmount !== 0 && (['origami','kaiser','kaiserOld','fx3dRoll','uzumaki'].some(on)
+      || (typeof Fx3d !== 'undefined' && Fx3d.ORDER.some(n=>on(Fx3d.KEY[n]) || Fx3d.effE[n] > 0.001)));
+    // Boltzmann Obj: 3D FX が無くても紙抜きのフレームにする = Slot A のシェーダ / Code も物体だけを alpha で出し、Boltzmann は背景 (alpha 0) を飛ばす。背景は最後に敷く
+    const boltzObj = (on('boltz') || !!this._boltzRunning) && (p.boltzObj == null || +p.boltzObj >= 0.5);
+    this._matteMatOnly = !fx && boltzObj;   // 3D FX なしの紙抜き: Material 段の直後に背景を敷いて、その先は普通のフレームに戻す (composite)
+    if(!fx && !boltzObj) return null;   // Material 段 (Water〜Gloss) は紙抜きでも掛かる (alpha 0 の所には掛けない = _matteKeepBegin / End)
     if(this._presetTr && this._presetTr.on) return null;
     const vis = (k)=>App.slotVisibleAmount ? App.slotVisibleAmount(k) : 1;
     const has = (k)=>this.slots[k].kind !== 'none';
@@ -8002,14 +9352,15 @@ vec2 ovUvC(vec2 uv){ return (uOvM.x > 0.0 || uOvM.y > 0.0) ? ovUv(uv) : clamp(uv
     const cf = Math.max(0, Math.min(1, App.crossfade != null ? +App.crossfade : 0));
     const front = !(App.post && App.post.fx3dMix === 'blend');
     const w = front ? [Math.min(1, 2 * (1 - cf)), Math.min(1, 2 * cf)] : [1 - cf, cf];
-    return [w[0] * App.slotVisibleAmount('A'), w[1] * App.slotVisibleAmount('B'), front];
+    return [w[0] * App.slotVisibleAmount('A'), this._frameOv ? 0 : w[1] * App.slotVisibleAmount('B'), front];   // 最前面のフレームは 3D の深度に入れない
   },
   // 紙抜きに対応した 3D エンジン (render が opaque:false で背景を透過にできるもの)。tower4149 は自前の 3D FX 経路を持つので入れない
-  MATTE_KINDS: ['imgconstruct','layer','photoplane','slicer','spacetype','shredder','transflock','windflock','liquidpeel','chrometype'],
+  MATTE_KINDS: ['imgconstruct','layer','photoplane','slicer','spacetype','shredder','transflock','windflock','liquidpeel','chrometype','svgvertex','photoshards'],
   // エンジンへ渡す opaque: 紙抜きフレームのスロットだけ false (それ以外は undefined = エンジンの従来の判定)
   _matteOpaque(slotKey){ return (this._matte && !this._matte.depth && !this._matte.only && this._matte.slot === slotKey) ? false : undefined; },
   // 3D Slot = A / B のフレームの「もう一方のスロットだけの絵」(選んだスロットの後ろに敷く)。_finalFBO と同じ大きさ
   _matteOtherTarget(w, h){
+    this._touch('_matteOther');
     let T = this._matteOther;
     if(!T || T.w !== w || T.h !== h){
       if(T){ this.gl.deleteTexture(T.tex); this.gl.deleteFramebuffer(T.fbo); }
@@ -8019,6 +9370,7 @@ vec2 ovUvC(vec2 uv){ return (uOvM.x > 0.0 || uOvM.y > 0.0) ? ovUv(uv) : clamp(uv
   },
   // 深度で抜くフレームの「抜かない絵」(3D 段の最後に背景として敷く)。_finalFBO と同じ大きさ
   _matteFlatTarget(w, h){
+    this._touch('_matteFlat');
     let T = this._matteFlat;
     if(!T || T.w !== w || T.h !== h){
       if(T){ this.gl.deleteTexture(T.tex); this.gl.deleteFramebuffer(T.fbo); }
@@ -8027,7 +9379,7 @@ vec2 ovUvC(vec2 uv){ return (uOvM.x > 0.0 || uOvM.y > 0.0) ? ovUv(uv) : clamp(uv
     return T;
   },
   // 3D 段の背景 (3D BG) を小さなテクスチャ _fx3dBg に作る。3D 段に入る前の画面から 1 フレームに 1 回。
-  //   Auto = 元の画面を大きくぼかして沈めた絵 / Color = Params の背景色 (App.bgTarget: uBgColor → エンジンの背景 → Slot A 背景色) のベタ
+  //   Auto = 元の画面を大きくぼかして沈めた絵 / Color = 表示側スロット (Crossfade が決める。選択中スロットではない) の背景色 (App.bgTarget: uBgColor → エンジンの背景 → Slot A 背景色) のベタ
   _fx3dBgPrep(p, safe){
     this._fx3dBgNeed = false;
     if(typeof Fx3d !== 'undefined') Fx3d.popFrame(p, safe || !this._finalFBO || !p);   // 3D FX の段ごとの量 (OFF の縮み中も描く) をこのフレーム分決める
@@ -8084,7 +9436,7 @@ void main(){
     gl.uniform1i(U('uTex'), 0);
     gl.uniform2f(U('uCell'), 1 / bw, 1 / bh);
     gl.uniform1f(U('uMode'), color ? 1 : 0);
-    const c = M ? M.paper() : color ? App.bgTarget().get() : App.bgAColor();   // Auto で深度で抜くフレーム: 物体の跡 (alpha 0) は Slot A 背景色で埋めてからぼかす (黒だと背景に物体の形の斑が出る)
+    const c = M ? M.paper() : color ? App.bgTarget(App.crossfade >= 0.5 ? 'B' : 'A').get() : App.bgAColor();   // Auto で深度で抜くフレーム: 物体の跡 (alpha 0) は Slot A 背景色で埋めてからぼかす (黒だと背景に物体の形の斑が出る)
     gl.uniform3f(U('uColor'), c[0], c[1], c[2]);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindVertexArray(null);
@@ -8094,10 +9446,11 @@ void main(){
   // 紙抜きのフレーム / A BG = None で alpha を控えて戻す Material 段のキー (Water / Boltzmann / Relief / Watercolor / Impasto / Chrome / Gloss)
   MATTE_KEEP_KEYS: ['sketch', 'boltz', 'sdfChrome', 'bleed', 'impasto', 'chrome', 'gloss'],
   // Material 段のうち、物体だけに掛けるサブパラメータ (Obj) を持つパス → そのキー
-  MAT_OBJ_KEYS: { sdfChrome:'sdfChromeObj', bleed:'bleedObj', impasto:'impastoObj', chrome:'chromeObj', gloss:'glossObj' },
+  MAT_OBJ_KEYS: { boltz:'boltzObj', sdfChrome:'sdfChromeObj', bleed:'bleedObj', impasto:'impastoObj', chrome:'chromeObj', gloss:'glossObj' },
   _matteKeepBegin(){
     const gl = this.gl, F = this._finalFBO;
     if(!F) return;
+    this._touch('_mkSrc');
     let T = this._mkSrc;
     if(!T || T.w !== F.w || T.h !== F.h){
       if(T){ gl.deleteTexture(T.tex); gl.deleteFramebuffer(T.fbo); }
@@ -8112,6 +9465,7 @@ void main(){
   _matteKeepPre(){
     const gl = this.gl, F = this._finalFBO;
     if(!F) return;
+    this._touch('_mkPre');
     let T = this._mkPre;
     if(!T || T.w !== F.w || T.h !== F.h){
       if(T){ gl.deleteTexture(T.tex); gl.deleteFramebuffer(T.fbo); }
@@ -8143,6 +9497,7 @@ void main(){
       if(!this._mkProg) console.error('matte keep program failed:', pr && pr.err);
     }
     if(!this._mkProg) return;
+    this._touch('_mkTmp');
     let T = this._mkTmp;
     if(!T || T.w !== F.w || T.h !== F.h){
       if(T){ gl.deleteTexture(T.tex); gl.deleteFramebuffer(T.fbo); }
@@ -8173,9 +9528,24 @@ void main(){
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   },
   // 折り系 / Uzumaki のパスが _finalFBO へ書いたフレームだけ、抜けた背景 (alpha < 1) の下に 3D BG を敷く: rgb += fill * (1 - a), a = 1
-  _fx3dBgUnder(){
-    if(!this._fx3dBgNeed || !this._fx3dBg || !this._finalFBO) return;
-    this._fx3dBgNeed = false;
+  // 紙の色 1 色の 1×1 テクスチャ
+  _paperTex(c){
+    const gl = this.gl;
+    if(!this._paperTex1){
+      this._paperTex1 = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, this._paperTex1);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    }
+    const b = (v)=>Math.max(0, Math.min(255, Math.round((+v || 0) * 255)));
+    gl.bindTexture(gl.TEXTURE_2D, this._paperTex1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([b(c && c[0]), b(c && c[1]), b(c && c[2]), 255]));
+    return this._paperTex1;
+  },
+  // fillTex を渡すと、3D BG の代わりにその絵を敷く (Boltzmann Obj の紙抜き)
+  _fx3dBgUnder(fillTex){
+    if(!this._finalFBO || (!fillTex && (!this._fx3dBgNeed || !this._fx3dBg))) return;
+    if(!fillTex) this._fx3dBgNeed = false;
     const gl = this.gl;
     if(!this._fx3dBgUnderProg){
       const vsh = this._compile(gl.VERTEX_SHADER, `#version 300 es
@@ -8200,7 +9570,7 @@ void main(){
     gl.useProgram(this._fx3dBgUnderProg);
     gl.bindVertexArray(this._emptyVAO);
     gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, this._fx3dBg.tex);   // 物体を抜いたフレームも背景は 3D BG (Auto = ぼかした元の絵 / Color)。背景には 3D FX が掛からない
+    gl.bindTexture(gl.TEXTURE_2D, fillTex || this._fx3dBg.tex);   // 物体を抜いたフレームも背景は 3D BG (Auto = ぼかした元の絵 / Color)。背景には 3D FX が掛からない
     gl.uniform1i(gl.getUniformLocation(this._fx3dBgUnderProg, 'uFill'), 0);
     const other = this._matte && this._matte.only && this._matteOther;
     gl.activeTexture(gl.TEXTURE2);
@@ -8214,6 +9584,61 @@ void main(){
     gl.disable(gl.BLEND);
     gl.bindVertexArray(null);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  },
+  // 3D 仕上げ (Finish): 3D 段の最後に 1 回だけ掛ける全画面パスの設定。効果の量 (Outline / Shade / AO / Fog / Rim / Spec / Tint) がすべて 0 なら null
+  //   = 深度を書く準備 (T の深度テクスチャ・MSAA の深度 resolve・Extrude の gl_FragDepth) も仕上げ段も止める。p は effectivePost の結果 (デッドゾーン適用済み)
+  _fx3dFinishParams(p){
+    if(!p) return null;
+    const a = (k)=>{ const v = +p[k]; return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0; };
+    const f = { outline:a('fx3dFinishOutline'), shade:a('fx3dFinishShade'), ao:a('fx3dFinishAO'), fog:a('fx3dFinishFog'),
+      rim:a('fx3dFinishRim'), spec:a('fx3dFinishSpec'), tint:a('fx3dFinishTint') };
+    if(!Object.values(f).some(v=>v > 0.001)) return null;
+    const n = (k, d)=>{ const v = p[k] != null ? +p[k] : d; return Number.isFinite(v) ? v : d; };
+    const hex = (h, d)=>{ const m = /^#?([0-9a-f]{6})$/i.exec(String(h || '')); const v = parseInt(m ? m[1] : d.slice(1), 16); return [(v >> 16) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255]; };
+    f.outW = 1 + 3 * Math.max(0, Math.min(1, n('fx3dFinishOutlineWidth', 0.3)));   // 線の太さ (px。1〜4)
+    f.outCol = hex(p.fx3dFinishOutlineColor, '#000000');
+    const lx = Math.max(-1, Math.min(1, n('fx3dFinishLightX', -0.5))), ly = Math.max(-1, Math.min(1, n('fx3dFinishLightY', 0.6)));
+    const ll = Math.hypot(lx, ly, 0.75);
+    f.light = [lx / ll, ly / ll, 0.75 / ll];   // 視点空間の光の向き (+x 右 / +y 上 / +z 手前)
+    f.fogCol = hex(p.fx3dFinishFogColor, '#000000');
+    f.fogNear = Math.max(0, Math.min(1, n('fx3dFinishFogNear', 0.5)));
+    f.tintCol = hex(p.fx3dFinishTintColor, '#ff8040');
+    return f;
+  },
+  // 仕上げパス。最後に描けた 3D 段 (this._fx3dFinT) の深度に掛ける。その後に画面段で絵が動く (折り系 / Uzumaki / Passage / Gravity の統合パス) とき、
+  //   3D Native のフレームのときは、深度と絵がずれるので掛けない (warped)
+  _applyFx3dFinish(p, safe, warped){
+    const fin = safe ? null : this._fx3dFinishParams(p), F = this._fx3dFinT;
+    if(!fin || !F || !F.T || !F.T.depthTex || warped || this._fx3dFrame || !this.fx3dFinishProg || !this._finalFBO) return false;
+    const gl = this.gl, T = F.T;
+    const asp = this._finalFBO.w / this._finalFBO.h;
+    const zn = 0.03, zf = 30.0;
+    const pj = F.proj || { px:1.35 / asp, py:1.35, c:(zf + zn) / (zn - zf), d:2 * zf * zn / (zn - zf), zref:1.35 };
+    this._runFinalPost(this.fx3dFinishProg, '_fx3dFinishTmp', (P, w, h)=>{
+      const U = (n)=>gl.getUniformLocation(P, n);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, T.depthTex);
+      gl.uniform1i(U('uDepth'), 1);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.uniform2f(U('uDepthRes'), T.w, T.h);
+      gl.uniform4f(U('uProj'), pj.px, pj.py, pj.c, pj.d);
+      gl.uniform1f(U('uZRef'), pj.zref);
+      gl.uniform1f(U('uOutline'), fin.outline);
+      gl.uniform1f(U('uOutW'), fin.outW);
+      gl.uniform3fv(U('uOutCol'), fin.outCol);
+      gl.uniform1f(U('uShade'), fin.shade);
+      gl.uniform3fv(U('uLight'), fin.light);
+      gl.uniform1f(U('uAO'), fin.ao);
+      gl.uniform1f(U('uFog'), fin.fog);
+      gl.uniform3fv(U('uFogCol'), fin.fogCol);
+      gl.uniform1f(U('uFogNear'), fin.fogNear);
+      gl.uniform1f(U('uRim'), fin.rim);
+      gl.uniform1f(U('uSpec'), fin.spec);
+      gl.uniform1f(U('uTint'), fin.tint);
+      gl.uniform3fv(U('uTintCol'), fin.tintCol);
+    });
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, null); gl.activeTexture(gl.TEXTURE0);
+    return true;
   },
   _fx3dOverProgram(){
     if(this._fx3dOverProg) return this._fx3dOverProg;
@@ -8237,6 +9662,7 @@ void main(){
   // 3D Native の切り替わりで 3D の絵 N を合成して置く補助 FBO (_finalFBO と同じ形式。切り替わりのフレームで初めて確保)
   _fx3dNAuxTarget(w, h){
     const gl = this.gl;
+    this._touch('_fx3dNAux');
     let T = this._fx3dNAux;
     if(T && T.w === w && T.h === h) return T;
     if(T){ gl.deleteTexture(T.tex); gl.deleteFramebuffer(T.fbo); }
@@ -8285,6 +9711,7 @@ void main(){
     if(amount <= 0.001 || !this.uzumakiProg || !this._finalFBO) return;
     if(this._foldStackTookUzumaki) return;
     const w = this._finalFBO.w, h = this._finalFBO.h;
+    this._touch('_uzuTmp');
     if(!this._uzuTmp || this._uzuTmp.w !== w || this._uzuTmp.h !== h){
       const old = this._uzuTmp;
       if(old){ if(old.color) gl.deleteRenderbuffer(old.color); if(old.depth) gl.deleteRenderbuffer(old.depth); gl.deleteFramebuffer(old.fbo); }
@@ -8326,10 +9753,12 @@ void main(){
     gl.uniform1f(U('uSpin'), Z.spin);
     gl.uniform1f(U('uShr'), Z.shr);
     gl.uniform1f(U('uZStep'), Z.zstep);
+    gl.uniform1f(U('uSag'), Z.sag);
+    gl.uniform1f(U('uSagR'), Z.sagR);
     gl.uniform1f(U('uCard'), Z.card);
     gl.uniform1f(U('uOrbR'), Z.orbR);
     gl.uniform2f(U('uCw'), Z.cw[0], Z.cw[1]);
-    gl.drawArrays(gl.TRIANGLES, 0, Z.N * 6);         // カード束のみ (背景は描かない = 透過)
+    gl.drawArrays(gl.TRIANGLES, 0, Z.N * 96);        // カード束のみ (背景は描かない = 透過)。1 枚 = 16 分割 × 6 頂点
     gl.disable(gl.DEPTH_TEST);
     gl.bindVertexArray(null);
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this._uzuTmp.fbo);
@@ -8356,11 +9785,6 @@ void main(){
   // 戻り値 true = このパスで処理した(呼び出し側は個別パスを飛ばす)。
   // 統合折りの状態 (折り線・カメラ・フィット) を 1 フレーム分進めて組み立てる。_applyFoldStack と 3D のまま掛けるフック (fx3dApply) の共用。
   // 内部の積分 (_foldPh* / _foldClock / _foldCtr / _foldFit) は呼ぶたびに進むので、1 フレーム 1 回だけ呼ぶこと。
-  // Roll だけのとき (折り・Needle・Uzumaki・3D FX なし) の紙の広げ率。統合パスの格子もこの率で細かくする
-  _rollPaperM(aN, aO, aK, aR, uzOn){
-    return (aR > 0.001 && !(aO > 0.001) && !(aK > 0.001) && !(aN > 0.001) && !uzOn
-      && !(typeof Fx3d !== 'undefined' && Fx3d.ORDER.some(n=>Fx3d.effE[n] > 0.001))) ? 2.0 : 1;
-  },
   _foldBuild(p, aN, aO, aK, aR, uzOn, w, h){
     const asp = w / Math.max(1, h);
     const hit = (typeof Audio !== 'undefined') ? Math.max(0, Math.min(1, Audio.hit || 0)) : 0;
@@ -8493,8 +9917,8 @@ void main(){
     const dists = fitSamples.map(P => Math.hypot(P[0]-ctrT[0], P[1]-ctrT[1], P[2]-ctrT[2])).sort((a,b)=>a-b);
     const sprawl = dists[Math.min(dists.length - 1, Math.floor(dists.length * 0.88))];
     const R0 = Math.hypot(asp, 1) * 0.92;                           // 平紙の半径よりやや小さめを基準サイズに
-    // Drape (kaiserOld) はカメラを寄せ引きしない (等倍のまま。Drape の割合だけ等倍へ寄せる)
-    const kShare = onF * (aK / Math.max(1e-4, aK + aO + aN + aR));
+    // Drape (kaiserOld) と Page Curl はカメラを寄せ引きしない (等倍のまま。その割合だけ等倍へ寄せる)
+    const kShare = onF * ((aK + aR) / Math.max(1e-4, aK + aO + aN + aR));
     const fitT = 1 + (Math.max(0.55, Math.min(1, R0 / Math.max(sprawl, 1e-4))) - 1) * (1 - kShare);
     // 時間ベースの平滑(フレームレート非依存)+ レート制限で急なサイズ/位置変化を抑える。
     const aFit = 1 - Math.exp(-fdt / 0.34);                         // サイズは特にゆっくり追従
@@ -8512,37 +9936,58 @@ void main(){
     const hs = 1 + (this._holeScale() - 1) * (1 - kShare);   // ブラックホール周期スケール (Drape は寄せ引きしないので吸い込まない)
     const fitScale = this._foldFit * hs;
 
-    // Roll のサブパラメータ (0..1、Angle 以外は 0.5 = 従来)
+    // Page Curl (内部キー fx3dRoll): Beats 拍ごとに 1 枚めくる。めくりの線は紙の端 (向きの先) から入り、Ease の割合の時間で反対の端の外まで進む。
+    //   量 = 進む距離 (1 未満は途中まで進んで戻る / 1 はめくり切って次の拍で平らな紙に戻る = 下に敷いた同じ紙と入れ替わるので継ぎ目なし)
     const rv = (k, d)=>{ const x = +(App.post || {})[k]; return Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : d; };
-    const rSpin = rv('fx3dRollSpin', 0.5), rAng0 = rv('fx3dRollAngle', 0) * Math.PI * 2;
-    const rollEnd = -0.15 - (rv('fx3dRollDepth', 0.5) - 0.5) * 1.4;   // 巻き終わりの線の位置 (巻く向きの画面の半分の長さに対する比。0.5 = 従来の -0.15)
-    const rollR = 0.36 * Math.pow(2, rv('fx3dRollRadius', 0.5) * 2 - 1);
-    this._rollPh = (this._rollPh || 0) + fdt * 0.12 * rSpin * 2;      // 向きの回転は位相を積み上げる (Spin を動かしても向きが飛ばない)
-    let rollAng = rAng0 + this._rollPh;
-    if(beatMode && rSpin > 0.001){
-      const bid = Math.floor(beatId), fr = beatId - bid;
-      const ease = 1 - Math.pow(1 - Math.min(1, fr / 0.24), 3);
-      const a0 = H(bid * 3.17 + 5.1) * Math.PI * 2, a1 = H((bid + 1) * 3.17 + 5.1) * Math.PI * 2;
-      const da = ((a1 - a0 + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
-      rollAng = rAng0 + a0 + da * ease;
+    const curlR = 0.22 * Math.pow(2, rv('fx3dRollRadius', 0.5) * 2 - 1);
+    const cBi = +(App.post || {}).fx3dRollBeats, cBeats = [1, 2, 4, 8, 16][Math.max(0, Math.min(4, Math.round(Number.isFinite(cBi) ? cBi : 1)))];
+    const cB = (beatMode ? beatId : this._foldClock * 2) / cBeats;   // drone は 120BPM 換算の時間
+    const cPid = Math.floor(cB), cX = Math.min(1, (cB - cPid) / (0.2 + 0.8 * rv('fx3dRollEase', 0.5)));
+    const cOne = aR >= 0.98;
+    const cProg = cOne ? cX * cX * (3 - 2 * cX) : 0.5 - 0.5 * Math.cos(cX * Math.PI * 2);
+    // Scroll: 上下左右のどれか (Angle を 90° 単位に丸めた向きから) を、手前か奥へランダムに渦巻きで巻き、周期の真ん中で塊ごと半回転して反対へ伸ばす
+    const cScroll = (App.post || {}).fx3dRollMode !== 'page';
+    const cRnd = rv('fx3dRollRandom', 0.5);
+    const cStepN = { '90': 4, '45': 8, '30': 12, '15': 24 }[String((App.post || {}).fx3dRollStep || '45')] || 0;   // Curl Step: 向きの刻み (Free = 0 = 連続)
+    const curlAng = (cScroll && cStepN) ? (Math.round(rv('fx3dRollAngle', 0.9) * cStepN) + (cRnd > 0.001 ? Math.floor(H(cPid * 3.17 + 5.1) * cStepN) : 0)) * Math.PI * 2 / cStepN
+      : rv('fx3dRollAngle', 0.9) * Math.PI * 2 + (H(cPid * 3.17 + 5.1) - 0.5) * Math.PI * 2 * cRnd;
+    const curlDir = [Math.cos(curlAng), Math.sin(curlAng)];
+    const curlExt = Math.abs(curlDir[0]) * asp + Math.abs(curlDir[1]);   // 向きの先の紙の端 (外接矩形)
+    let curlOff = curlExt - cProg * (cOne ? 1 : aR) * onF * (2 * curlExt + curlR + 0.02);
+    let curlRad = curlR, scroll = 0, scrollSpin = 0, scrollShift = 0, scrollK = 0, scrollS = 1, scrollTw = 0, scrollZ = 0;
+    if(cScroll){
+      const cl = (t)=>Math.max(0, Math.min(1, t));
+      const eo = (t)=>(1 - Math.pow(2, -10 * cl(t))) / (1 - Math.pow(2, -10));                 // expo-out: 出だしで一気に動き、ゆっくり止まる
+      const eio = (t)=>{ t = cl(t); return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; };   // cubic in-out
+      // 量 1: 出だしで一瞬に巻き (expo-out)、巻いたまま半回転し (in-out)、反対へ弾くように伸ばす (紙は裏返って次の周期へ持ち越す) / 1 未満: 一瞬に巻いて同じ側へゆっくり戻す
+      const pr = cOne ? (cX < 0.5 ? eo(cX / 0.22) : 1 - eo((cX - 0.62) / 0.3)) : (cX < 0.35 ? eo(cX / 0.25) : 1 - eio((cX - 0.35) / 0.65)) * onF;   // 量に関係なく紙を全部巻く (量は 1 で裏返して反対へ伸ばすかどうか)
+      scrollSpin = cOne ? Math.PI * eio((cX - 0.22) / 0.36) : 0;
+      const twV = rv('fx3dRollTwistVar', 0), twH = H(cPid * 9.37 + 1.9);
+      scrollTw = Math.PI * 1.5 * rv('fx3dRollTwist', 0.5) * (1 + twV * (H(cPid * 5.29 + 3.3) - 0.5)) * (twH < twV * 0.5 ? -1 : 1) * pr;   // Twist Var: 強さを揺らし、Var の半分の確率で向きを反転   // ひねり (軸方向 1 あたりの角度)。巻いている間だけ (平らな紙はねじらない)
+      // 裏返りの持ち越し: 周期が 1 つ進むたびに、前の周期の向きで鏡映する。飛んだとき・量 1 未満・Page では元に戻す
+      const st = this._scrollSt;
+      if(!cOne || !st || (cPid !== st.pid && cPid !== st.pid + 1)) this._scrollSt = { pid: cPid, M: [1, 0, 0, 1], d: curlDir };
+      else if(cPid === st.pid + 1){
+        const [dx, dy] = st.d, R = [1 - 2 * dx * dx, -2 * dx * dy, -2 * dx * dy, 1 - 2 * dy * dy], M = st.M;   // R = 向き d に沿った鏡映、M は列優先
+        this._scrollSt = { pid: cPid, d: curlDir, M: [R[0] * M[0] + R[2] * M[1], R[1] * M[0] + R[3] * M[1], R[0] * M[2] + R[2] * M[3], R[1] * M[2] + R[3] * M[3]] };
+      } else st.d = curlDir;
+      scroll = (cRnd > 0.001 && H(cPid * 7.1 + 2.3) < 0.5) ? -1 : 1;
+      const vr = (k, d, vk, sd)=>Math.max(0, Math.min(1, rv(k, d) + rv(vk, 0) * (H(cPid * sd + 0.7) - 0.5)));   // Var: 周期ごとにランダムに ±半分まで揺らす
+      const turns = 1 + 7 * vr('fx3dRollTight', 0.5, 'fx3dRollTightVar', 4.13);                                                 // 締まり: 何周巻くか (1〜8 周)
+      scrollS = Math.max(1, turns / 1.45);                                                            // 1.45 周を超える分は紙を伸ばして巻く (外周の大きさは 1.45 周のときと同じ)
+      scrollK = 0.8 / (Math.PI * 2 * turns);                                                          // 巻き終わりの半径 = 外周の 20% (層の間が開いた渦巻き)
+      const L = 2 * curlExt, phE = Math.PI * 2 * turns;   // 紙を端から端まで全部巻く
+      curlRad = scrollS * L / (phE - scrollK * phE * phE / 2) * Math.pow(2, vr('fx3dRollRadius', 0.5, 'fx3dRollRadiusVar', 6.71) * 2 - 1);
+      curlOff = curlExt - pr * L;
+      // 重心を常に画面の中央 (原点) に置く: 平らな所 (長さ mf、中心 xf、高さ -R) と巻いた塊 (長さ mr、渦巻きの中心) の重心を、半回転 (spin) 後の位置で求める
+      const mf = Math.max(0, curlExt + curlOff), mr = Math.max(0, curlExt - curlOff), xf = (-curlExt - curlOff) / 2;
+      const c0 = Math.cos(scrollSpin), s0 = Math.sin(scrollSpin), wf = mf / Math.max(1e-4, mf + mr);
+      const gX = wf * (c0 * xf + s0 * curlRad), gY = wf * (s0 * xf - c0 * curlRad);
+      scrollShift = -(curlOff + gX);
+      scrollZ = -(curlRad * c0 + gY);
     }
-    const rollDir = [Math.cos(rollAng), Math.sin(rollAng)];
-    // 巻き始めの線は紙の外から、量に応じて内へ (全開で紙の 6 割ほどが渦巻きに入る)。平らな残り + 渦巻きの塊の中心を画面中央へ寄せる
-    const rW = aR * onF;
-    // Roll だけのとき (折り・Needle・Uzumaki・3D FX なし) は紙を巻く向きに 2 倍へ伸ばし (絵はミラー)、平らな側の紙の縁を見せない
-    const rollM = this._rollPaperM(aN, aO, aK, aR, uzOn);
-    const rollExt = Math.abs(rollDir[0]) * asp + Math.abs(rollDir[1]);   // 巻く向きの画面の半分の長さ (外接矩形)
-    const rollOff = rollExt * rollM + (rollEnd * rollExt - rollExt * rollM) * rW;
-    // 広げた紙は平らな残りが画面の外まで続くので寄せない。広げないとき (折りと重ねたとき) は塊を中央へ
-    // 平らだった側の弧: 巻き始めから紙の端までで合わせて 0.6 rad ほど曲がる (量に比例。巻き始めの線が画面の外にあるうちから紙全体がゆるく丸まる)
-    const rollK = (1.2 * rv('fx3dRollCurl', 0.5) * rW) / Math.max(0.5, rollOff + rollExt * rollM);
-    const rollShift = rollM > 1 ? 0 : rW * 0.5 * (-rollExt + Math.min(rollOff, rollExt) + 2 * rollR);
 
-    const ROLL_D = 0.8, ROLL_WIDE = 0.4;
     const T2 = this._foldClock;
-    // Roll が主役 (Origami / Kaiser が弱い) ほど、近く・広角・深い俯角のカメラで巻物を画面いっぱいにパースを効かせて見せる
-    const rDom = Math.min(1, aR / 0.35) * (1 - Math.min(1, 2 * Math.max(aO, aK)));
-    const rCam = Math.min(1, rDom * rv('fx3dRollCam', 0.5) * 2) * onF;
     const orb = aK * (0.34 * Math.sin(T2 * 0.19) + 0.16 * Math.sin(T2 * 0.077)) * x2('kaiserOldCam');
     const elv = aK * (0.22 * Math.sin(T2 * 0.143) + 0.08) * x2('kaiserOldCam');
     // カメラ距離: 単体パスの遠い方を基準に、両方の折り系が強い分だけさらに引く。
@@ -8550,35 +9995,31 @@ void main(){
     // 片方が 0 に近いときは単体パスと同一距離 → 単体⇔統合の切替でサイズが飛ばない。
     const dK = aK > 0.001 ? (1.75 + 0.5 * aK) : 0;   // 単体 Kaiser
     const dO = aO > 0.001 ? (1.7 + 0.45 * aO) : 0;   // 単体 Origami
-    const dR = aR > 0.001 ? ((1.6 + 0.3 * aR) * (1 - rDom) + ROLL_D * rDom) : 0;    // Roll (巻いた筒が手前へ出るぶん引く。主役のときは寄る)
+    const dR = aR > 0.001 ? 1.35 : 0;   // Page Curl: 平らな紙が画面を満たす距離のまま (紙を画面の外へ出さない)
     // onset シームレス: amount→0 でカメラを f(=1.35, 平らな紙が画面を満たす距離)へ収束させ、
     // 背景の暗転も 0 から立ち上げる → パラメータ 0→0.1 で「元映像 → 折り」が連続的に繋がる。
     const D = 1.35 + (((Math.max(dK, dO, dR) || 1.5) + 1.05 * Math.min(aO, aK)) - 1.35) * onF;
     const norm3 = (v)=>{ const l = Math.hypot(v[0],v[1],v[2]) || 1; return [v[0]/l, v[1]/l, v[2]/l]; };
-    // Roll: 筒の端の少し外・斜め上にカメラを置き、渦巻きの断面と、奥へ続く平らな紙を見下ろす (巻く向きが変わっても同じ構図。drone はゆっくり揺れる)
-    const eye0 = [D * Math.cos(elv) * Math.sin(orb), D * Math.sin(elv), D * Math.cos(elv) * Math.cos(orb)];
-    const rAx = [-rollDir[1], rollDir[0]];
-    const rAxExt = Math.abs(rAx[0]) * asp + Math.abs(rAx[1]);          // 筒の軸方向の紙の半分の長さ = 筒の端
-    const rTube = rollEnd * rollExt + rollR;                              // 渦巻きの中心 (巻く向きの位置)
-    const sw = 0.12 * Math.sin(T2 * 0.13), sw2 = 0.1 * Math.sin(T2 * 0.17);
-    const at = (d, x, z)=>[rollDir[0] * d + rAx[0] * x, rollDir[1] * d + rAx[1] * x, z];
-    const eyeR = at(rTube - 0.75 + sw2, rAxExt + 0.12 + sw, ROLL_D);
-    const tgtR = at(rTube - 0.55, rAxExt * -0.25, 0.0);
-    const mix3 = (a, b, t)=>[a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-    const eye = mix3(eye0, eyeR, rCam);
-    const tgt = mix3([0, 0, 0], tgtR, rCam);
+    let eye = [D * Math.cos(elv) * Math.sin(orb), D * Math.sin(elv), D * Math.cos(elv) * Math.cos(orb)];
+    if(cScroll){   // Scroll: 紙を引いて、縦軸まわりに回りながら少し見下ろす (Curl Spin = 回る速さ)。Scroll が主役のときだけ
+      const sw0 = Math.max(0, Math.min(1, (aR - 0.1) / 0.4)), sw = onF * sw0 * sw0 * (3 - 2 * sw0) * (1 - Math.min(1, 2 * Math.max(aO, aK)));   // 量 0.1 から引き始める (元の絵と連続)
+      this._scrollYaw = (this._scrollYaw || 0) + fdt * 0.6 * rv('fx3dRollSpin', 0.5);
+      const Ds = 2.6, el = 0.3;   // 紙が回っても画面にほぼ収まる距離
+      const eS = [Ds * Math.cos(el) * Math.sin(this._scrollYaw), Ds * Math.sin(el), Ds * Math.cos(el) * Math.cos(this._scrollYaw)];
+      eye = eye.map((v, i)=>v + (eS[i] - v) * sw);
+    }
+    const tgt = [0, 0, 0];
     const zc = norm3([eye[0] - tgt[0], eye[1] - tgt[1], eye[2] - tgt[2]]);
     const xc = norm3([zc[2], 0, -zc[0]]);
     const yc = [ zc[1]*xc[2]-zc[2]*xc[1], zc[2]*xc[0]-zc[0]*xc[2], zc[0]*xc[1]-zc[1]*xc[0] ];
     const dotv = (a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
     const view = [ xc[0],yc[0],zc[0],0, xc[1],yc[1],zc[1],0, xc[2],yc[2],zc[2],0, -dotv(xc,eye),-dotv(yc,eye),-dotv(zc,eye),1 ];
-    const f = 1.35 - ROLL_WIDE * rCam, zn = 0.03, zf = 30.0;   // 単体 Origami/Kaiser と同じ画角 (Roll が主役のときだけ広角)
+    const f = 1.35, zn = 0.03, zf = 30.0;   // 単体 Origami/Kaiser と同じ画角
     const proj = [ f/asp,0,0,0, 0,f,0,0, 0,0,(zf+zn)/(zn-zf),-1, 0,0,2*zf*zn/(zn-zf),0 ];
     const shade = Math.min(1, Math.max(0, Math.max(aO, aK, aN, aR * onF) / 0.22));
     const bgDark = Math.max(onF, 1 - hs);   // 吸い込み(hs→0)で背景を黒へ → ブラックホールに呑まれる
 
-    // Roll: 巻く向きは drone でゆっくり回り、beat では拍ごとの乱数角へ Ease Out。巻き始めの線は紙の外 (R0) から、量に応じて内へ進む
-    return { foldsU, aN, aO, aK, aR, rollDir, rollOff, rollR, rollShift, rollK, rollM, onF, twist, warp2, wt2, ctr, view, proj, eye, shade, bgDark, fitScale, beatMode, beatId, hit, D, nt: this._foldClock * 0.5, scat: Math.max(0, Math.min(1, App.deadParam(p && p.needleScatter != null ? +p.needleScatter : 0.6))), nm: this.needleMods(p) };
+    return { foldsU, aN, aO, aK, aR, curlDir, curlOff, curlR: curlRad, scroll, scrollSpin, scrollShift, scrollK, scrollS, scrollTw, scrollZ, scrollM: cScroll && this._scrollSt ? this._scrollSt.M : [1, 0, 0, 1], onF, twist, warp2, wt2, ctr, view, proj, eye, shade, bgDark, fitScale, beatMode, beatId, hit, D, nt: this._foldClock * 0.5, scat: Math.max(0, Math.min(1, App.deadParam(p && p.needleScatter != null ? +p.needleScatter : 0.6))), nm: this.needleMods(p) };
   },
   // 統合折りの uniform を prog へ送る。pre は _foldPaperGLSL の接頭辞 ('u' = 統合パス / 'uF3' = フック)
   // 深度 (dtex) をミップマップ付きの別テクスチャ (dmip) に写して均す。1 フレームに 1 回。
@@ -8618,15 +10059,15 @@ void main(){
   // 統合パスの紙を、表示中のシェーダの深度 (vjDepth) で持ち上げる uniform を送る。量 = 3D Depth × 各スロットの表示の割合
   //   cell = 呼び出し側のメッシュの 1 マスの大きさ (画面 uv、[横, 縦])。渡すと深度をそのマスの細かさに均して拾う (_depthMip)。
   //   頂点 1 つが深度を点で拾うと、マスより細かい起伏が頂点ごとにばらばらに出て面が尖る・輪郭がギザギザになる (エイリアス) ため
-  _reliefBind(P, cell){
+  _reliefBind(P, cell, only){
     const gl = this.gl;
     const amt = Math.max(0, Math.min(1, App.deadParam(App.post && App.post.fx3dDepth != null ? +App.post.fx3dDepth : 0.5)));
     const U = (n)=>gl.getUniformLocation(P, n);
     const rel = [0, 0], tex = [null, null], dos = [0, 0, 0, 0], lod = [0, 0];
     ['A', 'B'].forEach((k, j)=>{
       const s = this.slots[k], f = s && s.fbos && s.fbos[s.fbIdx ^ 1];   // いま描き終えたフレーム
-      const off = this._matte && this._matte.only && this._matte.slot !== k;   // 3D Slot = A / B: 3D 段に乗らないスロットの深度は使わない
-      if(!off && f && f.depthValid && f.dtex && s.kind !== 'none' && App.slotVisibleAmount(k) > 0){ tex[j] = f.dtex; rel[j] = App.slotVisibleAmount(k); const o = this.slotOs(f); dos[j * 2] = o[0]; dos[j * 2 + 1] = o[1];
+      const off = (only && only !== k) || (this._matte && this._matte.only && this._matte.slot !== k);   // 3D Slot = A / B: 3D 段に乗らないスロットの深度は使わない。only = そのスロットだけの段 (Slot A / B の Novel)
+      if(!off && f && f.depthValid && f.dtex && s.kind !== 'none' && App.slotVisibleAmount(k) > 0){ tex[j] = f.dtex; rel[j] = App.slotVisibleAmount(k); const o = only ? [0, 0] : this.slotOs(f); dos[j * 2] = o[0]; dos[j * 2 + 1] = o[1];   // only = Slot の Novel は T も深度も余白込みの同じ座標なので切り出さない
         if(cell){ const L = Math.log2(Math.max(cell[0] * (f.bw || f.w), cell[1] * (f.bh || f.h))) - 1; if(L > 0.05){ lod[j] = L; tex[j] = this._depthMip(f); } }
       }
     });
@@ -8705,12 +10146,18 @@ void main(){
     gl.uniform1f(U('BeatMode'), F.beatMode ? 1 : 0);
     gl.uniform1f(U('Hit'), F.hit);
     gl.uniform1f(U('FitScale'), F.fitScale);
-    gl.uniform2f(U('RollDir'), F.rollDir[0], F.rollDir[1]);
-    gl.uniform1f(U('RollOff'), F.rollOff);
-    gl.uniform1f(U('RollR'), F.aR * F.onF > 0 ? F.rollR : 0);
-    gl.uniform1f(U('RollShift'), F.aR * F.onF > 0 ? F.rollShift : 0);
-    gl.uniform1f(U('RollK'), F.aR * F.onF > 0 ? F.rollK : 0);
-    gl.uniform1f(gl.getUniformLocation(prog, 'uPaperM'), F.rollM || 1);   // 統合パスだけが持つ (フックでは null = 何もしない)
+    gl.uniform2f(U('CurlDir'), F.curlDir[0], F.curlDir[1]);
+    gl.uniform1f(U('CurlOff'), F.curlOff);
+    gl.uniform1f(U('CurlR'), F.aR * F.onF > 0 ? F.curlR : 0);
+    gl.uniform1f(U('CurlUnder'), 0);
+    gl.uniform1f(U('Scroll'), F.scroll);
+    gl.uniform1f(U('ScrollSpin'), F.scrollSpin);
+    gl.uniform1f(U('ScrollShift'), F.scrollShift);
+    gl.uniform1f(U('ScrollK'), F.scrollK);
+    gl.uniform1f(U('ScrollS'), F.scrollS);
+    gl.uniform1f(U('ScrollTw'), F.scrollTw);
+    gl.uniform1f(U('ScrollZ'), F.scrollZ);
+    gl.uniform4f(U('ScrollM'), F.scrollM[0], F.scrollM[1], F.scrollM[2], F.scrollM[3]);
     gl.uniform3f(U('Center'), F.ctr[0], F.ctr[1], F.ctr[2]);
     gl.uniform1i(U('FoldN'), F.foldsU.length);
     for(let i = 0; i < F.foldsU.length; i++){
@@ -8855,6 +10302,7 @@ void main(){
     gl.uniform1f(U('uShade'), F.shade);
     gl.uniform1f(U('uBgDark'), F.bgDark);
     gl.uniform1f(U('uNeedleMix'), F.aN / Math.max(F.aN + F.aO + F.aK, 1e-6));
+    gl.uniform1f(U('uNvShade'), this.needleShade());
     gl.uniform3f(U('uEye'), F.eye[0], F.eye[1], F.eye[2]);
     gl.uniform1f(U('uUzN'), 0);
     gl.uniform1f(U('uPaperFade'), fade);
@@ -8890,6 +10338,7 @@ void main(){
   // 紙の背景テクスチャ用 FBO (RGBA16F。スロット FBO と同じ形式)
   fx3dPaperTarget(w, h){
     const gl = this.gl;
+    this._touch('_fx3dPaper');
     let T = this._fx3dPaper;
     if(T && T.w === w && T.h === h) return T;
     if(T){ gl.deleteTexture(T.tex); gl.deleteFramebuffer(T.fbo); }
@@ -9061,13 +10510,31 @@ float fx3dRelief(vec2 uv){ return (uFx3dHeightOn > 0.5 || uRelief.x + uRelief.y 
   // Needle の太さ・長さ・最大辺数 (App.post の needleThick / needleLen / needleSides) → 倍率。太さ・長さは 2^値 (0 = 従来、-1 = 半分、+1 = 2 倍)。
   //   太さ = 面 (格子) の大きさの倍率。各エンジンの面分割は Fx3d.nvScale() を通す。高さは面の大きさに比例するので uSpLen = 長さ / 太さ で太さと独立にする。
   //   sides = 最大辺数 (3 〜 5。5 = 従来)。面分割の経路は三角形と四角形だけなので 3 = 三角形のみ / 4 以上 = 従来、フック経路は底の多角形の最大辺数
+  // Needle Shade: 針の面ごとの明暗と白い光りの強さ (0 = なし / 1 = 従来。キーの無い旧プリセットは既定 0.4)
+  needleShade(){
+    const p = (typeof App !== 'undefined' && App.post) || {};
+    const v = p.needleShade != null ? +p.needleShade : 0.4;
+    return Math.max(0, Math.min(1, App.deadParam(isFinite(v) ? v : 0.4)));
+  },
+  // Needle Bevel: 針の稜線の面取り (0 = なし = 従来)。折り系の統合パスの針だけ (Uzumaki と一緒のときは掛けない)
+  needleBevel(){
+    const p = (typeof App !== 'undefined' && App.post) || {};
+    const v = +p.needleBevel || 0;
+    return Math.max(0, Math.min(1, App.deadParam(isFinite(v) ? v : 0)));
+  },
+  // Bevel Width / Depth (0..1、0.5 = 既定): 細い面の幅 (面の大きさに対する割合 0.04〜0.64、0.5 で 0.16) と、稜線を下げる量 (針の高さの 0〜60%、0.5 で 30%)
+  needleBevelMods(){
+    const p = (typeof App !== 'undefined' && App.post) || {};
+    const uv = k => { const x = +p[k]; return Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : 0.5; };
+    return { bevW: 0.04 * Math.pow(16, uv('needleBevelWidth')), bevD: 0.6 * uv('needleBevelDepth') };
+  },
   needleMods(p){
     const dz = k => { const v = p && p[k] != null ? +p[k] : 0; return App.deadParam(isFinite(v) ? v : 0); };
     const sd = p && p.needleSides != null ? +p.needleSides : 5;
     return { thick: Math.pow(2, Math.max(-1, Math.min(1, dz('needleThick')))), len: Math.pow(2, Math.max(-1, Math.min(1, dz('needleLen')))), sides: Math.max(3, Math.min(5, Math.round(isFinite(sd) ? sd : 5))) };
   },
   needleCellGLSL(){
-    return `uniform float uSpA, uSpBeat, uSpBM, uSpHit, uSpT, uSpScat, uSpLen, uSpTri;
+    return `uniform float uSpA, uSpBeat, uSpBM, uSpHit, uSpT, uSpScat, uSpLen, uSpTri, uSpBev, uSpBevW, uSpBevD;
 float spH(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float spVn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(spH(i), spH(i + vec2(1.0, 0.0)), f.x), mix(spH(i + vec2(0.0, 1.0)), spH(i + vec2(1.0, 1.0)), f.x), f.y); }
@@ -9130,7 +10597,20 @@ void fx3dNeedleVert(int vid, vec2 grid, float sub, vec2 salt, out vec2 ab, out f
   }
   vec2 L = vec2(cn == 0 ? p0 : (cn == 1 ? p1 : p2)) / float(n);
   w = 1.0 - L.x - L.y;
+  float drop = 1.0;
+  if(uSpBev > 0.0){
+    // Bevel: 稜線 (頂点から底の角への辺) の面取り。重心座標の格子の 1 段目を辺のすぐ脇へ寄せ (細い帯になる)、
+    //   稜線の上の頂点だけを下げる。帯は元の面に残るので、稜線の両脇に細い面ができる。底の辺 (w = 0) は動かない = 隣の針と接したまま
+    vec3 bc = vec3(w, L.x, L.y) * float(n);
+    bool ridge = bc.y < 0.5 || bc.z < 0.5;
+    float nb = mix(1.0, uSpBevW, uSpBev);   // 帯の幅 (Bevel Width)
+    vec3 g = vec3(bc.x > 0.5 && bc.x < 1.5 ? nb : bc.x, bc.y > 0.5 && bc.y < 1.5 ? nb : bc.y, bc.z > 0.5 && bc.z < 1.5 ? nb : bc.z);
+    g /= max(g.x + g.y + g.z, 1e-4);
+    w = g.x; L = g.yz;
+    if(ridge) drop = 1.0 - uSpBevD * uSpBev;   // 稜線を下げる量 (Bevel Depth)
+  }
   ab = clamp((A + (B - A) * L.x + (C - A) * L.y) / grid, 0.0, 1.0);
+  w *= drop;
 }
 `;
   },
@@ -9212,9 +10692,10 @@ vec3 fx3dFoldShade(vec3 c){
     this._foldStackActive = true;
     if(uzOn) this._foldStackTookUzumaki = true;
     // Uzumaki 統合時はグリッドを粗く (頂点数 = カード枚数 × セル数 を抑える)
-    const GRID = uzOn ? (heightUz ? [72, 42] : (this._gravFold > 0 ? [56, 32] : [36, 21])) : (this._gravFold > 0 ? [160, 90] : (aK > 0.001 ? [600, 336] : ((this._rollPaperM(aN, aO, aK, aR, uzOn) > 1 || oSoft) ? [200, 112] : this._foldStackGrid)));   // H のカードは面内の凹凸用に細分。H 無効時は既存の格子を維持
+    const GRID = uzOn ? (heightUz ? [72, 42] : (this._gravFold > 0 ? [56, 32] : [36, 21])) : (this._gravFold > 0 ? [160, 90] : (aK > 0.001 ? [600, 336] : ((aR > 0.001 || oSoft) ? [200, 112] : this._foldStackGrid)));   // H のカードは面内の凹凸用に細分。H 無効時は既存の格子を維持
     const UZ = uzOn ? this._uzuParams(aU, this._finalFBO.w, this._finalFBO.h) : null;
     const w = this._finalFBO.w, h = this._finalFBO.h;
+    this._touch('_foldStackTmp');
     if(!this._foldStackTmp || this._foldStackTmp.w !== w || this._foldStackTmp.h !== h){
       const old = this._foldStackTmp;
       if(old){ if(old.tex) gl.deleteTexture(old.tex); if(old.color) gl.deleteRenderbuffer(old.color); if(old.depth) gl.deleteRenderbuffer(old.depth); gl.deleteFramebuffer(old.fbo); }
@@ -9268,6 +10749,7 @@ vec3 fx3dFoldShade(vec3 c){
     this._foldUpload(P, 'u', F);
     this._reliefBind(P, [1 / GRID[0], 1 / GRID[1]]);
     gl.uniform1f(U('uNeedleMix'), aN / Math.max(aN + aO + aK, 1e-6));   // 結晶シェーディングの寄与比
+    gl.uniform1f(U('uNvShade'), this.needleShade());
     const eyeU = uzOn ? UZ.eye : eye;
     gl.uniform3f(U('uEye'), eyeU[0], eyeU[1], eyeU[2]);
     gl.uniform1f(U('uUzN'), uzOn ? UZ.N : 0);
@@ -9276,6 +10758,8 @@ vec3 fx3dFoldShade(vec3 c){
       gl.uniform1f(U('uUzSpin'), UZ.spin);
       gl.uniform1f(U('uUzShr'), UZ.shr);
       gl.uniform1f(U('uUzZStep'), UZ.zstep);
+      gl.uniform1f(U('uUzSag'), UZ.sag);
+      gl.uniform1f(U('uUzSagR'), UZ.sagR);
       gl.uniform1f(U('uUzCard'), UZ.card);
       gl.uniform1f(U('uUzOrbR'), UZ.orbR);
       gl.uniform2f(U('uUzCw'), UZ.cw[0], UZ.cw[1]);
@@ -9284,6 +10768,11 @@ vec3 fx3dFoldShade(vec3 c){
     if(!uzOn) gl.drawArrays(gl.TRIANGLES, 0, 3);   // Uzumaki 統合時は背景を描かない = 透過
     gl.uniform1f(U('uCrystal'), F.aN * F.onF);
     gl.uniform1f(U('uGravOn'), this._gravFold > 0 ? 1 : 0);
+    // Page Curl: めくれた下に見える同じ紙を先に描く (Uzumaki のカードには敷かない)
+    const drawPaper = (draw)=>{
+      if(aR * F.onF > 0.001 && !uzOn && !F.scroll){ gl.uniform1f(U('uCurlUnder'), 1); draw(); gl.uniform1f(U('uCurlUnder'), 0); }
+      draw();
+    };
     if(this._gravFold > 0 && Fx3d.EXTRA.gravity){
       const gt = this.postClock != null ? this.postClock : this.clock;
       Fx3d.EXTRA.gravity.fieldUniforms(gl, P, { asp: w / Math.max(1, h), k: Fx3d.smooth(this._gravFold), clock: gt,
@@ -9293,19 +10782,19 @@ vec3 fx3dFoldShade(vec3 c){
     if(aN > 0.001 && typeof Fx3d !== 'undefined'){
       // Needle: 紙を針の面で覆って描く (格子の高さ場は使わない = 針の縁が格子で崩れない)
       const nvM = (aO > 0.001 || aK > 0.001 || aR > 0.001 || uzOn) ? 1 : 1.8;   // Needle だけ = 折らないので紙を画面の外まで広げる
-      const nvK = F.nm.thick, nvGy = Math.round(14 * nvM / nvK), nvGx = Math.max(1, Math.round(14 * nvM / nvK * w / Math.max(1, h))), nvSub = uzOn ? 2 : 3;
+      const nvK = F.nm.thick, nvGy = Math.round(14 * nvM / nvK), nvGx = Math.max(1, Math.round(14 * nvM / nvK * w / Math.max(1, h))), nvBev = uzOn ? 0 : this.needleBevel(), nvSub = uzOn ? 2 : (nvBev > 0 ? 4 : 3);   // Bevel は格子 4 分割 (稜線の脇に帯を作る頂点が要る)
       gl.uniform1f(U('uNeedleAmt'), 0);
       gl.uniform2f(U('uNvGrid'), nvGx, nvGy);
       gl.uniform1f(U('uNvSub'), nvSub);
       gl.uniform1f(U('uNvMargin'), nvM);
-      Fx3d.spikeUniforms(gl, P, { a: F.aN * F.onF, beat: F.beatId, bm: F.beatMode ? 1 : 0, hit: F.hit, t: F.nt, scat: F.scat, len: F.nm.len, thick: F.nm.thick, sides: F.nm.sides });
+      Fx3d.spikeUniforms(gl, P, { a: F.aN * F.onF, beat: F.beatId, bm: F.beatMode ? 1 : 0, hit: F.hit, t: F.nt, scat: F.scat, len: F.nm.len, thick: F.nm.thick, sides: F.nm.sides, bev: nvBev, ...this.needleBevelMods() });
       gl.uniform1f(U('uMode'), 2.0);
       gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);   // 紙の縁 (抜いた背景との境) を MSAA でなめらかに
-      gl.drawArrays(gl.TRIANGLES, 0, (uzOn ? UZ.N : 1) * this.needleCellVerts(nvGx, nvGy, nvSub));
+      drawPaper(()=>gl.drawArrays(gl.TRIANGLES, 0, (uzOn ? UZ.N : 1) * this.needleCellVerts(nvGx, nvGy, nvSub)));
     } else {
       gl.uniform1f(U('uMode'), 1.0);
       gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
-      gl.drawArrays(gl.TRIANGLES, 0, (uzOn ? UZ.N : 1) * GRID[0] * GRID[1] * 6);
+      drawPaper(()=>gl.drawArrays(gl.TRIANGLES, 0, (uzOn ? UZ.N : 1) * GRID[0] * GRID[1] * 6));
     }
     gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     gl.disable(gl.DEPTH_TEST);
@@ -9327,6 +10816,7 @@ vec3 fx3dFoldShade(vec3 c){
     // ── 2x スーパーサンプリング + MSAA ターゲット (+ミップマップ付きソース) ──
     const SS = 2;
     const w2 = w * SS, h2 = h * SS;
+    this._touch('_kaiserTmp');
     let tmp = this._kaiserTmp;
     if(!tmp || tmp.w !== w2 || tmp.h !== h2){
       if(tmp){
@@ -9663,6 +11153,7 @@ vec3 fx3dFoldShade(vec3 c){
   },
 
   _applyFbResiduePost(p, safe){
+    if(this._stagePass) return;   // FX の仮置きのプレビューでは、前のフレームを持つ段を掛けない (出力側の履歴を崩さない)
     const gl = this.gl;
     const amount = safe ? 0 : Math.max(0, Math.min(1, +(p && p.fbResidue) || 0));
     let state = this._fbResidueState;
@@ -9799,6 +11290,7 @@ vec3 fx3dFoldShade(vec3 c){
   },
 
   _applyFeedbackBlend(p, safe){
+    if(this._stagePass) return;   // FX の仮置きのプレビューでは、前のフレームを持つ段を掛けない (出力側の履歴を崩さない)
     const gl = this.gl;
     if(!this.feedbackProg || !this.fbEchoMergeProg || !this._finalFBO || !this._fbTrail || !this._fbTrail.count) return;
     const fbAdd = safe ? 0 : (p && p.fbAdd || 0);
@@ -9849,6 +11341,7 @@ vec3 fx3dFoldShade(vec3 c){
     const gl = this.gl;
     if(!this.fxaaProg || !this._finalFBO) return;
     const w = this._finalFBO.w, h = this._finalFBO.h;
+    this._touch('_fxaaTmp');
     if(!this._fxaaTmp || this._fxaaTmp.w !== w || this._fxaaTmp.h !== h){
       if(this._fxaaTmp){ gl.deleteTexture(this._fxaaTmp.tex); gl.deleteFramebuffer(this._fxaaTmp.fbo); }
       this._fxaaTmp = this._mkRGBA8FBO(w, h);
@@ -9877,6 +11370,7 @@ vec3 fx3dFoldShade(vec3 c){
   //    inactive slot FBO を小 FBO へ blit → readPixels → 2D canvas へ転写。
   _mkRGBA8FBO(w,h){
     const gl = this.gl;
+    const prevTex = gl.getParameter(gl.TEXTURE_BINDING_2D), prevFb = gl.getParameter(gl.FRAMEBUFFER_BINDING);   // 描画の途中で作っても、いまのバインドを壊さない
     const tex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
@@ -9885,7 +11379,8 @@ vec3 fx3dFoldShade(vec3 c){
     const fbo = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, prevFb);
+    gl.bindTexture(gl.TEXTURE_2D, prevTex);
     return {tex, fbo, w, h};
   },
   // inkelly と同じアルゴリズムで Slot A の支配的な鮮やか色相を拾い、FX 線色 RGB を決める。
@@ -9966,7 +11461,7 @@ vec3 fx3dFoldShade(vec3 c){
   // Slot A/B の下段プレビュー。呼び出しごとに片側ずつ更新 (readPixels 負荷を旧 PiP と同等に保つ)
   // 透明を表す市松模様 (Photoshop 風のグレー+白)。パターンはキャッシュして使い回す。
   _checkerPattern(ctx){
-    if(!GL._checkerPat){
+    if(!GL._checkerSrc){
       const c = document.createElement('canvas');
       c.width = c.height = 16;
       const g = c.getContext('2d');
@@ -10183,9 +11678,14 @@ vec3 fx3dFoldShade(vec3 c){
     this._mixQueue = null;                             // 途中のキューは捨てて作り直す
   },
   // Grad Preset 一覧 (各グラデを適用した状態) と Blend Mode 一覧のサムネを CPU で作る。
-  // 素材は A/B スロットプレビューのバッファなので GPU 負荷ゼロ。2 秒ごとに全 18 枚を作り直すが、
+  // 素材は A/B スロットプレビューのバッファなので GPU 負荷ゼロ。Settings の Preview Every 拍ごと (既定 4 拍) に全 18 枚を作り直すが、
   // 一度に全部描くと 1 フレーム落ちるので 1 フレーム 2 枚ずつに分散する (実測 最大 2.2ms/フレーム)。
   _mixPrevAt: 0,
+  // 描き直す間隔 (秒) = Settings の Preview Every (拍) × いまの拍の長さ
+  _mixPrevEvery(){
+    const beats = Math.max(1, +Prefs.get('mixPrevBeats', '4') || 4);
+    return beats * 60 / Math.max(20, (typeof BPM !== 'undefined' && BPM.bpm) || 120);
+  },
   drawMixPreviews(){
     if(typeof App !== 'undefined' && App.mixPrevVisible === false){ this._mixQueue = null; return; }
     const gbar = document.getElementById('gradQuickBar');
@@ -10196,12 +11696,12 @@ vec3 fx3dFoldShade(vec3 c){
       this._mixOnMode = App.blendMode;
       if(bbar) [...bbar.children].forEach((c,i)=>c.classList.toggle('on', GL.BLEND_MODES[i] && GL.BLEND_MODES[i].key === App.blendMode));
     }
-    { const invOn = !!(App.post && (App.post.inv || 0) > 0.5);
+    { const invOn = !!((App.fxColorView() || {}).inv > 0.5);
       if(this._mixOnGrad !== App._activeGradPreset || this._mixOnInv !== invOn){
         this._mixOnGrad = App._activeGradPreset; this._mixOnInv = invOn;
-        if(gbar) [...gbar.children].forEach((c,i)=>c.classList.toggle('on', i === App._activeGradPreset && !invOn));
+        if(gbar) [...gbar.children].forEach((c,i)=>c.classList.toggle('on', App._gradQuickOn(i) && !invOn));
         const gibar = document.getElementById('gradQuickBarInv');
-        if(gibar) [...gibar.children].forEach((c,i)=>c.classList.toggle('on', i === App._activeGradPreset && invOn));
+        if(gibar) [...gibar.children].forEach((c,i)=>c.classList.toggle('on', App._gradQuickOn(i) && invOn));
       } }
     const q = this._mixQueue;
     if(!q || !q.length){
@@ -10212,14 +11712,14 @@ vec3 fx3dFoldShade(vec3 c){
         if(this._mixSlotSig !== ssig){
           this._mixSlotSig = ssig;
           // 切替の最中は src が行き来するので、最初の変化だけで予約する (毎回後ろへずらさない)
-          if(!this._mixArmed){ this._mixArmed = true; this._mixPrevAt = t - 1.75; }
+          if(!this._mixArmed){ this._mixArmed = true; this._mixPrevAt = t - this._mixPrevEvery() + 0.25; }
         } }
       // Grad Map / Hue / Invert が変わったら (フェード中も) すぐ追従
-      { const p = App.post || {};
+      { const p = App.fxColorView() || {};
         const csig = [p.gradMix||0, p.hue||0, (p.inv||0) > 0.5 ? 1 : 0,
                       (p.gradStops||[]).map(o=>o.t.toFixed(2)+':'+o.rgb.map(v=>v.toFixed(2)).join(',')).join('|')].join('/');
         if(this._mixColorSig !== csig){ this._mixColorSig = csig; this._mixReq = this._mixReq || 'all'; } }
-      if(!this._mixReq && t - this._mixPrevAt < 2.0) return;   // 2 秒ごと (要求があれば即時)
+      if(!this._mixReq && t - this._mixPrevAt < this._mixPrevEvery()) return;   // Preview Every 拍ごと (要求があれば即時)
       const A = this._sprev && this._sprev.A, B = this._sprev && this._sprev.B;
       if(!A || !B || !A.buf || !B.buf || A.w !== B.w || A.h !== B.h) return;
       const which = this._mixReq || 'all';
@@ -10278,11 +11778,12 @@ vec3 fx3dFoldShade(vec3 c){
       const keep = (job.i === st.curMode);
       if(!cell && !keep) return;
       // 表示は現在有効な Invert / Grad Map / Hue を通す (base には素の合成結果を残す = Grad 一覧の素材)
-      const p = App.post || {};
+      const p = App.fxColorView() || {};
       const gm = p.gradMix || 0;
       const invOn = (p.inv || 0) > 0.5;
       const stops = (p.gradStops && p.gradStops.length >= 2 && Math.abs(gm) > 0.0001) ? p.gradStops : null;
       const hsB = (typeof UI !== 'undefined' && UI._gradEditor) ? UI._gradEditor : null;   // Hue は Grad の後段に常時ライブ
+      const hB = hsB ? hsB._hueAmount() : 0;
       const px = [0,0,0,1], c = [0,0,0];
       for(let y = 0; y < H; y++){
         let si = ((y + y0)*2)*sw*4, di = y*W*4;
@@ -10293,7 +11794,7 @@ vec3 fx3dFoldShade(vec3 c){
           c[0] = px[0]; c[1] = px[1]; c[2] = px[2];
           if(invOn) this._invPix(c);                 // 実機と同順: Invert → Grad Map → Hue
           if(stops) this._gradMapPix(c, stops, gm);
-          if(hsB) { const o = hsB._hueShifted(c); c[0]=o[0]; c[1]=o[1]; c[2]=o[2]; }
+          if(hsB) { const o = hsB._hueShifted(c, hB); c[0]=o[0]; c[1]=o[1]; c[2]=o[2]; }
           put(di, c[0], c[1], c[2], 1);   // 画面(alpha なしキャンバス)と同じく rgb をそのまま見せる
         }
       }
@@ -10306,17 +11807,18 @@ vec3 fx3dFoldShade(vec3 c){
       const hs = (typeof UI !== 'undefined' && UI._gradEditor) ? UI._gradEditor : null;
       const c = [0,0,0];
       if(job.i === 9){
+        const hh = hs ? hs._hueAmount() : 0;
         for(let di = 0; di < W*H*4; di += 4){
           c[0] = base[di]; c[1] = base[di+1]; c[2] = base[di+2];
           if(inv) this._invPix(c);              // 実機と同順: Invert → Hue
-          const o = hs ? hs._hueShifted(c) : c;
+          const o = hs ? hs._hueShifted(c, hh) : c;
           put(di, o[0], o[1], o[2], 1);
         }
       } else {
         const list = (typeof UI !== 'undefined' && UI._gradStore) ? UI._gradStore.list : [];
-        const item = list[job.i];
+        const item = job.i === 10 ? { stops: (hs && hs.get) ? hs.get() : null } : list[job.i];   // 10 = 編集中のグラデ (0 の右)
         if(!item || !item.stops || item.stops.length < 2) return;
-        const gmRaw = App.post.gradMix || 0;
+        const gmRaw = App.fxColorView().gradMix || 0;
         const gm = (Math.abs(gmRaw) > 0.0001) ? gmRaw : 1.0;   // OFF 時はクリック後の 1.0 で見せる
         const stops = App.hueRotatedStops(item.stops);   // 現在の Hue Shift での見え方 (出力はシェーダが Grad 後段で回す = 同一色)
         for(let di = 0; di < W*H*4; di += 4){
@@ -10355,10 +11857,12 @@ vec3 fx3dFoldShade(vec3 c){
     }
   },
   forceRenderOnce(){
+    if(App._applyingPreset || App._pendingPresetApply) return;
     this._forceRenderOnce = true;
     this.render();
   },
   render(){
+    if(App._pendingPresetApply) return;   // 次フレームの復元までは退避した出力を保つ
     const force = !!this._forceRenderOnce;
     this._forceRenderOnce = false;
     if(this.paused && !force) return;
@@ -10376,9 +11880,9 @@ vec3 fx3dFoldShade(vec3 c){
     const dt = this.clockDt;
     // BOLTZMANN / Pollock は動画/シェーダを止めず、合成後の現在フレームをワープする。
     const post = App.effectivePost ? App.effectivePost(App.post || {}) : (App.post || {});
-    // FX 線色(Slice/Mondrian/Rings/Slit-scan): inkelly と同じくキャンバスの支配色を採用。有効時のみ間引き更新(readbackはコスト有)。
+    // FX 線色 (Pop Up / Shards): inkelly と同じくキャンバスの支配色を採用。有効時のみ間引き更新(readbackはコスト有)。Glitch の線は地の色から作るので読まない
     {
-      const fxActive = (Math.abs(post.slice||0) + Math.abs(post.split||0) + Math.abs(post.rings||0) + Math.abs(post.slitScan||0)) > 0.001;
+      const fxActive = (Math.abs(post.aPop||0) + Math.abs(post.aShards||0)) > 0.001;
       if(fxActive){ this._fxLineTick = (this._fxLineTick||0) + 1; if(this._fxLineTick % 5 === 1) this._updateFxLineColor(); }
       else this._fxLineOn = 0;
     }
@@ -10418,7 +11922,7 @@ vec3 fx3dFoldShade(vec3 c){
     }
     const bz = !!(Math.abs(post.boltz||0) > 0.001) && typeof Boltzmann !== 'undefined';
     if(bz && !this._bzPrev) this._bzCapture = true;
-    const pkVal = post.pollockOn ? (+post.pollock || 0) : 0;
+    const pkVal = +post.pollock || 0;
     const pk = !!(pkVal > 0.001 && typeof PollockFX !== 'undefined');
     if(pk && !this._pkPrev) this._pkCapture = true;
     // beat モード時は 1 小節(4拍)ごとにワープ場をリセット。
@@ -10450,11 +11954,12 @@ vec3 fx3dFoldShade(vec3 c){
       this._renderVisibleSlot('B', dt, realDt);
     }
     this._wasFrozen = frozen || freezeRequested;
-    // Overlay (IMAGON) は composite 内 (_applyImagonPost) で _finalFBO に焼き込まれる。
-    //   色調補正・折り紙・FB などの後段 Post FX が筆跡にも掛かり、screenshot / サムネ / 録画にも反映される。
+    // Overlay (IMAGON) は composite の最後 (_applyImagonPost) で _finalFBO に焼き込まれる。
+    //   Post FX・Color・プリセット切替は筆跡に掛からず、screenshot / サムネ / 録画には反映される。
     const ovOn = (typeof Overlay !== 'undefined' && Overlay.initialized);
     if(ovOn) Overlay.update(BPM.beatCount(), realDt * App.speed);   // フリーズ中も動く(Post FX 扱い)
     this.composite(true);
+    if(App.stageActive && App.stageActive()) this._renderStagePreview(); else if(this._stageEl && this._stageEl.style.display !== 'none') this._stageHide();
     this._pollAsyncReads();                             // 非同期 readPixels (PBO) の完了分を回収
     // 録画中はプレビュー類の更新を間引いて描画・エンコードに帯域を譲る
     const recActive = (typeof Record !== 'undefined' && Record.active);
@@ -10482,7 +11987,7 @@ vec3 fx3dFoldShade(vec3 c){
   _resumeVideos(){
     // [ / ] で非表示にしたスロットも裏で再生し続けるので、_slotVisible では絞り込まない。
     if(typeof Movie!=='undefined' && Movie._slots){
-      for(const k of ['A','B']){ const vs=Movie._slots[k]; if(vs && vs.videoEl && vs.videoEl.paused && this.slots[k].kind==='video'){ try{ vs.videoEl.play(); }catch(e){} } }
+      for(const k of ['A','B']){ const vs=Movie._slots[k]; if(vs && vs.videoEl && vs.videoEl.paused && this.slots[k].kind==='video' && Movie.nativePlayOk(k)){ try{ vs.videoEl.play(); }catch(e){} } }
     }
   },
   _slotVisible(slotKey){
@@ -10546,7 +12051,7 @@ vec3 fx3dFoldShade(vec3 c){
     // [ / ] の非表示は動画の再生/一時停止に影響させない (裏で再生し続ける)。
     const visible = !this.paused && !App._drawFrozen;
     if(visible){
-      if(vs.videoEl.paused) try{ vs.videoEl.play().catch(()=>{}); }catch(e){}
+      if(vs.videoEl.paused && Movie.nativePlayOk(slotKey)) try{ vs.videoEl.play().catch(()=>{}); }catch(e){}
     } else if(!vs.videoEl.paused){
       try{ vs.videoEl.pause(); }catch(e){}
     }
@@ -10555,7 +12060,7 @@ vec3 fx3dFoldShade(vec3 c){
   _renderAnySlot(slotKey){
     const slot = this.slots[slotKey];
     // Code は B 専用インスタンスへ拍・時計を渡す。shader は renderSlot でずらす。
-    const engine = BShift.engine(slot.kind, slotKey);
+    const engine = this._stageEng || BShift.engine(slot.kind, slotKey);   // _stageEng = Params の仮置きのプレビューの分身 (_paramStagePreview の間だけ)
     const offB = slotKey === 'B' && slot.kind !== 'shader' ? (App.slotBOffsetBeats || 0) : 0;
     const offSec = offB * 60 / Math.max(20, BPM.bpm);
     const slotBeat = ((slot && typeof slot._beat === 'number') ? slot._beat : BPM.beatCount()) + offB;
@@ -10829,6 +12334,18 @@ vec3 fx3dFoldShade(vec3 c){
       slot.fbIdx ^= 1;
       return;
     }
+    if(slot.kind === 'svgvertex' || slot.kind === 'photoshards'){
+      if(typeof engine === 'undefined') return;
+      if(!engine.initialized) engine.init(this.gl);
+      engine.update();
+      const target = slot.fbos[slot.fbIdx];
+      engine.render({ fbo: target.fbo, w: target.w, h: target.h, slot: slotKey, beat: slotScaledBeat, clock: slotClock, opaque: slotKey !== 'B' && this._matteOpaque(slotKey) !== false });
+      const gl = this.gl;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
+      slot.fbIdx ^= 1;
+      return;
+    }
     if(slot.kind === 'tower4149'){
       if(typeof engine === 'undefined') return;
       if(!engine.initialized) engine.init(this.gl);
@@ -10838,6 +12355,7 @@ vec3 fx3dFoldShade(vec3 c){
       engine.render(t4Opts);
       const fr3 = this._fx3dFrame;
       if(fr3 && fr3.blend && fr3.target === slotKey){   // 3D Native の切り替わり: 同じフレームを平面 (通常の描画) でも描く (composite が F として使う)
+        this._touch('_fx3dFlatFBO');
         let FT = this._fx3dFlatFBO;
         if(!FT) FT = this._fx3dFlatFBO = this._mkFBO(target.w, target.h); else this._resizeFBO(FT, target.w, target.h);
         this._fx3dFrame = null;
@@ -10875,7 +12393,7 @@ vec3 fx3dFoldShade(vec3 c){
       slot.fbIdx ^= 1;
       return;
     }
-    if(slot.kind === 'glitchtype'){
+    if(slot.kind === 'glitchtype' || (typeof SymTypeKinds !== 'undefined' && SymTypeKinds[slot.kind])){
       if(typeof engine === 'undefined') return;
       if(!engine.initialized) engine.init(this.gl);
       const target = slot.fbos[slot.fbIdx];
@@ -11017,16 +12535,18 @@ float vjDepth = 0.0;
     // GLSL ES 100 → ES 300: varying/attribute keywords aren't expected in fragment shaders, but be safe
     body = body.replace(/\bvarying\b/g, 'in');
 
-    // parse @param directives
+    // @group labels the following @param directives; ungrouped shaders keep their existing UI.
     const params = [];
-    const re = /\/\/\s*@param\s+(\w+)\s+(.+)$/gm;
-    let m;
+    const re = /^[ \t]*\/\/[ \t]*@group[ \t]+([^\r\n]+)$|\/\/\s*@param\s+(\w+)\s+(.+)$/gm;
+    let m, group;
     while((m = re.exec(body))){
-      const name = m[1].trim();
-      let spec = m[2].trim();
-      // 行末の @when 式 (グレー表示の条件) と @desc 説明 (ホバーで出る説明)。順不同
-      const wm = spec.match(/\s@when\s+(.+?)(?=\s@desc\s|$)/), dm = spec.match(/\s@desc\s+(.+?)(?=\s@when\s|$)/);
-      const cut = Math.min(wm ? wm.index : spec.length, dm ? dm.index : spec.length);
+      if(m[1] !== undefined){ group = m[1].trim(); continue; }
+      const name = m[2].trim();
+      let spec = m[3].trim();
+      // 行末の @when 条件 / @desc 説明 / @options 選択肢。順不同。
+      const wm = spec.match(/\s@when\s+(.+?)(?=\s@(?:desc|options)\s|$)/), dm = spec.match(/\s@desc\s+(.+?)(?=\s@(?:when|options)\s|$)/);
+      const om = spec.match(/\s@options\s+(.+?)(?=\s@(?:when|desc)\s|$)/);
+      const cut = Math.min(wm ? wm.index : spec.length, dm ? dm.index : spec.length, om ? om.index : spec.length);
       spec = spec.slice(0, cut).trim();
       let p;
       if(/^color\s*=/.test(spec)){
@@ -11045,6 +12565,11 @@ float vjDepth = 0.0;
       }
       if(wm) p.when = wm[1].trim();
       if(dm) p.desc = dm[1].trim();
+      if(group) p.group = group;
+      if(om && p.type === 'float' && Number.isInteger(p.min) && Number.isInteger(p.max)){
+        const options = om[1].split('|').map(s=>s.trim());
+        if(options.length === p.max - p.min + 1 && options.every(Boolean)) p.options = options;
+      }
       if(p.type === 'float'){ p.value = ParamValues.shader(p); p.defaultValue = p.value; }
       params.push(p);
     }
@@ -11136,6 +12661,12 @@ ${fcSet}  _vjUserMain();
         : this.HEADER + inject + translated;
     }
     const headerLines = (this.HEADER + inject).split('\n').length - 1;
+    // @group を持つシェーダは、見出しの無い行 (3D Mode・Zoom・BPM などの共通の行) を最後の Common ブロックへまとめる (自前のブロックを先頭に)
+    if(params.some(p=>p.group)){
+      const own = params.filter(p=>p.group), common = params.filter(p=>!p.group);
+      for(const p of common) p.group = 'Common';
+      params.length = 0; params.push(...own, ...common);
+    }
     return {code, params, headerLines, format, sbxDecl};
   },
 
@@ -11249,7 +12780,10 @@ const Audio = {
     let ctx=null, stream=null, src=null, analyser=null;
     try{
       ctx = new (window.AudioContext||window.webkitAudioContext)();
-      if(mode==='display'){
+      if(mode==='file'){
+        stream = typeof Setlist !== 'undefined' ? Setlist.stream() : null;
+        if(!stream) throw new Error(I18n.t("Music パネルで曲を読み込んでください"));
+      } else if(mode==='display'){
         const isApp = /Electron/i.test(navigator.userAgent || '');
         if(isApp){
           // アプリ版はまず CoreAudio プロセスタップ (Discord 除外) を試す。
@@ -11347,7 +12881,7 @@ const Audio = {
       this.analyser = analyser; // ★ 必ず最後
       if(typeof BPM !== 'undefined' && BPM.auto && BPM.resetAutoDetection) BPM.resetAutoDetection();
       // 共有/マイクが外部終了したら停止してボタン点灯を消す
-      stream.getAudioTracks().forEach(t=>{ t.onended = ()=>{ Audio.stop().then(()=>{ if(typeof UI!=='undefined' && UI.refreshAudioButtons) UI.refreshAudioButtons(); }); }; });
+      if(!stream._keep) stream.getAudioTracks().forEach(t=>{ t.onended = ()=>{ Audio.stop().then(()=>{ if(typeof UI!=='undefined' && UI.refreshAudioButtons) UI.refreshAudioButtons(); }); }; });
       console.log('Audio started:', mode, 'rate=', ctx.sampleRate);
       toast('Audio: '+mode);
       return true;
@@ -11355,7 +12889,7 @@ const Audio = {
       console.warn('Audio start failed:', err);
       // 後始末
       try{ if(src) src.disconnect(); }catch(e){}
-      try{ if(stream) stream.getTracks().forEach(t=>t.stop()); }catch(e){}
+      try{ if(stream && !stream._keep) stream.getTracks().forEach(t=>t.stop()); }catch(e){}
       try{ if(ctx) await ctx.close(); }catch(e){}
       this.mode='off';
       toast('Audio error: '+(err.message||err));
@@ -11372,7 +12906,7 @@ const Audio = {
     this.src = null;
     if(this._stream){
       if(this._stream._tapCleanup){ try{ this._stream._tapCleanup(); }catch(e){} }
-      try{ this._stream.getTracks().forEach(t=>t.stop()); }catch(e){}
+      try{ if(!this._stream._keep) this._stream.getTracks().forEach(t=>t.stop()); }catch(e){}
       this._stream = null;
     }
     if(this.ctx){
@@ -11688,6 +13222,7 @@ const BPM = {
       for(let i=1;i<this.taps.length;i++) ints.push(this.taps[i]-this.taps[i-1]);
       ints.sort((a,b)=>a-b);
       const med = ints[ints.length>>1];
+      if(!(Number.isFinite(med) && med > 0)){ UI.refreshBPM(); return; }   // 間隔 0 だと 60/med が Infinity で下の while が終わらない
       let cand = 60/med;
       const [lo, hi] = Prefs.get('tapRange', '60-180').split('-').map(Number);
       while(cand < lo && cand > 0) cand *= 2;
@@ -11910,26 +13445,64 @@ const BPM = {
 =================================================================== */
 const MIDI = {
   access:null, learn:null /* {slot,name} */, map:{}, // key="A:speed" -> {ch,cc}
-  postRange:{ tone:[0,1], toneType:[0,8], toneCell:[1,64], toneAngle:[-180,180], toneThreshold:[-1,1], toneContrast:[-1,1], toneLevels:[2,16], toneMix:[0,1], gradMix:[-1,1], cosGrad:[-1,1], sat:[-1,1], hue:[-1,1], gain:[-1,1], unsharp:[-1,1], inv:[0,1], twist:[0,1], slice:[0,1], sliceLine:[0,1], sliceCount:[0,1], sliceMove:[0,1], sliceAngle:[0,1], ringsLine:[0,1], ringsCount:[0,1], ringsTwist:[0,1], ringsWobble:[0,1], ringBlur:[0,1], split:[0,1], mosaic:[0,1], mblur:[0,1], bri:[-1,1], con:[-1,1], scn:[-1,1], texNoise:[-1,1], slit2:[0,1], slit2Invert:[0,1], slit2Radius:[0,1], filmBlur:[0,1], glass:[0,1], outline:[0,1], sharpen:[0,1], crisp:[0,1], shock:[0,1], inkBleed:[0,1], hatch:[0,1], hatchDensity:[0,1], hatchFlow:[0,1], hatchLength:[0,1], hatchLayers:[1,4], hatchWobble:[0,1], hatchMix:[0,1], hatchAngle:[0,1], hatchTex:[0,1], hatchGrain:[0,1], hatchBreak:[0,1], inkBleedSpread:[0,1], inkBleedFiber:[0,1], inkBleedEdge:[0,1], inkBleedNode:[0,1], voxel:[0,1], rain:[0,1], sketch:[0,1], pixsort:[0,1], rings:[0,1], specWarp:[0,1], zoomPump:[0,1], shatter:[0,1], aPop:[0,1], aPopCount:[1,32], waveformAmp:[0,1], waveformCount:[1,64], waveformCountVar:[0,1], waveformWidth:[0.02,1], waveformWidthVar:[0,0.95], aPopSize:[2,400], aPopSides:[2,12], aPopZoom:[0,1], aPopLine:[0,1], aPopShade:[0,1], aPopSpin:[0,1], pollock:[0,1], pollockOn:[0,1], pollockSize:[0,1], pollockLength:[0,1], pollockDensity:[0,1], pollockDrops:[0,1], pollockCurve:[0,1], pollockLife:[0,1], pollockRelief:[0,1],  boltz:[0,1], aScan:[0,1], aRgb:[0,1], aStrobe:[0,1], aShock:[0,1], aExplode:[0,1], aShards:[0,1], aShardsCount:[1,64], aShardsSides:[3,12], aShardsSize:[0,1], aShardsHole:[0,1], aShardsLine:[0,1], aShardsMove:[0,1], waveform:[0,1], slitScan:[0,1], slitCalm:[0,1], paletteAmt:[-1,1], fbAdd:[0,1], fbMultiply:[0,1], fbZoom:[-1,1], fbRot:[-1,1], fbResidue:[0,1], fbResidueHold:[0,1], fbResiduePull:[0,1], fbResiduePoly:[0,1], fbResidueFaceSize:[0,1], fbAmount:[0,1], fbSteps:[0,1], fbFade:[0,1], clarity:[0,1], denoise:[0,1], deband:[0,1], vibrance:[-1,1], colorTemp:[-1,1], colorTint:[-1,1], mixHueRed:[-1,1], mixHueOrange:[-1,1], mixHueYellow:[-1,1], mixHueGreen:[-1,1], mixHueAqua:[-1,1], mixHueBlue:[-1,1], mixHuePurple:[-1,1], mixHueMagenta:[-1,1], mixSatRed:[-1,1], mixSatOrange:[-1,1], mixSatYellow:[-1,1], mixSatGreen:[-1,1], mixSatAqua:[-1,1], mixSatBlue:[-1,1], mixSatPurple:[-1,1], mixSatMagenta:[-1,1], mixLumRed:[-1,1], mixLumOrange:[-1,1], mixLumYellow:[-1,1], mixLumGreen:[-1,1], mixLumAqua:[-1,1], mixLumBlue:[-1,1], mixLumPurple:[-1,1], mixLumMagenta:[-1,1],  dither:[0,1], origami:[0,1], kaiser:[0,1], kaiserOld:[0,1], kaiserFolds:[0,1], kaiserSpeed:[0,1], kaiserAngle:[0,1], kaiserSpread:[0,1], kaiserSoft:[0,1], kaiserOldFolds:[0,1], kaiserOldSpeed:[0,1], kaiserOldAngle:[0,1], kaiserOldSpread:[0,1], kaiserOldCurve:[0,1], kaiserOldTwist:[0,1], kaiserOldCam:[0,1], uzumaki:[0,1], uzumakiCards:[0,1], uzumakiTwist:[0,1], uzumakiSpread:[0,1], uzumakiDepth:[0,1], uzumakiShrink:[0,1], uzumakiCard:[0,1], uzumakiSpin:[0,1], uzumakiCam:[0,1],  fx3dPhoto:[0,1], fx3dPhotoCount:[4,80], fx3dPhotoCrop:[30,100], fx3dPhotoCurl:[0,1], fx3dPhotoCurlAxis:[0,1], fx3dPhotoFlutter:[0,1], fx3dPhotoCorner:[0,1], fx3dPhotoSpin:[0,1], fx3dBlindsAngle:[0,1], fx3dBlindsSpeed:[0,1], fx3dBlindsWave:[0,1], fx3dBlindsOpen:[0,1], fx3dBlindsGap:[0,1], fx3dBlindsRandom:[0,1],  fx3dSlicer:[0,1], fx3dSlicerPieces:[20,400], fx3dLayer:[0,1], fx3dLayerCount:[1,40], fx3dLayerSize:[20,300], fx3dLayerEdge:[0,1], fx3dDiorama:[0,1], fx3dDioramaLayers:[2,24], fx3dDioramaSwing:[0,1], fx3dDioramaSpeed:[0,1], fx3dDioramaPan:[-1,1], fx3dDioramaTilt:[-1,1], fx3dDioramaZoom:[-1,1], fx3dPoints:[0,1], fx3dPointsDensity:[60,1200], fx3dCubes:[0,1], fx3dBlinds:[0,1], fx3dBlindsCount:[2,48], fx3dBlindsTwist:[0,1], needleScatter:[0,1], needleThick:[-1,1], needleLen:[-1,1], needleSides:[3,5], fx3dGravity:[0,1], fx3dGravitySpin:[0,1], fx3dGravityDepth:[0,1], fx3dGravityFlip:[0,1], fx3dGravityWave:[0,1], fx3dGravityPoints:[1,4], fx3dTunnel:[0,1], fx3dTunnelSpeed:[0,1], fx3dTunnelRadius:[0,1], fx3dTunnelTwist:[0,1], fx3dTunnelCurve:[0,1], fx3dTunnelBump:[0,1], fx3dTunnelPulse:[0,1], fx3dTunnelTile:[0,1], fx3dTunnelRound:[0,1], fx3dTunnelSpin:[0,1], fx3dTunnelFlip:[0,1], fx3dTunnelBendX:[-1,1], fx3dTunnelBendY:[-1,1], fx3dTunnelFog:[0,1], fx3dTunnelShine:[0,1], fx3dTunnelEdge:[0,1], fx3dTunnelTilt:[-1,1], fx3dTunnelPan:[-1,1], fx3dGlobe:[0,1], fx3dGlobeDetail:[6,96], fx3dExtrude:[0,1], fx3dExtrudeDepth:[0,1], fx3dExtrudeTilt:[0,1], fx3dExtrudeSpin:[0,1], fx3dExtrudeShade:[0,1], fx3dExtrudeTwist:[-1,1], fx3dExtrudeRound:[0,1], fx3dRoll:[0,1], fx3dRollRadius:[0,1], fx3dRollDepth:[0,1], fx3dRollAngle:[0,1], fx3dRollSpin:[0,1], fx3dRollCurl:[0,1], fx3dRollCam:[0,1],  fx3dAmount:[0,1], fx3dDepth:[0,1], fx3dStretchX:[-1,1], fx3dStretchY:[-1,1], fx3dStretchZ:[-1,1], fx3dZoom:[-1,1], glitchTrail:[0,1], gloss:[0,1], novel:[0,1], novelSize:[0,1], novelThresh:[0,1], novelColor:[0,1], novelFlow:[0,1], novelBg:[0,1], novelTate:[0,1], novelTrack:[0,1], novelLead:[0,1], novelSwitch:[0,1], novelCluster:[0,1], novelGrid:[0,1], novelVary:[0,1], novelSep:[0,1], novelTone:[0,1], novelShape:[0,1], novelDepth:[0,1], glossBump:[0,1], glossSharp:[0,1], glossShine:[0,1], glossWet:[0,1], glossLight:[0,1], sdfChrome:[0,1], river:[0,1], riverTwist:[0,1], riverSpeed:[0,1], riverWidth:[0,1], riverFlow:[0,1], riverLight:[0,1], riverFog:[0,1], riverSway:[0,1],  bleed:[0,1], impasto:[0,1], chrome:[0,1], chromeBump:[0,1], chromeEdge:[0,1], chromeCon:[0,1], chromeTint:[0,1], chromeSpec:[0,1], chromeSharp:[0,1], chromeRim:[0,1], chromeLight:[0,1], chromeObj:[0,1], sdfChromeObj:[0,1], bleedObj:[0,1], impastoObj:[0,1], glossObj:[0,1], barcode:[0,1], audioFx:[0,1], audioFxAttack:[0,1], audioFxRelease:[0.05,1.5] },
+  postRange:{ ...TonePatterns.ranges, tone:[0,1], toneType:[0,18], toneCell:[1,64], toneAngle:[-180,180], toneThreshold:[-1,1], toneContrast:[-1,1], toneLevels:[2,16], toneMix:[0,1], gradMix:[-1,1], cosGrad:[-1,1], sat:[-1,1], hue:[-1,1], gain:[-1,1], unsharp:[-1,1], inv:[0,1], twist:[0,1], slice:[0,1], patLine:[0,1], patVar:[0,1], patCount:[0,1], patMove:[0,1], patAngle:[0,1], ringsTwist:[0,1], ringBlur:[0,1], split:[0,1], mosaic:[0,1], mblur:[0,1], bri:[-1,1], con:[-1,1], scn:[-1,1], texNoise:[-1,1], slit2:[0,1], slit2Invert:[0,1], slit2Radius:[0,1], filmBlur:[0,1], glass:[0,1], outline:[0,1], sharpen:[0,1], crisp:[-1,1], shock:[0,1], glossSmooth:[0,1], glossSmoothRadius:[0,1], glossSmoothSheen:[0,1], contourInk:[0,1], contourInkWidth:[0,1], contourInkThreshold:[0,1], inkBleed:[0,1], hatch:[0,1], hatchDensity:[0,1], hatchFlow:[0,1], hatchLength:[0,1], hatchLayers:[1,4], hatchWobble:[0,1], hatchMix:[0,1], hatchAngle:[0,1], hatchTex:[0,1], hatchGrain:[0,1], hatchBreak:[0,1], inkBleedSpread:[0,1], inkBleedFiber:[0,1], inkBleedEdge:[0,1], inkBleedNode:[0,1], voxel:[0,1], rain:[0,1], sketch:[0,1], pixsort:[0,1], rings:[0,1], specWarp:[0,1], zoomPump:[0,1], shatter:[0,1], aPop:[0,1], aPopCount:[1,128], waveformAmp:[0,1], waveformCount:[1,512], waveformCountVar:[0,1], waveformWidth:[0.02,1], waveformWidthVar:[0,0.95], aPopSize:[2,3000], aPopSides:[2,12], aPopZoom:[0,1], aPopLine:[0,1], aPopShade:[0,1], aPopSpin:[0,1], aPopSizeVar:[0,2], aPopSidesVar:[0,1], pollock:[0,1], pollockSize:[0,1], pollockLength:[0,1], pollockDensity:[0,1], pollockDrops:[0,1], pollockCurve:[0,1], pollockLife:[0,1], pollockRelief:[0,1],  boltz:[0,1], aScan:[0,1], aRgb:[0,1], aStrobe:[0,1], aShock:[0,1], aExplode:[0,1], aShards:[0,1], aShardsCount:[1,64], aShardsSides:[3,12], aShardsSize:[0,1], aShardsHole:[0,1], aShardsLine:[0,1], aShardsMove:[0,1], waveform:[0,1], slitScan:[0,1], slitCalm:[0,1], paletteAmt:[-1,1], fbAdd:[0,1], fbMultiply:[0,1], fbZoom:[-1,1], fbRot:[-1,1], fbResidue:[0,1], fbResidueHold:[0,1], fbResiduePull:[0,1], fbResiduePoly:[0,1], fbResidueFaceSize:[0,1], fbAmount:[0,1], fbSteps:[0,1], fbFade:[0,1], clarity:[0,1], denoise:[0,1], deband:[0,1], vibrance:[-1,1], colorTemp:[-1,1], colorTint:[-1,1], mixHueRed:[-1,1], mixHueOrange:[-1,1], mixHueYellow:[-1,1], mixHueGreen:[-1,1], mixHueAqua:[-1,1], mixHueBlue:[-1,1], mixHuePurple:[-1,1], mixHueMagenta:[-1,1], mixSatRed:[-1,1], mixSatOrange:[-1,1], mixSatYellow:[-1,1], mixSatGreen:[-1,1], mixSatAqua:[-1,1], mixSatBlue:[-1,1], mixSatPurple:[-1,1], mixSatMagenta:[-1,1], mixLumRed:[-1,1], mixLumOrange:[-1,1], mixLumYellow:[-1,1], mixLumGreen:[-1,1], mixLumAqua:[-1,1], mixLumBlue:[-1,1], mixLumPurple:[-1,1], mixLumMagenta:[-1,1],  dither:[0,1], origami:[0,1], kaiser:[0,1], kaiserOld:[0,1], kaiserFolds:[0,1], kaiserSpeed:[0,1], kaiserAngle:[0,1], kaiserSpread:[0,1], kaiserSoft:[0,1], kaiserOldFolds:[0,1], kaiserOldSpeed:[0,1], kaiserOldAngle:[0,1], kaiserOldSpread:[0,1], kaiserOldCurve:[0,1], kaiserOldTwist:[0,1], kaiserOldCam:[0,1], uzumaki:[0,1], uzumakiCards:[0,1], uzumakiTwist:[0,1], uzumakiSpread:[0,1], uzumakiDepth:[0,1], uzumakiSag:[-1,1], uzumakiSagCurve:[0,1], uzumakiShrink:[0,1], uzumakiCard:[0,1], uzumakiSpin:[0,1], uzumakiCam:[0,1],  fx3dPhoto:[0,1], fx3dPhotoCount:[4,80], fx3dPhotoCrop:[30,100], fx3dPhotoCurl:[0,1], fx3dPhotoCurlAxis:[0,1], fx3dPhotoFlutter:[0,1], fx3dPhotoCorner:[0,1], fx3dPhotoSpin:[0,1], fx3dBlindsAngle:[0,1], fx3dBlindsSpeed:[0,1], fx3dBlindsWave:[0,1], fx3dBlindsOpen:[0,1], fx3dBlindsGap:[0,1], fx3dBlindsRandom:[0,1],  fx3dSlicer:[0,1], fx3dSlicerPieces:[20,400], fx3dLayer:[0,1], fx3dLayerCount:[1,40], fx3dLayerSize:[20,300], fx3dLayerEdge:[0,1], fx3dDiorama:[0,1], fx3dDioramaLayers:[2,24], fx3dDioramaSwing:[0,1], fx3dDioramaSpeed:[0,1], fx3dDioramaPan:[-1,1], fx3dDioramaTilt:[-1,1], fx3dDioramaZoom:[-1,1], fx3dPoints:[0,1], fx3dPointsDensity:[60,1200], fx3dCubes:[0,1], fx3dCubesCount:[1,12], fx3dCubesSpeed:[0,1], fx3dCubesAxis:[0,1], fx3dCubesDepth:[0,1], fx3dCubesShrink:[0,1], fx3dCubesPush:[0,1], fx3dCubesEase:[0,1], fx3dCubesGap:[0,1], fx3dCubesMirror:[0,1], fx3dBlinds:[0,1], fx3dBlindsCount:[2,48], fx3dBlindsTwist:[0,1], needleScatter:[0,1], needleThick:[-1,1], needleLen:[-1,1], needleSides:[3,5], needleShade:[0,1], needleBevel:[0,1], needleBevelWidth:[0,1], needleBevelDepth:[0,1], fx3dGravity:[0,1], fx3dGravitySpin:[0,1], fx3dGravityDepth:[0,1], fx3dGravityFlip:[0,1], fx3dGravityWave:[0,1], fx3dGravityPoints:[1,4], fx3dTunnel:[0,1], fx3dTunnelSpeed:[0,1], fx3dTunnelRadius:[0,1], fx3dTunnelTwist:[0,1], fx3dTunnelCurve:[0,1], fx3dTunnelBump:[0,1], fx3dTunnelPulse:[0,1], fx3dTunnelTile:[0,1], fx3dTunnelRound:[0,1], fx3dTunnelSpin:[0,1], fx3dTunnelFlip:[0,1], fx3dTunnelBendX:[-1,1], fx3dTunnelBendY:[-1,1], fx3dTunnelFog:[0,1], fx3dTunnelShine:[0,1], fx3dTunnelEdge:[0,1], fx3dTunnelTilt:[-1,1], fx3dTunnelPan:[-1,1], fx3dGlobe:[0,1], fx3dGlobeDetail:[6,96], fx3dExtrude:[0,1], fx3dExtrudeDepth:[0,1], fx3dExtrudeTilt:[0,1], fx3dExtrudeSpin:[0,1], fx3dExtrudeShade:[0,1], fx3dExtrudeTwist:[-1,1], fx3dExtrudeRound:[0,1], fx3dRoll:[0,1], fx3dRollRadius:[0,1], fx3dRollAngle:[0,1], fx3dRollRandom:[0,1], fx3dRollBeats:[0,4], fx3dRollEase:[0,1], fx3dRollTight:[0,1], fx3dRollSpin:[0,1], fx3dRollTwist:[0,1], fx3dRollTightVar:[0,1], fx3dRollTwistVar:[0,1], fx3dRollRadiusVar:[0,1],  fx3dAmount:[0,1], fx3dFinishOutline:[0,1], fx3dFinishOutlineWidth:[0,1], fx3dFinishShade:[0,1], fx3dFinishLightX:[-1,1], fx3dFinishLightY:[-1,1], fx3dFinishAO:[0,1], fx3dFinishFog:[0,1], fx3dFinishFogNear:[0,1], fx3dFinishRim:[0,1], fx3dFinishSpec:[0,1], fx3dFinishTint:[0,1], fx3dDepth:[0,1], fx3dStretchX:[-1,1], fx3dStretchY:[-1,1], fx3dStretchZ:[-1,1], fx3dZoom:[-1,1], glitchTrail:[0,1], gloss:[0,1], novel:[0,1], novelSize:[0,1], novelThresh:[0,1], novelColor:[0,1], novelFlow:[0,1], novelBg:[0,1], novelTate:[0,1], novelTrack:[0,1], novelLead:[0,1], novelSwitch:[0,1], novelCluster:[0,1], novelGrid:[0,1], novelVary:[0,1], novelSep:[0,1], novelTone:[0,1], novelShape:[0,1], novelDepth:[0,1], glossBump:[0,1], glossSharp:[0,1], glossShine:[0,1], glossWet:[0,1], glossLight:[0,1], sdfChrome:[0,1], river:[0,1], riverTwist:[0,1], riverSpeed:[0,1], riverWidth:[0,1], riverFlow:[0,1], riverLight:[0,1], riverFog:[0,1], riverSway:[0,1],  bleed:[0,1], impasto:[0,1], chrome:[0,1], chromeBump:[0,1], chromeEdge:[0,1], chromeCon:[0,1], chromeTint:[0,1], chromeSpec:[0,1], chromeSharp:[0,1], chromeRim:[0,1], chromeLight:[0,1], chromeObj:[0,1], sdfChromeObj:[0,1], bleedObj:[0,1], impastoObj:[0,1], glossObj:[0,1], boltzObj:[0,1], barcode:[0,1], audioFx:[0,1], audioFxAttack:[0,1], audioFxRelease:[0.05,1.5] },
   _last:{}, // CC値の直前値 (モメンタリ押下の立ち上がり検出用)
   _buttonEventAt:{},
   values:{}, _valSaveT:null, // 直近の CC 値 (リロード時の復元用)
   _rise(cc, v){ const p = this._last[cc] || 0; this._last[cc] = v; return p < 64 && v >= 64; },
+  // ボタンを 1 回押したか。押すと上がり離すと下がる (モメンタリ) のボタンも、押すたびに上げ下げを交互に送る (Toggle) のボタンも数える。
+  //   Toggle では 2 回目の押下が 0 (XL3 は 3) で届くので、下がりも押下として数える。ただし上がってすぐ (0.4 秒以内) の下がりは
+  //   離しただけ = モメンタリのボタンと覚え、以後そのボタンは上がりだけを数える。複数ポートからの同じ押下 (80ms 以内) は 1 回にまとめる
+  _btnMom:{},
   _buttonPress(cc, v){
-    // XL3 Custom ModeのToggleは2回目がOff value=3または0で届く。
-    // 値では判定せず、複数ポート由来の同時イベントだけをまとめて1押下にする。
-    const isCc = typeof cc === 'string' && cc.indexOf('cc:') === 0;
-    const num = isCc ? parseInt(cc.slice(3), 10) : -1;
-    const isXL3 = isCc && num >= 45 && num <= 52
-      && this.outputs.some(o=>this._isLCXL3Port(o));
-    if(isXL3){
-      const t = performance.now();
-      const duplicate = t - (this._buttonEventAt[cc] || -Infinity) < 80;
-      this._buttonEventAt[cc] = t;
-      this._last[cc] = v;
-      return !duplicate;
+    const t = performance.now();
+    const dt = (cc in this._buttonEventAt) ? t - this._buttonEventAt[cc] : Infinity;
+    const prev = this._last[cc] || 0;
+    this._last[cc] = v;
+    const up = v >= 64, wasUp = prev >= 64;
+    if(up === wasUp && dt < 80) return false;          // 同じ押下が別のポートから
+    if(up){ this._buttonEventAt[cc] = t; return true; }
+    if(!wasUp) return false;
+    if(dt < 400){ this._btnMom[cc] = true; return false; }   // すぐ下がった = 離しただけ (モメンタリ)
+    if(this._btnMom[cc]) return false;
+    this._buttonEventAt[cc] = t;
+    return true;                                       // Toggle の 2 回目の押下
+  },
+  // ふつうのボタンの MIDI キー: id があれば btn~<id>、無ければ id のある親 + data-type (種類のボタン列の 1 つ)。どちらも無ければ割り当てない
+  buttonKey(b){
+    if(!b || b.disabled) return null;
+    if(b.id && !/[:"\s]/.test(b.id)) return '*:btn~' + b.id;
+    const host = b.parentElement && b.parentElement.closest('[id]');
+    if(host && b.dataset && b.dataset.type && !/[:"\s]/.test(host.id + b.dataset.type)) return '*:btn~' + host.id + '/' + b.dataset.type;
+    return null;
+  },
+  _buttonEl(pname){
+    const k = pname.slice(4), i = k.indexOf('/');
+    if(i < 0) return document.getElementById(k);
+    const host = document.getElementById(k.slice(0, i));
+    return host ? [...host.querySelectorAll('button[data-type]')].find(b => b.dataset.type === k.slice(i + 1)) || null : null;
+  },
+  // ボタン (Note / XL3 のボタン 2 列 CC37〜52) か。つまみ (連続値) に割り当てたボタンは、押すたびにオン ⇄ オフ (2026-12-01 永良さん指定)
+  _isButtonCtl(c){
+    if(typeof c !== 'string') return false;
+    if(c.indexOf('note:') === 0) return true;
+    if(c.indexOf('cc:') !== 0) return false;
+    const n = parseInt(c.slice(3), 10);
+    if(n >= 37 && n <= 52 && this.outputs.some(o=>this._isLCXL3Port(o))) return true;   // XL3 のボタン 2 列
+    const seen = this._ccSeen && this._ccSeen[n];
+    return !!seen && !seen.mid;                        // 0〜3 と 124〜127 しか届いていない CC = ボタン (つまみは途中の値が来る)
+  },
+  // ボタンで連続値を切り替える: いまがオフ (off に一致) ならオン (前にオンだった値、無ければ on)、オンならオフ。押した瞬間だけ値を返す (離した・重複は null)
+  _noteToggleVal(key, c, v, cur, off, on){
+    if(!this._buttonPress(c, v)) return null;
+    const mem = this._noteOnVal || (this._noteOnVal = {});
+    const eps = Math.max(1e-4, Math.abs(on - off) * 0.002);
+    if(typeof cur !== 'number' || !isFinite(cur) || Math.abs(cur - off) < eps){
+      const back = mem[key];
+      return (typeof back === 'number' && Math.abs(back - off) >= eps) ? back : on;
     }
-    return this._rise(cc, v);
+    mem[key] = cur;
+    return off;
   },
   // MIDI 操作のデッドゾーン: 絶対値 0.15 未満は 0 扱い (ノブ中央/端の遊びで FX がうっすら残るのを防ぐ)
   _dead(v){ return (typeof v === 'number' && isFinite(v) && Math.abs(v) < 0.15) ? 0 : v; },
@@ -12038,7 +13611,7 @@ const MIDI = {
   _REV_WINDOW: 0.28,   // 逆転判定の時間窓 (秒)
   _REV_THRESH: 40,     // その窓内での移動量しきい値 (0..127。約 1/3 回転)
   _postNeutral(pk, r){
-    const NEU = { sat:0, con:0 };                 // centered UI values
+    const NEU = { sat:1, con:1 };                 // sat / con は内部値の中立 = 1 (表示は 0)
     if(pk in NEU) return NEU[pk];
     return 0;                                      // [-1,1] / [0,x] とも中立は 0
   },
@@ -12115,13 +13688,26 @@ const MIDI = {
   },
   // CC/Note マッピングキー → 右上 HUD 用の表示名
   _paramLabel(pname){
-    pname = pname.replace(/^(__post__pollock)~.*$/, '$1');
+    { const m = /^__post__(pollock|glitchTrail)~(\w+)$/.exec(pname || ''); if(m) return (m[1] === 'pollock' ? 'Pollock ' : 'Datamosh ') + m[2][0].toUpperCase() + m[2].slice(1); }
     if(pname && pname.indexOf('dom~') === 0) return pname.split('~').pop().replace(/_/g, ' ');   // dom~layerParams~Count → "Count"
+    if(pname && pname.indexOf('btn~') === 0){ const b = this._buttonEl(pname); return (b && (b.textContent || '').trim()) || pname.slice(4); }   // ふつうのボタン = ボタンの文字
     const k = pname.replace(/__$/, '').replace(/^.*__/, '');
-    const L = { tone:'Tone', toneType:'Tone Type', toneCell:'Tone Cell', toneAngle:'Tone Angle', toneThreshold:'Tone Threshold', toneContrast:'Tone Contrast', toneLevels:'Tone Levels', toneMix:'Tone Mix', pixsort:'Pixelsort', slit2:'Gaussian Blur', slit2Invert:'Gaussian Blur Invert', slit2Radius:'Gaussian Blur Radius', filmBlur:'Film Blur', glass:'Hipass', outline:'Outline', inkBleed:'Ink Bleed', hatch:'Hatching', hatchDensity:'Density', hatchFlow:'Flow', hatchLength:'Length', hatchLayers:'Layers', hatchWobble:'Wobble', hatchMix:'Color Mix', hatchAngle:'Angle', hatchTex:'Paper Texture', hatchTool:'Tool', hatchGrain:'Grain', hatchBreak:'Break', inkBleedSpread:'Spread', inkBleedFiber:'Fiber', inkBleedEdge:'Edge', inkBleedNode:'Node', inkBleedSeed:'Seed', inkBleedPaper:'Paper', sketch:'Water', texNoise:'Tex Noise', rings:'Rings', specWarp:'Spectrum Warp', zoomPump:'Bass Zoom-Pump', shatter:'Freeze-Shatter', aPop:'Pop Up', aPopCount:'Pop Count', waveformAmp:'Waveform Amp', waveformCount:'Waveform Count', waveformCountVar:'Waveform Count Var', waveformWidth:'Waveform Width', waveformWidthVar:'Waveform Width Var', aPopSize:'Pop Size', aPopSides:'Pop Sides', aPopZoom:'Pop Zoom', aPopLine:'Pop Line', aPopShade:'Pop Shade', aPopSpin:'Pop Spin', pollock:'Pollock', pollock:'Pollock', pollockOn:'Pollock On', pollockType:'Pollock Type', pollockSize:'Pollock Size', pollockLength:'Pollock Length', pollockDensity:'Pollock Density', pollockDrops:'Pollock Drops', pollockCurve:'Pollock Curve', pollockLife:'Pollock Life', pollockRelief:'Pollock Relief',  voxel:'Voxel', rain:'Rain', boltz:'Boltzmann', aStrobe:'Audio Strobe', aShock:'Shockwave', aExplode:'Pixel Explode', aShards:'Shards', aShardsCount:'Shards Count', aShardsSides:'Shards Sides', aShardsSize:'Shards Size', aShardsHole:'Shards Hole', aShardsLine:'Shards Line', aShardsMove:'Shards Move', waveform:'Waveform', slitScan:'Slit-scan', slitCalm:'Slit-scan Calm', gain:'Flash', gradMix:'Grad Map', cosGrad:'Cos Grad', sat:'Saturation', hue:'Hue Shift', bri:'Brightness', con:'Contrast', gamma:'Gamma', inv:'Invert', vig:'Vignette', colorTemp:'Temperature', colorTint:'Tint', mixHueRed:'Mixer Hue Red', mixHueOrange:'Mixer Hue Orange', mixHueYellow:'Mixer Hue Yellow', mixHueGreen:'Mixer Hue Green', mixHueAqua:'Mixer Hue Aqua', mixHueBlue:'Mixer Hue Blue', mixHuePurple:'Mixer Hue Purple', mixHueMagenta:'Mixer Hue Magenta', mixSatRed:'Mixer Sat Red', mixSatOrange:'Mixer Sat Orange', mixSatYellow:'Mixer Sat Yellow', mixSatGreen:'Mixer Sat Green', mixSatAqua:'Mixer Sat Aqua', mixSatBlue:'Mixer Sat Blue', mixSatPurple:'Mixer Sat Purple', mixSatMagenta:'Mixer Sat Magenta', mixLumRed:'Mixer Lum Red', mixLumOrange:'Mixer Lum Orange', mixLumYellow:'Mixer Lum Yellow', mixLumGreen:'Mixer Lum Green', mixLumAqua:'Mixer Lum Aqua', mixLumBlue:'Mixer Lum Blue', mixLumPurple:'Mixer Lum Purple', mixLumMagenta:'Mixer Lum Magenta',  chr:'Chroma Ab', pix:'Pixelate', scn:'Scanlines', grn:'Grain', unsharp:'Unsharp', sharpen:'Sharpen', crisp:'Crisp', shock:'Shock', pos:'Posterize', blm:'Bloom', shake:'Shake', fxaa:'FXAA', aScan:'Scan Hit', aRgb:'Audio RGB', mosaic:'Mosaic', mblur:'Motion Blur', slice:'Slice', sliceLine:'Slice Line', sliceCount:'Slice Count', sliceMove:'Slice Move', sliceAngle:'Slice Angle', ringsLine:'Rings Line', ringsCount:'Rings Count', ringsTwist:'Rings Twist', ringsWobble:'Rings Wobble', ringBlur:'Ring Blur', twist:'Twist', split:'Mondrian', fbAdd:'FB Add', fbMultiply:'FB Multiply', fbZoom:'Fb Zoom', fbRot:'Fb Rot', fbZoomRot:'Fb Zoom/Rot', fbResidue:'FB Residue', fbResidueHold:'Echo Hold', fbResiduePull:'Echo Pull', fbResiduePoly:'Polygon', fbResidueFaceSize:'Face Size', fbAmount:'FB Amount', fbSteps:'FB Steps', fbFade:'FB Fade', clarity:'Clarity', denoise:'Denoise', deband:'Deband', vibrance:'Vibrance', dither:'Dither Blur', origami:'Needle', needleScatter:'Needle Scatter', needleThick:'Needle Thick', needleLen:'Needle Length', needleSides:'Needle Sides', kaiser:'Origami', kaiserOld:'Drape', kaiserFolds:'Origami Folds', kaiserSpeed:'Origami Speed', kaiserAngle:'Origami Angle', kaiserSpread:'Origami Spread', kaiserSoft:'Origami Soft', kaiserOldFolds:'Drape Folds', kaiserOldSpeed:'Drape Speed', kaiserOldAngle:'Drape Angle', kaiserOldSpread:'Drape Spread', kaiserOldCurve:'Drape Curve', kaiserOldTwist:'Drape Twist', kaiserOldCam:'Drape Cam', uzumaki:'Uzumaki', uzumakiCards:'Uzumaki Cards', uzumakiTwist:'Uzumaki Twist', uzumakiSpread:'Uzumaki Spread', uzumakiDepth:'Uzumaki Depth', uzumakiShrink:'Uzumaki Shrink', uzumakiCard:'Uzumaki Card', uzumakiSpin:'Uzumaki Spin', uzumakiCam:'Uzumaki Cam',  fx3dPhoto:'Photos', fx3dPhotoCount:'Photos Count', fx3dPhotoCrop:'Photos Crop', fx3dPhotoCurl:'Photos Curl', fx3dPhotoCurlAxis:'Photos Curl Axis', fx3dPhotoFlutter:'Photos Flutter', fx3dPhotoCorner:'Photos Corner', fx3dPhotoSpin:'Photos Spin',  fx3dSlicer:'Slicer', fx3dSlicerPieces:'Slicer Pieces', fx3dLayer:'Layers', fx3dLayerCount:'Layers Count', fx3dLayerSize:'Layers Size', fx3dLayerEdge:'Layers Edge', fx3dDiorama:'Diorama', fx3dDioramaLayers:'Diorama Layers', fx3dDioramaSwing:'Diorama Swing', fx3dDioramaSpeed:'Diorama Speed', fx3dDioramaPan:'Diorama Pan', fx3dDioramaTilt:'Diorama Tilt', fx3dDioramaZoom:'Diorama Zoom', fx3dPoints:'Points', fx3dPointsDensity:'Points Density', fx3dCubes:'Box', fx3dBlinds:'Blinds', fx3dBlindsCount:'Blinds Count', fx3dBlindsTwist:'Blinds Twist', fx3dBlindsAngle:'Blinds Angle', fx3dBlindsSpeed:'Blinds Speed', fx3dBlindsWave:'Blinds Wave', fx3dBlindsOpen:'Blinds Open', fx3dBlindsGap:'Blinds Gap', fx3dBlindsRandom:'Blinds Random',  fx3dGravity:'Gravity', fx3dGravitySpin:'Gravity Spin', fx3dGravityDepth:'Gravity Depth', fx3dGravityFlip:'Gravity Flip', fx3dGravityWave:'Gravity Wave', fx3dGravityPoints:'Gravity Points', fx3dTunnel:'Tunnel', fx3dTunnelSpeed:'Tunnel Speed', fx3dTunnelRadius:'Tunnel Radius', fx3dTunnelTwist:'Tunnel Twist', fx3dTunnelCurve:'Tunnel Curve', fx3dTunnelBump:'Tunnel Bump', fx3dTunnelPulse:'Tunnel Pulse', fx3dTunnelTile:'Tunnel Tile', fx3dTunnelRound:'Tunnel Round', fx3dTunnelSpin:'Tunnel Spin', fx3dTunnelFlip:'Tunnel Flip', fx3dTunnelBendX:'Tunnel Bend X', fx3dTunnelBendY:'Tunnel Bend Y', fx3dTunnelFog:'Tunnel Fog', fx3dTunnelShine:'Tunnel Shine', fx3dTunnelEdge:'Tunnel Edge', fx3dTunnelTilt:'Tunnel Tilt', fx3dTunnelPan:'Tunnel Pan', fx3dGlobe:'Globe', fx3dGlobeDetail:'Globe Detail', fx3dExtrude:'Extrude', fx3dExtrudeDepth:'Extrude Depth', fx3dExtrudeTilt:'Extrude Tilt', fx3dExtrudeSpin:'Extrude Spin', fx3dExtrudeShade:'Extrude Shade', fx3dExtrudeTwist:'Extrude Twist', fx3dExtrudeRound:'Extrude Round', fx3dExtrudeMode:'Extrude Mode', fx3dRoll:'Roll', fx3dRollRadius:'Roll Radius', fx3dRollDepth:'Roll Depth', fx3dRollAngle:'Roll Angle', fx3dRollSpin:'Roll Spin', fx3dRollCurl:'Roll Curl', fx3dRollCam:'Roll Cam',  fx3dAmount:'3D Amount', fx3dDepth:'3D Depth', fx3dStretchX:'3D Stretch X', fx3dStretchY:'3D Stretch Y', fx3dStretchZ:'3D Stretch Z', fx3dZoom:'3D Zoom', fx3dScale:'3D Res', fx3dBg:'3D BG', fx3dStack:'Stack', fx3dPop:'3D Pop', fx3dTarget:'3D Target', fx3dSlot:'3D Slot', fx3dMix:'3D Mix', fx3dOverscan:'3D Overscan', glitchTrail:'Datamosh', gloss:'Gloss', novel:'Novel', novelSize:'Novel Size', novelThresh:'Novel Thresh', novelColor:'Novel Color', novelFlow:'Novel Flow', novelBg:'Novel Bg', novelTate:'Novel Tate', novelTrack:'Novel Track', novelLead:'Novel Lead', novelSwitch:'Novel Switch', novelCluster:'Novel Cluster', novelGrid:'Novel Grid', novelVary:'Novel Vary', novelSep:'Novel Sep', novelTone:'Novel Tone', novelShape:'Novel Shape', novelDepth:'Novel Depth', glossBump:'Gloss Bump', glossSharp:'Gloss Sharp', glossShine:'Gloss Shine', glossWet:'Gloss Wet', glossLight:'Gloss Light', sdfChrome:'Relief', river:'Passage', riverTwist:'Passage Twist', riverSpeed:'Passage Speed', riverWidth:'Passage Width', riverFlow:'Passage Flow', riverLight:'Passage Light', riverFog:'Passage Fog', riverSway:'Passage Sway',  bleed:'Watercolor', impasto:'Impasto', chrome:'Chrome', chromeBump:'Chrome Bump', chromeEdge:'Chrome Edge', chromeCon:'Chrome Contrast', chromeTint:'Chrome Tint', chromeSpec:'Chrome Spec', chromeSharp:'Chrome Sharp', chromeRim:'Chrome Rim', chromeLight:'Chrome Light', chromeObj:'Chrome Obj', sdfChromeObj:'Relief Obj', bleedObj:'Watercolor Obj', impastoObj:'Impasto Obj', glossObj:'Gloss Obj', barcode:'Barcode', audioFx:'Drive', audioFxAttack:'Drive Atk', audioFxRelease:'Drive Rel', crossfade:'Crossfade', transBeats:'Trans Beats', slotSwap:'Slot Swap', beatMode:'Beat Mode', mix:'Blend: Mix', add:'Blend: Add', multiply:'Blend: Multiply', screen:'Blend: Screen', darken:'Blend: Darken', lighten:'Blend: Lighten', difference:'Blend: Difference', overlay:'Blend: Overlay', warp:'Brush: Glass', smear:'Brush: Warp', flat:'Brush: Flat', gpen:'Brush: G-Pen', erase:'Brush: Erase', curve:'Brush: Curve', smudgeWet:'Brush: Smudge Wet', pollockBrush:'Brush: Pollock', random:'Brush: Random' };
+    const L = { ...Object.fromEntries(TonePatterns.types.flatMap(t=>t.params.map(([k,label])=>[k,t.name + ': ' + label]))), tone:'Tone', toneType:'Tone Type', toneCell:'Tone Cell', toneAngle:'Tone Angle', toneThreshold:'Tone Threshold', toneContrast:'Tone Contrast', toneLevels:'Tone Levels', toneMix:'Tone Mix', pixsort:'Pixelsort', slit2:'Gaussian Blur', slit2Invert:'Gaussian Blur Invert', slit2Radius:'Gaussian Blur Radius', filmBlur:'Film Blur', glass:'Hipass', outline:'Outline', inkBleed:'Ink Bleed', hatch:'Hatching', hatchDensity:'Density', hatchFlow:'Flow', hatchLength:'Length', hatchLayers:'Layers', hatchWobble:'Wobble', hatchMix:'Color Mix', hatchAngle:'Angle', hatchTex:'Paper Texture', hatchTool:'Tool', hatchGrain:'Grain', hatchBreak:'Break', inkBleedSpread:'Spread', inkBleedFiber:'Fiber', inkBleedEdge:'Edge', inkBleedNode:'Node', inkBleedSeed:'Seed', inkBleedPaper:'Paper', sketch:'Water', texNoise:'Tex Noise', rings:'Rings', specWarp:'Spectrum Warp', zoomPump:'Bass Zoom-Pump', shatter:'Freeze-Shatter', aPop:'Pop Up', aPopCount:'Pop Count', waveformAmp:'Waveform Amp', waveformCount:'Waveform Count', waveformCountVar:'Waveform Count Var', waveformWidth:'Waveform Width', waveformWidthVar:'Waveform Width Var', aPopSize:'Pop Size', aPopSides:'Pop Sides', aPopZoom:'Pop Zoom', aPopLine:'Pop Line', aPopShade:'Pop Shade', aPopSpin:'Pop Spin', aPopSizeVar:'Pop Size Var', aPopSidesVar:'Pop Sides Var', pollock:'Pollock', pollock:'Pollock', pollockType:'Pollock Type', pollockSize:'Pollock Size', pollockLength:'Pollock Length', pollockDensity:'Pollock Density', pollockDrops:'Pollock Drops', pollockCurve:'Pollock Curve', pollockLife:'Pollock Life', pollockRelief:'Pollock Relief',  voxel:'Voxel', rain:'Rain', boltz:'Boltzmann', aStrobe:'Audio Strobe', aShock:'Shockwave', aExplode:'Pixel Explode', aShards:'Shards', aShardsCount:'Shards Count', aShardsSides:'Shards Sides', aShardsSize:'Shards Size', aShardsHole:'Shards Hole', aShardsLine:'Shards Line', aShardsMove:'Shards Move', waveform:'Waveform', slitScan:'Slit-scan', slitCalm:'Slit-scan Calm', gain:'Flash', gradMix:'Grad Map', cosGrad:'Cos Grad', sat:'Saturation', hue:'Hue Shift', bri:'Brightness', con:'Contrast', gamma:'Gamma', inv:'Invert', vig:'Vignette', colorTemp:'Temperature', colorTint:'Tint', mixHueRed:'Mixer Hue Red', mixHueOrange:'Mixer Hue Orange', mixHueYellow:'Mixer Hue Yellow', mixHueGreen:'Mixer Hue Green', mixHueAqua:'Mixer Hue Aqua', mixHueBlue:'Mixer Hue Blue', mixHuePurple:'Mixer Hue Purple', mixHueMagenta:'Mixer Hue Magenta', mixSatRed:'Mixer Sat Red', mixSatOrange:'Mixer Sat Orange', mixSatYellow:'Mixer Sat Yellow', mixSatGreen:'Mixer Sat Green', mixSatAqua:'Mixer Sat Aqua', mixSatBlue:'Mixer Sat Blue', mixSatPurple:'Mixer Sat Purple', mixSatMagenta:'Mixer Sat Magenta', mixLumRed:'Mixer Lum Red', mixLumOrange:'Mixer Lum Orange', mixLumYellow:'Mixer Lum Yellow', mixLumGreen:'Mixer Lum Green', mixLumAqua:'Mixer Lum Aqua', mixLumBlue:'Mixer Lum Blue', mixLumPurple:'Mixer Lum Purple', mixLumMagenta:'Mixer Lum Magenta',  chr:'Chroma Ab', pix:'Pixelate', scn:'Scanlines', grn:'Grain', unsharp:'Unsharp', sharpen:'Sharpen', crisp:'Crisp', shock:'Shock', glossSmooth:'Gloss Smooth', glossSmoothRadius:'Gloss Smooth Radius', glossSmoothSheen:'Gloss Smooth Sheen', contourInk:'Contour Ink', contourInkWidth:'Contour Ink Width', contourInkThreshold:'Contour Ink Threshold', pos:'Posterize', blm:'Bloom', shake:'Shake', fxaa:'FXAA', aScan:'Scan Hit', aRgb:'Audio RGB', mosaic:'Mosaic', mblur:'Motion Blur', slice:'Slice', patLine:'Pattern Line', patVar:'Pattern Var', patCount:'Pattern Count', patMove:'Pattern Move', patAngle:'Pattern Angle', ringsTwist:'Rings Twist', ringBlur:'Ring Blur', twist:'Twist', split:'Mondrian', fbAdd:'FB Add', fbMultiply:'FB Multiply', fbZoom:'Fb Zoom', fbRot:'Fb Rot', fbZoomRot:'Fb Zoom/Rot', fbResidue:'FB Residue', fbResidueHold:'Echo Hold', fbResiduePull:'Echo Pull', fbResiduePoly:'Polygon', fbResidueFaceSize:'Face Size', fbAmount:'FB Amount', fbSteps:'FB Steps', fbFade:'FB Fade', clarity:'Clarity', denoise:'Denoise', deband:'Deband', vibrance:'Vibrance', dither:'Dither Blur', origami:'Needle', needleScatter:'Needle Scatter', needleThick:'Needle Thick', needleLen:'Needle Length', needleSides:'Needle Sides', needleShade:'Needle Shade', needleBevel:'Needle Bevel', needleBevelWidth:'Bevel Width', needleBevelDepth:'Bevel Depth', kaiser:'Origami', kaiserOld:'Drape', kaiserFolds:'Origami Folds', kaiserSpeed:'Origami Speed', kaiserAngle:'Origami Angle', kaiserSpread:'Origami Spread', kaiserSoft:'Origami Soft', kaiserOldFolds:'Drape Folds', kaiserOldSpeed:'Drape Speed', kaiserOldAngle:'Drape Angle', kaiserOldSpread:'Drape Spread', kaiserOldCurve:'Drape Curve', kaiserOldTwist:'Drape Twist', kaiserOldCam:'Drape Cam', uzumaki:'Uzumaki', uzumakiCards:'Uzumaki Cards', uzumakiTwist:'Uzumaki Twist', uzumakiSpread:'Uzumaki Spread', uzumakiDepth:'Uzumaki Depth', uzumakiSag:'Uzumaki Sag', uzumakiSagCurve:'Sag Curve', uzumakiShrink:'Uzumaki Shrink', uzumakiCard:'Uzumaki Card', uzumakiSpin:'Uzumaki Spin', uzumakiCam:'Uzumaki Cam',  fx3dPhoto:'Photos', fx3dPhotoCount:'Photos Count', fx3dPhotoCrop:'Photos Crop', fx3dPhotoCurl:'Photos Curl', fx3dPhotoCurlAxis:'Photos Curl Axis', fx3dPhotoFlutter:'Photos Flutter', fx3dPhotoCorner:'Photos Corner', fx3dPhotoSpin:'Photos Spin',  fx3dSlicer:'Slicer', fx3dSlicerPieces:'Slicer Pieces', fx3dLayer:'Layers', fx3dLayerCount:'Layers Count', fx3dLayerSize:'Layers Size', fx3dLayerEdge:'Layers Edge', fx3dDiorama:'Diorama', fx3dDioramaLayers:'Diorama Layers', fx3dDioramaSwing:'Diorama Swing', fx3dDioramaSpeed:'Diorama Speed', fx3dDioramaPan:'Diorama Pan', fx3dDioramaTilt:'Diorama Tilt', fx3dDioramaZoom:'Diorama Zoom', fx3dPoints:'Points', fx3dPointsDensity:'Points Density', fx3dCubes:'Box', fx3dCubesCount:'Box Count', fx3dCubesSpeed:'Box Speed', fx3dCubesAxis:'Box Axis', fx3dCubesDepth:'Box Depth', fx3dCubesShrink:'Box Shrink', fx3dCubesPush:'Box Push', fx3dCubesEase:'Box Ease', fx3dCubesGap:'Box Gap', fx3dCubesMirror:'Box Mirror', fx3dBlinds:'Blinds', fx3dBlindsCount:'Blinds Count', fx3dBlindsTwist:'Blinds Twist', fx3dBlindsAngle:'Blinds Angle', fx3dBlindsSpeed:'Blinds Speed', fx3dBlindsWave:'Blinds Wave', fx3dBlindsOpen:'Blinds Open', fx3dBlindsGap:'Blinds Gap', fx3dBlindsRandom:'Blinds Random',  fx3dGravity:'Gravity', fx3dGravitySpin:'Gravity Spin', fx3dGravityDepth:'Gravity Depth', fx3dGravityFlip:'Gravity Flip', fx3dGravityWave:'Gravity Wave', fx3dGravityPoints:'Gravity Points', fx3dTunnel:'Tunnel', fx3dTunnelSpeed:'Tunnel Speed', fx3dTunnelRadius:'Tunnel Radius', fx3dTunnelTwist:'Tunnel Twist', fx3dTunnelCurve:'Tunnel Curve', fx3dTunnelBump:'Tunnel Bump', fx3dTunnelPulse:'Tunnel Pulse', fx3dTunnelTile:'Tunnel Tile', fx3dTunnelRound:'Tunnel Round', fx3dTunnelSpin:'Tunnel Spin', fx3dTunnelFlip:'Tunnel Flip', fx3dTunnelBendX:'Tunnel Bend X', fx3dTunnelBendY:'Tunnel Bend Y', fx3dTunnelFog:'Tunnel Fog', fx3dTunnelShine:'Tunnel Shine', fx3dTunnelEdge:'Tunnel Edge', fx3dTunnelTilt:'Tunnel Tilt', fx3dTunnelPan:'Tunnel Pan', fx3dGlobe:'Globe', fx3dGlobeDetail:'Globe Detail', fx3dExtrude:'Extrude', fx3dExtrudeDepth:'Extrude Depth', fx3dExtrudeTilt:'Extrude Tilt', fx3dExtrudeSpin:'Extrude Spin', fx3dExtrudeShade:'Extrude Shade', fx3dExtrudeTwist:'Extrude Twist', fx3dExtrudeRound:'Extrude Round', fx3dExtrudeMode:'Extrude Mode', fx3dRoll:'Page Curl', fx3dRollRadius:'Curl Radius', fx3dRollAngle:'Curl Angle', fx3dRollRandom:'Curl Random', fx3dRollBeats:'Curl Beats', fx3dRollEase:'Curl Ease', fx3dRollMode:'Curl Mode', fx3dRollStep:'Curl Step', fx3dRollTight:'Curl Tight', fx3dRollSpin:'Curl Spin', fx3dRollTwist:'Curl Twist', fx3dRollTightVar:'Curl Tight Var', fx3dRollTwistVar:'Curl Twist Var', fx3dRollRadiusVar:'Curl Radius Var',  fx3dAmount:'3D Amount', fx3dFinishOutline:'Finish Outline', fx3dFinishOutlineWidth:'Outline Width', fx3dFinishShade:'Finish Shade', fx3dFinishLightX:'Light Dir X', fx3dFinishLightY:'Light Dir Y', fx3dFinishAO:'Finish AO', fx3dFinishFog:'Finish Fog', fx3dFinishFogNear:'Fog Near', fx3dFinishRim:'Finish Rim', fx3dFinishSpec:'Finish Spec', fx3dFinishTint:'Finish Tint', fx3dDepth:'3D Depth', fx3dStretchX:'3D Stretch X', fx3dStretchY:'3D Stretch Y', fx3dStretchZ:'3D Stretch Z', fx3dZoom:'3D Zoom', fx3dScale:'3D Res', fx3dBg:'3D BG', fx3dStack:'Stack', fx3dPop:'3D Pop', fx3dTarget:'3D Target', fx3dSlot:'3D Slot', fx3dMix:'3D Mix', fx3dOverscan:'3D Overscan', glitchTrail:'Datamosh', gloss:'Gloss', novel:'Novel', novelSize:'Novel Size', novelThresh:'Novel Thresh', novelColor:'Novel Color', novelFlow:'Novel Flow', novelBg:'Novel Bg', novelTate:'Novel Tate', novelTrack:'Novel Track', novelLead:'Novel Lead', novelSwitch:'Novel Switch', novelCluster:'Novel Cluster', novelGrid:'Novel Grid', novelVary:'Novel Vary', novelSep:'Novel Sep', novelTone:'Novel Tone', novelShape:'Novel Shape', novelDepth:'Novel Depth', glossBump:'Gloss Bump', glossSharp:'Gloss Sharp', glossShine:'Gloss Shine', glossWet:'Gloss Wet', glossLight:'Gloss Light', sdfChrome:'Relief', river:'Passage', riverTwist:'Passage Twist', riverSpeed:'Passage Speed', riverWidth:'Passage Width', riverFlow:'Passage Flow', riverLight:'Passage Light', riverFog:'Passage Fog', riverSway:'Passage Sway',  bleed:'Watercolor', impasto:'Impasto', chrome:'Chrome', chromeBump:'Chrome Bump', chromeEdge:'Chrome Edge', chromeCon:'Chrome Contrast', chromeTint:'Chrome Tint', chromeSpec:'Chrome Spec', chromeSharp:'Chrome Sharp', chromeRim:'Chrome Rim', chromeLight:'Chrome Light', chromeObj:'Chrome Obj', sdfChromeObj:'Relief Obj', bleedObj:'Watercolor Obj', impastoObj:'Impasto Obj', glossObj:'Gloss Obj', boltzObj:'Boltzmann Obj', barcode:'Barcode', audioFx:'Drive', audioFxAttack:'Drive Atk', audioFxRelease:'Drive Rel', crossfade:'Crossfade', transBeats:'Trans Beats', slotSwap:'Slot Swap', beatMode:'Beat Mode', mix:'Blend: Mix', add:'Blend: Add', multiply:'Blend: Multiply', screen:'Blend: Screen', darken:'Blend: Darken', lighten:'Blend: Lighten', difference:'Blend: Difference', overlay:'Blend: Overlay', warp:'Brush: Glass', smear:'Brush: Warp', flat:'Brush: Flat', gpen:'Brush: G-Pen', erase:'Brush: Erase', curve:'Brush: Curve', smudgeWet:'Brush: Smudge Wet', pollockBrush:'Brush: Pollock', random:'Brush: Glitch' };
     return L[k] || k;
   },
-  // 複数の旧ノブも失わないよう、量への別名を残す。接尾辞は種類を変更しない。
+  // 種類つきの量のつまみ: 回すとその種類に切り替えて量を動かす (同時に出るのは 1 種類)。
+  //   __post__pollock~<種類> = Pollock の種類 / __post__fbAdd・fbMultiply・fbResidue = FB の Mode (量は共通の fbAmount)
+  //   __post__glitchTrail~<種類> = Datamosh の種類
+  _modeKnob(pname){
+    const t = (/^__post__pollock~(gloss|matt|flat|metal)$/.exec(pname) || [])[1];
+    if(t) return { modeKey:'pollockType', mode:t, amountKey:'pollock', select(){ App.post.pollockType = t; App.post.pollock = 0; GL._pkPrev = false; } };   // その種類で 0 から描き始める (捕獲し直す)
+    const d = (/^__post__glitchTrail~(\w+)$/.exec(pname) || [])[1];
+    if(d && GL.GLITCH_TRAIL_TYPES.includes(d)) return { modeKey:'glitchTrailType', mode:d, amountKey:'glitchTrail', select(){ App.post.glitchTrailType = d; App.post.glitchTrail = 0; } };
+    const m = {__post__fbAdd:'add', __post__fbMultiply:'multiply', __post__fbResidue:'residue'}[pname];
+    if(m) return { modeKey:'fbMode', mode:m, amountKey:'fbAmount', select(){ App.setFbMode(m); App.post.fbAmount = 0; } };
+    return null;
+  },
+  // 旧 4 ノブ (Gloss / Matt / Flat / Metal) は種類つきの量のつまみ (__post__pollock~<種類>) として残す。回すとその種類に切り替えて量を動かす。
   migratePollockMap(map){
     if(!map || typeof map !== 'object' || Array.isArray(map)) return map;
     const out = Object.assign({}, map);
@@ -12131,6 +13717,13 @@ const MIDI = {
       const target = (m[1] || '*:') + '__post__pollock~' + m[2].toLowerCase();
       if(!Object.prototype.hasOwnProperty.call(out, target)) out[target] = out[key];
       delete out[key];
+    }
+    // Slice / Rings の詳細のつまみは Pattern の共通の値へ (2026-11-30)
+    for(const [nk, olds] of App.PATTERN_KEY_FROM) for(const o of olds){
+      const ok = '*:__post__' + o, nkk = '*:__post__' + nk;
+      if(!Object.prototype.hasOwnProperty.call(out, ok)) continue;
+      if(!Object.prototype.hasOwnProperty.call(out, nkk)) out[nkk] = out[ok];
+      delete out[ok];
     }
     return out;
   },
@@ -12146,7 +13739,7 @@ const MIDI = {
     try{ lsMap = this.migratePollockMap(JSON.parse(localStorage.getItem('vj.midi')||'{}')); }catch(e){}
     // learn 差分をサーバーからも取得してマージ (localStorage はオリジン/アプリごとに別なので、
     // ブラウザとデスクトップアプリでマップがずれる。サーバー値を正としてローカルへ流し込む)。
-    try{
+    if(Prefs.shareDefaults()) try{
       const rs = await fetch(this._mapUrl(), {cache:'no-store'});
       if(rs.ok){
         const sm = this.migratePollockMap(await rs.json());
@@ -12498,9 +14091,10 @@ const MIDI = {
   // learn 差分のサーバーストア (presets/store.php?name=midimap)
   _mapUrl(){
     const base = (typeof App !== 'undefined' && App._storeBase) ? App._storeBase() : 'presets/store.php';
-    return base + '?name=midimap';
+    return base + '?name=' + ((typeof App !== 'undefined' && App._personalStore) ? App._personalStore('midimap') : 'midimap');
   },
   _uploadMap(diff){
+    if(!Prefs.shareDefaults()) return;
     try{
       if(typeof App !== 'undefined' && App._storeWritable && !App._storeWritable()) return;
       // force=1: learn で割当を外すとキーが減る。store.php の縮小ガードに弾かれると
@@ -12543,6 +14137,7 @@ const MIDI = {
     if(kind === 'cc' && num >= 45 && num <= 52 && val >= 64 && this.outputs.some(o=>this._isLCXL3Port(o))){
       this._sendLCXL3ButtonLed(num, true, [ch, 0, 15]);
     }
+    if(kind==='cc'){ const sn = (this._ccSeen || (this._ccSeen = {}))[num] || (this._ccSeen[num] = {mid:false}); if(val > 3 && val < 124) sn.mid = true; }   // ボタンかつまみかの見分け (_isButtonCtl)
     if(kind==='note') this._noteChan[num] = ch; // LED 出力用に実チャンネルを記憶
     else this._ccChan[num] = ch;
     const label = (kind==='note' ? 'Note' : 'CC') + num;
@@ -12559,6 +14154,7 @@ const MIDI = {
       const sel = this.learn; this.learn = null;
       this.saveMap();
       UI.refreshParams();
+      UI.refreshFxMidi();
       toast('Mapped '+sel+' ← '+label);
       return;
     }
@@ -12566,15 +14162,17 @@ const MIDI = {
     const vk = kind+':'+num;
     this.values[vk] = val;
     this._saveValues();
-    let hitParam = null, hitSlot = null, hitV = val;
+    let hitParam = null, hitSlot = null, hitV = val, undoHit = false;
     for(const k in this.map){
       const m = this.map[k];
       if((m.ch==null || m.ch===ch) && m.cc===num && (m.type||'cc')===kind){
         const [slotKey, pname] = k.split(':');
+        undoHit = true;
         const ev = this._applyMapping(slotKey, pname, vk, val, false);
         if(!hitParam){ hitParam = pname; hitSlot = slotKey; if(typeof ev === 'number') hitV = ev; }   // 相対モードでは蓄積した実効値を HUD に表示 (生の増分バイトではなく)
       }
     }
+    if(undoHit && typeof App !== 'undefined' && App._undoSchedule) App._undoSchedule();   // MIDI で動かした値も履歴へ (同じつまみを回し続けた分は 1 段にまとまる。割り当てのないメッセージ・Clock などでは予約しない)
     // XL3のToggleボタンは本体がLED状態を保持する。リリース時に全消灯→再描画すると
     // 本体の保持状態をGARA側で消してしまうため、押下時だけ状態を再描画する。
     if(kind === 'cc' && num >= 45 && num <= 52 && this.outputs.some(o=>this._isLCXL3Port(o))){
@@ -12602,14 +14200,14 @@ const MIDI = {
       }
     }
     // 操作中パラメータ名を右上 HUD に表示 (マッピング済みのみ。未マッピングは CC番号のまま)
-    // 既定 (midimap.json) 由来の割当でも CC/Note 番号を併記 → 「CC25 Pixelsort 0.35」
+    // マッピング済みは名前と値だけ → 「Pixelsort 0.35」(CC / Note の番号は出さない)
     if(hitParam && md){
       this._hudMappedUntil = hudNow + 300;
-      const key = hitParam.replace(/__$/, '').replace(/^.*__/, '').replace(/^pollock~.*$/, 'pollock');
+      const key = hitParam.replace(/__$/, '').replace(/^.*__/, '').replace(/~.*$/, '');
       const r = this.postRange[key];
       const rv = r ? (r[0] + (r[1]-r[0])*hitV/127) : hitV/127;
-      // 右上 HUD: 「CC番号 (Param名) 数値」右揃え。等幅なので幅220pxに収まる文字数を実測し、
-      //   パラメータ名がはみ出す分だけ … で省略(CC番号と数値は常に表示。右余白を空けない)。
+      // 右上 HUD: 「Param名 数値」右揃え。等幅なので幅220pxに収まる文字数を実測し、
+      //   パラメータ名がはみ出す分だけ … で省略(数値は常に表示。右余白を空けない)。
       const valStr = App.deadDisplay(rv, x=>x.toFixed(2));
       let pn = this._paramLabel(hitParam);
       if(this._hudMaxChars == null){
@@ -12619,32 +14217,79 @@ const MIDI = {
         const charW = this._hudCtx.measureText('0').width || 6.6;
         this._hudMaxChars = Math.max(8, Math.floor((parseFloat(cs.maxWidth) || 220) / charW));
       }
-      const fixedLen = (label + ' () ' + valStr).length;
+      const fixedLen = (' ' + valStr).length;
       const over = fixedLen + pn.length - this._hudMaxChars;
       if(over > 0) pn = pn.slice(0, Math.max(1, pn.length - over - 1)) + '…';
-      md.textContent = label + ' (' + pn + ') ' + valStr;
+      md.textContent = pn + ' ' + valStr;
     }
+  },
+  // 種類を選ぶ部品 (セレクト・種類のボタン群 = .toggle-btns) の MIDI。
+  //   CC = 0..127 を選択肢の数で等分 (相対エンコーダは累積して 1 周で全選択肢を通る。ピックアップ・逆回転フェードは掛けない) / Note = 押すたびに次へ (最後の次は最初)。
+  //   選んだあとは人が操作したのと同じ経路 (セレクト = value を変えて input / change、ボタン群 = ボタンの click)。Option を押している間は仮置き
+  _choicePos:{},
+  _choiceDom(el){
+    if(el.tagName === 'SELECT'){
+      const opts = [...el.options].filter(o=>!o.disabled);
+      const cur = opts.indexOf(el.options[el.selectedIndex]);
+      return { n: opts.length, cur, isSet: i=>i === cur, act: (i, stage)=>{
+        const mutate = ()=>{ el.selectedIndex = [...el.options].indexOf(opts[i]); };
+        if(stage) App.stageControl(el, mutate);
+        else { mutate(); el.dispatchEvent(new Event('input', {bubbles:true})); el.dispatchEvent(new Event('change', {bubbles:true})); }
+      } };
+    }
+    const bs = [...el.querySelectorAll(':scope > button')].filter(b=>!b.disabled);
+    const hasState = bs.some(b=>b.hasAttribute('aria-pressed'));
+    const pressed = bs.map((b, i)=>hasState ? b.getAttribute('aria-pressed') === 'true' : el._midiIdx === i);
+    const first = pressed.indexOf(true);
+    const single = el.hasAttribute('data-single');
+    return { n: bs.length, cur: first, isSet: i=>single ? pressed[i] : pressed.every((on, j)=>on === (j === i)), act: (i, stage)=>{
+      const run = ()=>{
+        // 1 つだけ選ぶ列は目的のボタンだけ押す。複数を重ねられる列は目的の 1 つだけが押された状態にする
+        bs.forEach((b, j)=>{ if(single ? j === i && !pressed[j] : pressed[j] !== (j === i)) b.click(); });
+        el._midiIdx = i;
+      };
+      if(stage) App.stageCall(run, el); else run();
+    } };
+  },
+  _driveChoice(key, c, v, ch, stage){
+    if(ch.n < 2) return;
+    let idx;
+    if(typeof c === 'string' && c.indexOf('note:') === 0){
+      if(!this._buttonPress(c, v)) return;
+      idx = (ch.cur + 1) % ch.n;
+    }else if(!this.relative || this._isFaderCC(c)){
+      idx = Math.min(ch.n - 1, Math.floor(v / 128 * ch.n));
+    }else{
+      let st = this._choicePos[key];
+      if(!st || st.idx !== ch.cur) st = this._choicePos[key] = { pos: Math.max(0, ch.cur) + 0.5, idx: ch.cur };
+      st.pos = Math.max(0, Math.min(ch.n - 1e-6, st.pos + this._relDelta(key, v) * this._relScale() / (127 / ch.n)));
+      idx = st.idx = Math.floor(st.pos);
+    }
+    if(ch.isSet(idx)) return;
+    ch.act(idx, stage);
   },
   // 1 マッピングを適用。fromLoad=true のときはモメンタリ(toggle)系をスキップ
   _applyMapping(slotKey, pname, c, v, fromLoad){
-    if(/^__post__pollock~/.test(pname)) pname = '__post__pollock';
-    if(pname === '__post__pollockOn'){
-      if(fromLoad) return;
-      if(typeof c === 'string' && c.startsWith('note:')){
-        if(this._rise(c, v)) App.post.pollockOn = App.post.pollockOn ? 0 : 1;
-      }else App.post.pollockOn = v >= 64 ? 1 : 0;
-      if(UI.refreshPost) UI.refreshPost();
-      return App.post.pollockOn * 127;
+    if(pname && pname.indexOf('btn~') === 0){   // ふつうのボタン: 押した瞬間にクリック (トグルのボタンはもう一度押すとオフ)
+      if(fromLoad || !this._buttonPress(c, v)) return;
+      const b = this._buttonEl(pname);
+      if(b && !b.disabled) b.click();
+      return;
     }
     // 汎用 DOM 駆動 (mode エンジン param / トグル): data-midi-key の要素を直接動かして input/change を発火。
     //   各エンジンの既存リスナがそのまま走るので、パラメータごとの個別配線が不要。
     if(pname && pname.indexOf('dom~') === 0){
       const el = document.querySelector('[data-midi-key="' + slotKey + ':' + pname + '"]');
       if(!el) return;
+      if(!fromLoad && App.slotBoth && el.closest(App.SLOT_BOTH_SEL)){ App.slotBothBlocked(); return; }   // A+B の間は Params のつまみを動かさない
+      if(el.tagName === 'SELECT' || el.classList.contains('toggle-btns')){
+        if(!fromLoad) this._driveChoice(slotKey + ':' + pname, c, v, this._choiceDom(el), App.altHeld && !!el.closest('.pane[data-pane="post"]'));
+        return;
+      }
       if(el.type === 'checkbox'){
-        const isNote = (typeof c === 'string' && c.indexOf('note:') === 0);
-        if(isNote){                                  // Note(ボタン/パッド): 押下の立ち上がりでトグル
-          if(!fromLoad && this._rise(c, v)){ el.checked = !el.checked; el.dispatchEvent(new Event('change', {bubbles:true})); }
+        const isNote = this._isButtonCtl(c);
+        if(isNote){                                  // ボタン / パッド: 押すたびにトグル (Toggle 設定の 2 回目の押下も数える = _buttonPress)
+          if(!fromLoad && this._buttonPress(c, v)){ el.checked = !el.checked; el.dispatchEvent(new Event('change', {bubbles:true})); }
         } else {                                     // CC(つまみ/スイッチ): 閾値 64 で ON/OFF
           const on = v >= 64;
           if(el.checked !== on){ el.checked = on; el.dispatchEvent(new Event('change', {bubbles:true})); }
@@ -12654,7 +14299,13 @@ const MIDI = {
         const lo = isFinite(mi) ? mi : 0, hi = isFinite(ma) ? ma : 1;
         const cur = ParamValues.read(el);
         const init = (hi !== lo && isFinite(cur)) ? (cur - lo) / (hi - lo) * 127 : 0;
-        const ev = this._continuousValue(slotKey + ':' + pname, v, init, c);
+        let ev;
+        if(this._isButtonCtl(c)){                    // ボタン: 押すたびに最大 (か前の値) ⇄ 最小
+          if(fromLoad) return;
+          const to = this._noteToggleVal(slotKey + ':' + pname, c, v, cur, lo, hi);
+          if(to === null) return;
+          ev = hi !== lo ? (to - lo) / (hi - lo) * 127 : 0;
+        } else ev = this._continuousValue(slotKey + ':' + pname, v, init, c);
         el.value = lo + (hi - lo) * (ev / 127);
         el.dispatchEvent(new Event('input', {bubbles:true}));
         return ev;
@@ -12707,6 +14358,7 @@ const MIDI = {
     if(pname && pname.indexOf('__brush__')===0){
       if(!fromLoad && this._buttonPress(c, v) && typeof Overlay !== 'undefined'){
         const name = pname.slice(9);
+        Overlay.brushRandom = false;
         if(Overlay.P.enabled && Overlay.P.brushMode === name){
           Overlay.P.enabled = false;
           if(typeof Overlay.clear === 'function') Overlay.clear();
@@ -12732,23 +14384,50 @@ const MIDI = {
       return ev;
     }
     if(pname && pname.indexOf('__post__')===0){
-      const pk = pname.slice(8);
+      const pk = pname.slice(8).replace(/~.*$/, '');
       const r = MIDI.postRange[pk];
       if(!r) return;
-      const legacyFbMode = {fbAdd:'add',fbMultiply:'multiply',fbResidue:'residue'}[pk];
-      const targetKey = legacyFbMode ? 'fbAmount' : pk;
-      const toneDiscrete = pk === 'toneType' || pk === 'toneLevels';   // 種類・階調数は Param Fade 中も整数で即時切替
-      const cur = App.post[targetKey];
+      const mk = this._modeKnob(pname);   // 種類つきの量のつまみ (Pollock の種類 / FB の Mode)
+      const targetKey = mk ? mk.amountKey : pk;
+      const toneDiscrete = pk === 'toneType' || pk === 'toneLevels' || TonePatterns.discrete[pk];   // 種類・階調数は Param Fade 中も整数で即時切替
+      const staging = App.altHeld && !fromLoad;   // Option を押している間は仮置き (出力は変えない)
+      const slotCk = (!App.slotBoth && App.slotKeys().includes(targetKey)) ? 'col' + App.activeSlot : null;   // Slot A / B 選択中の Color 欄はそのスロットの値
+      const base = Object.assign({}, App.post, staging ? App.postStage : {});
+      const pkSwitch = !!mk && base[mk.modeKey] !== mk.mode;   // ほかの種類が出ている間は、この種類の量を 0 から数える
+      const cur = pkSwitch ? 0 : slotCk ? Object.assign({}, App.slotNeutral(), base[slotCk] || {})[targetKey] : base[targetKey];
       const centered = pk === 'sat' || pk === 'con';
       const displayCur = centered ? (cur - 1.0) : cur;
       const init = (r[1] !== r[0] && typeof displayCur === 'number' && isFinite(displayCur)) ? (displayCur - r[0]) / (r[1]-r[0]) * 127 : 0;
-      const vv = this._continuousValue(pname, v, init, c);           // フェーダー以外は相対モードの仮想絶対値
-      if(!fromLoad && this._pickupBlocks(pname, vv, r, c)) return;   // 取り込み待ち: 基準点を通るまで反映しない
-      if(!toneDiscrete && !this.relative && !fromLoad && this._reversalFade(pname, targetKey, vv, r)) return;   // 逆回転フェード(絶対モード時のみ)
+      const isBtn = this._isButtonCtl(c);
+      let vv;
+      if(isBtn){                                                     // ボタン: 押すたびにオン (最大か前の値) ⇄ オフ (中立)
+        if(fromLoad) return;
+        const fac = App.postFactoryDefaults ? App.postFactoryDefaults() : {};
+        const off = typeof fac[targetKey] === 'number' ? (centered ? fac[targetKey] - 1.0 : fac[targetKey]) : r[0];
+        const to = this._noteToggleVal(pname, c, v, displayCur, off, r[1]);
+        if(to === null) return;
+        vv = (r[1] !== r[0]) ? Math.max(0, Math.min(127, (to - r[0]) / (r[1] - r[0]) * 127)) : 0;
+      } else vv = this._continuousValue(pname, v, init, c);         // フェーダー以外は相対モードの仮想絶対値
+      if(pkSwitch && !(vv > 0)) return;                              // 下げる向きでは、出ている種類を消さない
+      if(!isBtn && !pkSwitch && !fromLoad && this._pickupBlocks(pname, vv, r, c)) return;   // 取り込み待ち: 基準点を通るまで反映しない
+      if(!isBtn && !toneDiscrete && !slotCk && !pkSwitch && !this.relative && !fromLoad && this._reversalFade(pname, targetKey, vv, r)) return;   // 逆回転フェード(絶対モード時のみ。Slot 選択中は全体の値を動かすので掛けず、つまみに追従させる)
       if(this._suppress[pname]) return;                             // フェード中は無視
       const displayValue = r[0] + (r[1]-r[0])*(vv/127);
       const targetVal = App.snapPost(targetKey, centered ? displayValue + 1.0 : displayValue); // 生値保存 (描画時に deadParam)
-      if(legacyFbMode) App.post.fbMode = legacyFbMode;
+      if(slotCk){
+        const col = Object.assign({}, base[slotCk] || {});
+        if(JSON.stringify(targetVal) === JSON.stringify(App.slotNeutral()[targetKey])) delete col[targetKey]; else col[targetKey] = targetVal;
+        if(staging) App.stageKey(slotCk, col); else App.post[slotCk] = col;
+        if(UI.refreshPost) UI.refreshPost();
+        return vv;
+      }
+      if(staging){
+        if(mk) App.stageKey(mk.modeKey, mk.mode);
+        App.stageKey(targetKey, targetVal);
+        if(UI.refreshPost) UI.refreshPost();
+        return vv;
+      }
+      if(pkSwitch) mk.select();   // その種類に切り替えて、量を 0 から動かす
       // Param Fade 有効時は MIDI ノブの目標値へ拍数かけてランプ追従 (即時=従来どおりスナップ)。
       // ノブを回すたびに現在値→最新目標へ再フェード → 手の動きに ~拍数ぶん遅れて滑らかに追う。
       if(!toneDiscrete && App._fadeBeatsLive() > 0) App.fadePostNum(targetKey, targetVal);
@@ -12757,14 +14436,29 @@ const MIDI = {
       return vv;
     }
     const slot = GL.slots[slotKey]; if(!slot) return;
+    if(!fromLoad && App.slotBoth){ App.slotBothBlocked(); return; }   // A+B の間は Shader Params のつまみを動かさない
     const p = slot.params.find(x=>x.name===pname); if(!p) return;
+    if(p.type==='float' && p.options){   // 選択肢つきの param (セレクト)
+      if(fromLoad) return;
+      const cur = Math.round(Number(ParamValues.shader(p)) - p.min);
+      this._driveChoice(slotKey + ':' + pname, c, v, { n: p.options.length, cur, isSet: i=>i === cur, act: i=>{
+        App.setShaderParamValue(slot, p, p.min + i);
+        UI.updateParamUI(slotKey, p);
+      } }, false);
+      return;
+    }
     let ev;
     if(p.type==='float'){
       const init = (p.max !== p.min && typeof p.value === 'number' && isFinite(p.value)) ? (p.value - p.min) / (p.max-p.min) * 127 : 0;
-      ev = this._continuousValue(slotKey+':'+pname, v, init, c);
-      p.value = ParamValues.shader(p, p.min + (p.max-p.min)*(ev/127));
+      if(this._isButtonCtl(c)){                       // ボタン: 押すたびに最大 (か前の値) ⇄ 最小
+        if(fromLoad) return;
+        const to = this._noteToggleVal(slotKey + ':' + pname, c, v, p.value, p.min, p.max);
+        if(to === null) return;
+        ev = p.max !== p.min ? (to - p.min) / (p.max - p.min) * 127 : 0;
+      } else ev = this._continuousValue(slotKey+':'+pname, v, init, c);
+      App.setShaderParamValue(slot, p, p.min + (p.max-p.min)*(ev/127));
     }   // 生値保存 (描画時に deadParam)
-    else if(p.type==='bool') p.value = v>63?1:0;
+    else if(p.type==='bool'){ if(this._isButtonCtl(c)){ if(fromLoad || !this._buttonPress(c, v)) return; p.value = p.value ? 0 : 1; } else p.value = v>63?1:0; }   // ボタンは押すたびにオン ⇄ オフ
     UI.updateParamUI(slotKey, p);
     return ev;
   },
@@ -12777,7 +14471,7 @@ const MIDI = {
       const v = this.values[vk];
       if(typeof v !== 'number') continue;
       const [slotKey, pname] = k.split(':');
-      if(pname === '__post__boltz' || pname === '__post__pollockOn' || pname === 'dom~Pollock_On' || /^__post__pollock(?:~|$)/.test(pname)) continue;  // 副作用(フレーム捕獲+フリーズ)があるため起動時に復元しない
+      if(pname === '__post__boltz' || /^__post__pollock(?:~|$)/.test(pname)) continue;  // 副作用(フレーム捕獲+フリーズ)があるため起動時に復元しない
       this._applyMapping(slotKey, pname, vk, v, true);
     }
   },
@@ -12850,7 +14544,7 @@ const Record = {
     output.addVideoTrack(videoSource);
     let hasAudio = false;
     let audioSource = null;
-    if(Prefs.on('recAudio', '1') && typeof Audio !== 'undefined' && Audio.mode === 'display' && Audio._stream){
+    if(Prefs.on('recAudio', '1') && typeof Audio !== 'undefined' && (Audio.mode === 'display' || Audio.mode === 'file') && Audio._stream){
       const at = Audio._stream.getAudioTracks().find(t => t && t.readyState === 'live' && t.enabled !== false);
       if(at){
         audioSource = new Mediabunny.MediaStreamAudioTrackSource(at, { codec: fmt.a, bitrate: 256_000 });
@@ -12997,7 +14691,7 @@ const Record = {
     // 揺れた瞬間に mp4 muxer が H.264 ストリームを壊す (Chromium バグ。切替時点以降デコード不能になる。
     // 実測で再現・特定)。WebAudio (MediaStreamAudioDestinationNode) を経由してクロックを揃えた
     // トラックを渡すことで回避する。
-    if(Prefs.on('recAudio', '1') && typeof Audio !== 'undefined' && Audio.mode === 'display' && Audio.ctx && Audio.src){
+    if(Prefs.on('recAudio', '1') && typeof Audio !== 'undefined' && (Audio.mode === 'display' || Audio.mode === 'file') && Audio.ctx && Audio.src){
       try{
         this._audioDest = Audio.ctx.createMediaStreamDestination();
         Audio.src.connect(this._audioDest);
@@ -13171,6 +14865,8 @@ const Record = {
 
 const Projector = {
   win:null,
+  // Projector 窓のカーソル: 細い十字 (白 1px に半透明の黒い縁)。どんな絵の上でも見え、絵をほとんど隠さない
+  CURSOR: `url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='17' height='17'><path d='M8.5 2v13M2 8.5h13' stroke='%23000' stroke-width='3' stroke-opacity='.6'/><path d='M8.5 2v13M2 8.5h13' stroke='%23fff' stroke-width='1'/></svg>") 8 8, crosshair`,
   // 既存の Projector window があれば stream だけ差し替え、無ければ新規 open。
   //   メインコントローラをリロード後でも、Projector 窓が残っていれば再アタッチ可能。
   _attachStream(w){
@@ -13178,6 +14874,7 @@ const Projector = {
       const v = w.document.getElementById('v');
       if(!v) return false;
       v.srcObject = GL.canvas.captureStream(60);
+      try{ w.document.documentElement.style.cursor = w.document.body.style.cursor = this.CURSOR; }catch(e){}   // 古い HTML のまま残っている窓にも当てる
       // F キー = フルスクリーン切替。inline script 持ちの新規窓だけでなく、
       // 再アタッチした既存窓 (古い HTML のまま) にも必ずここで付け直す。
       try{
@@ -13214,7 +14911,7 @@ const Projector = {
       try{
         existing.document.open();
         existing.document.write(`<!doctype html><html><head><title>VJ Output</title>
-          <style>html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none}
+          <style>html,body{margin:0;height:100%;background:#000;overflow:hidden}
             video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}</style>
           </head><body><video id=v autoplay muted playsinline></video>
           </body></html>`);
@@ -13227,7 +14924,7 @@ const Projector = {
     const w = window.open('', 'vjproj', 'width=800,height=600');
     if(!w){ toast('Popup blocked'); return; }
     w.document.write(`<!doctype html><html><head><title>VJ Output</title>
-      <style>html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none}
+      <style>html,body{margin:0;height:100%;background:#000;overflow:hidden}
         video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}</style>
       </head><body><video id=v autoplay muted playsinline></video>
       </body></html>`);
@@ -13291,6 +14988,12 @@ uniform vec2  uPanA, uPanB;
 uniform int   uBlendMode;
 uniform vec2  uOsA, uOsB;   // 3D Overscan の余白 (本命 composite と同じ)
 vec2 _mir(vec2 p){ return 1.0 - abs(mod(p, 2.0) - 1.0); }
+// Diff: |a - b|。両方に絵がある所 (どちらも黒でない = 重なり) は色相を 180° 回す (U と同じ YIQ の回転 = 明るさは保つ)
+vec3 _blendDiff(vec3 a, vec3 b){
+  vec3 r = abs(a - b);
+  float w = smoothstep(0.02, 0.12, min(max(a.r, max(a.g, a.b)), max(b.r, max(b.g, b.b))));
+  return mix(r, clamp(2.0 * dot(r, vec3(0.299, 0.587, 0.114)) - r, 0.0, 1.0), w);
+}
 void main(){
   float za = (uZoomA==0.0)?1.0:uZoomA, zb = (uZoomB==0.0)?1.0:uZoomB;
   vec2 sa = (vUv-0.5)/za + 0.5 - uPanA, sb = (vUv-0.5)/zb + 0.5 - uPanB;
@@ -13309,7 +15012,7 @@ void main(){
     else if(uBlendMode == 3) res = 1.0 - (1.0-ca.rgb)*(1.0-cb.rgb);
     else if(uBlendMode == 4) res = (dot(ca.rgb, vec3(0.299,0.587,0.114)) <= dot(cb.rgb, vec3(0.299,0.587,0.114))) ? ca.rgb : cb.rgb;
     else if(uBlendMode == 5) res = (dot(ca.rgb, vec3(0.299,0.587,0.114)) >= dot(cb.rgb, vec3(0.299,0.587,0.114))) ? ca.rgb : cb.rgb;
-    else if(uBlendMode == 6) res = abs(ca.rgb - cb.rgb);
+    else if(uBlendMode == 6) res = _blendDiff(ca.rgb, cb.rgb);
     else if(uBlendMode == 7) res = mix(2.0*ca.rgb*cb.rgb, 1.0 - 2.0*(1.0-ca.rgb)*(1.0-cb.rgb), step(vec3(0.5), ca.rgb));
     else res = mix(ca.rgb, cb.rgb, uMix);
     if(uBlendMode != 0) res = mix(ca.rgb, res, uMix);
@@ -13374,6 +15077,7 @@ vec3 _hsl2rgb(vec3 hsl){
   float p = 2.0 * l - q;
   return vec3(_hue2rgb(p, q, h + 1.0/3.0), _hue2rgb(p, q, h), _hue2rgb(p, q, h - 1.0/3.0));
 }
+uniform float uPremul;   // 1 = 乗算済みアルファの絵 (Color Slot のスロット): 色を戻してから掛け、alpha を掛け直す
 uniform vec2 uCrop;   // 3D Overscan のスロットを読むときの余白 (全体 / 画面分 - 1)。中央の画面分だけを使う
 vec2 _uv(vec2 v){ vec2 f = vec2(v.x, mix(v.y, 1.0 - v.y, uFlipY)); return (uCrop.x == 0.0 && uCrop.y == 0.0) ? f : (f - 0.5) / (1.0 + uCrop) + 0.5; }
 vec3 sampleBlur(vec2 uv, float radPx){
@@ -13396,7 +15100,7 @@ vec3 sampleBlur(vec2 uv, float radPx){
 }
 void main(){
   vec4 src0 = texture(uTex, _uv(vUv));
-  vec3 col = src0.rgb;
+  vec3 col = uPremul > 0.5 ? src0.rgb / max(src0.a, 1e-4) : src0.rgb;
   // 1) Blur
   if(uBlurAmt > 0.001){
     vec3 b = sampleBlur(vUv, uBlurAmt*50.0);
@@ -13470,6 +15174,7 @@ void main(){
   }
   // Invert (Color の最後): 明度 (HSL の L) だけ反転して色相を保つ。uInv は 0..1 の連続量 (Param Fade でなめらかに反転できる)
   if(uInv > 0.001){ vec3 hsl = _rgb2hsl(col); hsl.z = mix(hsl.z, 1.0 - hsl.z, uInv); col = _hsl2rgb(hsl); }
+  if(uPremul > 0.5) col = clamp(col, 0.0, 1.0) * src0.a;
   frag = vec4(col, src0.a);          // alpha は素通し (スロットプレビューの実 alpha を保つ)
 }`;
 
@@ -13500,6 +15205,7 @@ function _applyMiniFxUniforms(gl, prog, W, H, flipY, postOverride){
   gl.uniform2f(U('uRes'), W, H);
   gl.uniform1f(U('uFlipY'), flipY ? 1 : 0);
   gl.uniform2f(U('uCrop'), 0, 0);
+  gl.uniform1f(U('uPremul'), 0);
   const p = postOverride || ((typeof App !== 'undefined' && App.post) ? App.post : {});
   gl.uniform1f(U('uBri'),       dz(p.bri || 0));
   gl.uniform1f(U('uCon'),       dz(p.con != null ? p.con : 1));
@@ -13527,7 +15233,17 @@ function _applyMiniFxUniforms(gl, prog, W, H, flipY, postOverride){
 const Preview = {
   canvas:null, gl:null, vs:null, quadVAO:null, quadBuf:null,
   audioTex:null, blankTex:null,
-  cache:new Map(),     // src → {prog, locs, params, format} | {err}
+  cache:new Map(),     // src → {prog, locs, params, format} | {err}。古いものから CACHE_MAX を超えた分を消す (LRU)
+  CACHE_MAX: 256,   // ライブラリ全体 (組み込み + 保存プリセット + shaders/*.frag) より大きく。追い出されるのはエディタで書き換えた古い版
+  _cachePut(src, e){
+    this.cache.delete(src);
+    this.cache.set(src, e);
+    while(this.cache.size > this.CACHE_MAX){
+      const [k, old] = this.cache.entries().next().value;
+      this.cache.delete(k);
+      if(old && old.prog) try{ this.gl.deleteProgram(old.prog); }catch(e){}
+    }
+  },
   staticQueue:[],      // [presetIdx] — to render once after build
   hoveredIdx:-1,       // -1 = none
   startTime:0,
@@ -13663,7 +15379,7 @@ void main(){ vUv = a*0.5+0.5; gl_Position = vec4(a,0.,1.); }`);
   // 戻り値: 完了エントリ / {err} / {pending:true}(コンパイル中 → 呼び出し側が後で再試行)
   _pending: new Map(),
   _compile(src){
-    if(this.cache.has(src)) return this.cache.get(src);
+    if(this.cache.has(src)){ const e = this.cache.get(src); this.cache.delete(src); this.cache.set(src, e); return e; }
     if(this._pending.has(src)){
       this._pollPending();
       return this.cache.has(src) ? this.cache.get(src) : {pending:true};
@@ -13696,7 +15412,7 @@ void main(){ vUv = a*0.5+0.5; gl_Position = vec4(a,0.,1.); }`);
         let log = '';
         try{ log = gl.getShaderParameter(r.fs, gl.COMPILE_STATUS) ? gl.getProgramInfoLog(r.prog) : gl.getShaderInfoLog(r.fs); }catch(e){}
         try{ gl.deleteShader(r.fs); gl.deleteProgram(r.prog); }catch(e){}
-        this.cache.set(src, {err: log});
+        this._cachePut(src, {err: log});
         continue;
       }
       gl.deleteShader(r.fs);
@@ -13709,7 +15425,7 @@ void main(){ vUv = a*0.5+0.5; gl_Position = vec4(a,0.,1.); }`);
       for(const n of names) locs[n.replace('[0]','')] = gl.getUniformLocation(prog, n);
       const customLocs = {};
       for(const p of pp.params) customLocs[p.name] = gl.getUniformLocation(prog, p.name);
-      this.cache.set(src, {prog, locs, customLocs, params: pp.params, format: pp.format});
+      this._cachePut(src, {prog, locs, customLocs, params: pp.params, format: pp.format});
     }
   },
 
@@ -13906,17 +15622,22 @@ const ColorWheelPopup = {
     if(this.popEl) return;
     const el = document.createElement('div');
     el.id = 'cw-pop';
-    el.innerHTML = '<div class="cw-wheel"></div><div class="cw-hex"><span>#</span><input type="text" id="cw-hex-in" maxlength="7" spellcheck="false"></div>';
+    el.innerHTML = '<div class="cw-wheel"></div><div class="cw-hex"><span>#</span><input type="text" id="cw-hex-in" maxlength="7" spellcheck="false"><button type="button" class="cw-drop" title="スポイト: 画面のどこからでも色を拾う"></button></div>';
     document.body.appendChild(el);
     this.popEl = el;
+    // スポイト (2026-12-01〜): EyeDropper API で画面上の任意の点 (ステージ・タイル・ほかの窓も) の色を拾ってホイールへ入れる
+    const drop = el.querySelector('.cw-drop');
+    if(typeof VJIcon !== 'undefined') VJIcon.set(drop, 'dropper'); else drop.textContent = '◎';
+    if(typeof I18n !== 'undefined' && I18n.bind) I18n.bind(drop, "スポイト: 画面のどこからでも色を拾う", "title");
+    drop.addEventListener('click', (e)=>{ e.preventDefault(); e.stopPropagation(); this.pickScreen(); });
     // 外側クリックで閉じる
     document.addEventListener('mousedown', (e)=>{
-      if(!this.popEl.classList.contains('show')) return;
+      if(!this.popEl.classList.contains('show') || this._picking) return;   // スポイトで拾っている間は閉じない
       if(this.popEl.contains(e.target) || (this._anchor && this._anchor.contains(e.target))) return;
       this.close();
     });
     document.addEventListener('keydown', (e)=>{
-      if(e.key === 'Escape' && this.popEl.classList.contains('show')) this.close();
+      if(e.key === 'Escape' && this.popEl.classList.contains('show') && !this._picking) this.close();   // スポイト中の Esc は拾うのを取り消すだけ
     });
   },
   open(anchor, hexInit, onChange){
@@ -13980,6 +15701,22 @@ const ColorWheelPopup = {
     hexIn.addEventListener('change', applyHex);
     hexIn.addEventListener('blur', applyHex);
     hexIn.addEventListener('keydown', e=>{ if(e.key === 'Enter'){ applyHex(); hexIn.blur(); } });
+  },
+  // スポイト: 拾った色をホイールと 16 進の欄に入れ、開いた所 (onChange) へ流す。EyeDropper の無いブラウザ (Safari / Firefox) は知らせるだけ
+  async pickScreen(){
+    if(typeof window.EyeDropper !== 'function'){ toast(I18n.t("このブラウザはスポイトに対応していません (Chrome / アプリ版で使えます)")); return; }
+    const cb = this.onChange;
+    this._picking = true;
+    try{
+      const r = await new window.EyeDropper().open();
+      const hex = (r && r.sRGBHex || '').toLowerCase();
+      if(!/^#[0-9a-f]{6}$/.test(hex)) return;
+      if(this.picker) try{ this.picker.color.hexString = hex; }catch(e){}   // color:change が onChange へ流す
+      const hexIn = this.popEl && this.popEl.querySelector('#cw-hex-in');
+      if(hexIn) hexIn.value = hex.slice(1);
+      if(cb && cb === this.onChange) cb(hex);   // 色が同じで color:change が来ない場合も確実に流す
+    }catch(e){ /* Esc で取り消し */ }
+    finally{ setTimeout(()=>{ this._picking = false; }, 0); }
   },
   close(){
     if(this.popEl) this.popEl.classList.remove('show');
@@ -14067,6 +15804,7 @@ const Diag = {
 =================================================================== */
 const App = {
   activeSlot:'A',
+  slotBoth:true,   // A+B を選択中 (起動時)。FX (Color) は両方へ。Visual の読み込みと Params は掛けない。activeSlot は直前の A / B を保つ
   timeDir:1,       // 視覚の時間方向 (+1=順再生 / -1=逆再生)。カーソル←→で切替
   beatMode:'beat', // 'drone' | 'beat' — Layer 系エンジンの動き方
   crossfade:1,
@@ -14118,8 +15856,8 @@ const App = {
     if(typeof UI !== 'undefined' && UI.refreshSlotABg) UI.refreshSlotABg();
   },
   blendMode:'mix', // 'mix' | 'add' | 'multiply' | 'screen' | 'darken' | 'lighten' | 'difference' | 'overlay'
-  modeKinds:['none','layer','manga','video','aratanagara','slicer','cyberui','novel','inkelly','boltzmann','grayscott','pen','caverns','shelf','ribbon','photoplane','image','textdeform','ugomeki','spacetype','shredder','transflock','liquidpeel','windflock','rhizome','rzfan','rzpacks','rzstack','rztube','surrealfloat','tower4149','fude','chrometype','glitchtype','imgconstruct'],
-  modeStateKinds:['layer','manga','video','aratanagara','slicer','cyberui','novel','inkelly','boltzmann','grayscott','pen','caverns','shelf','ribbon','photoplane','image','textdeform','ugomeki','spacetype','shredder','transflock','liquidpeel','windflock','rhizome','rzfan','rzpacks','rzstack','rztube','surrealfloat','tower4149','fude','chrometype','glitchtype','imgconstruct'],
+  modeKinds:['none','layer','manga','video','aratanagara','slicer','cyberui','novel','inkelly','boltzmann','grayscott','pen','caverns','shelf','ribbon','photoplane','image','textdeform','ugomeki','spacetype','shredder','transflock','liquidpeel','windflock','rhizome','rzfan','rzpacks','rzstack','rztube','surrealfloat','tower4149','fude','chrometype','glitchtype','imgconstruct','svgvertex','photoshards','symtype','symjed','symdiag','symposter','symlaff','symcosmo','symacid','symtile','symcosmos','symedit','symatlas','symscore','symblue','symflap','symgenko','symgeo','symcircle','symtate','symscope','symhud','symlock','symseal','symradiant','symtreat','symjring','symjpol','symjstar','symjency','symjindex','symjwall','symvstack','symvscroll','symvrain'],
+  modeStateKinds:['layer','manga','video','aratanagara','slicer','cyberui','novel','inkelly','boltzmann','grayscott','pen','caverns','shelf','ribbon','photoplane','image','textdeform','ugomeki','spacetype','shredder','transflock','liquidpeel','windflock','rhizome','rzfan','rzpacks','rzstack','rztube','surrealfloat','tower4149','fude','chrometype','glitchtype','imgconstruct','svgvertex','photoshards','symtype','symjed','symdiag','symposter','symlaff','symcosmo','symacid','symtile','symcosmos','symedit','symatlas','symscore','symblue','symflap','symgenko','symgeo','symcircle','symtate','symscope','symhud','symlock','symseal','symradiant','symtreat','symjring','symjpol','symjstar','symjency','symjindex','symjwall','symvstack','symvscroll','symvrain'],
   _presetDefaults:null,
   _factoryDefaults:null,
   // Blend 切替はプリセット扱い: 視覚トランジションを掛けてから切り替える
@@ -14162,14 +15900,11 @@ const App = {
     } else {
       this._transition((slot)=>this.loadPreset(idx, slot), p.name, slotKey);
     }
-    if(this.activeSlot !== slotKey){
-      this.activeSlot = slotKey;
-      if(typeof UI !== 'undefined' && UI.refreshSlot) UI.refreshSlot();
-      if(typeof MIDI !== 'undefined') MIDI.refreshLeds();
-    }
+    if(this.activeSlot !== slotKey || this.slotBoth) this.selectSlot(slotKey);
     toast(`Slot ${slotKey} ← ${p.name}`);
   },
   transitionTo(idx){
+    if(this.slotBothBlocked()) return;
     if(PRESETS[idx] && this._deferPreset(()=>this.transitionTo(idx), PRESETS[idx].name)) return;
     const k = this.activeSlot;
     // 同じスロットで同じシェーダを再クリック → 「なし(透明)」に戻す(トグル)
@@ -14465,6 +16200,28 @@ const App = {
   },
   // アクティブスロットを「なし(透明)」にする (Backspace)
   // フルスクリーン中だけステージのカーソルを隠す (Hide Cursor。#stage.locked canvas{cursor:none})
+  // Settings の Delete Mode: ON の間だけ Visual タブの Shader / Code / Movie に × を出す (CSS の body.delete-mode)
+  applyDeleteMode(){
+    document.body.classList.toggle('delete-mode', Prefs.on('deleteMode', '0'));
+  },
+  // Delete Mode の × で一覧から隠した Shader / Code / Movie (名前の配列)。保存デフォルト vj.def.visualHidden = 全端末で共通
+  _hiddenVisuals(){
+    try{ const a = JSON.parse(localStorage.getItem('vj.def.visualHidden') || '[]'); return Array.isArray(a) ? a : []; }catch(e){ return []; }
+  },
+  _setHiddenVisuals(names){
+    try{ localStorage.setItem('vj.def.visualHidden', JSON.stringify(names)); }catch(e){}
+    this.uploadDefs('visualHidden');
+    if(typeof UI !== 'undefined' && UI.populatePresets) UI.populatePresets();
+  },
+  hideVisual(name){
+    const a = this._hiddenVisuals();
+    if(!a.includes(name)) this._setHiddenVisuals(a.concat(name));
+  },
+  unhideVisuals(){
+    const n = this._hiddenVisuals().length;
+    if(n) this._setHiddenVisuals([]);
+    return n;
+  },
   applyHideCursor(){
     const st = $('#stage'); if(!st) return;
     st.classList.toggle('locked', !!document.fullscreenElement && Prefs.on('hideCursor', '0'));
@@ -14505,6 +16262,350 @@ const App = {
     toast('Live Lock: ' + what + I18n.t(" は無効 (Settings で解除)"), 1800, true);
     return true;
   },
+  // スロットの選択: 'A' / 'B' / 'AB' (A+B)
+  selectSlot(k){
+    if(typeof MIDI !== 'undefined' && MIDI.armPickup) MIDI.armPickup();   // 欄の値が選択中のスロットへ切り替わるので、つまみ位置とズレる (R と同じ扱い)
+    if(k === 'AB') this.slotBoth = true;
+    else { this.slotBoth = false; this.activeSlot = k; }
+    if(typeof UI !== 'undefined' && UI.refreshSlot) UI.refreshSlot();
+    if(typeof UI !== 'undefined' && UI.refreshPost) UI.refreshPost();   // Color 欄に選択中のスロットの値を見せる
+    if(typeof MIDI !== 'undefined') MIDI.refreshLeds();
+    if(typeof GL !== 'undefined' && GL.forceRenderOnce) GL.forceRenderOnce();
+  },
+  slotLabel(){ return this.slotBoth ? 'A+B' : this.activeSlot; },
+  // Auto Map のスライダーの向き: 正 = 選択中のスロットへ掛ける (内部値 paletteAmt は 正 = B へ / 負 = A へ のまま)。A+B は内部値どおり
+  paletteSign(){ return (!this.slotBoth && this.activeSlot === 'A') ? -1 : 1; },
+  // スロットごとの値 (post.colA / colB) を持てるキー = Color 欄 + Tone 欄。中立値は工場出荷値
+  slotKeys(){ return [...this.POST_GROUPS.color.filter(k=>k !== 'paletteAmt'), ...this.POST_GROUPS.tone]; },
+  slotNeutral(){
+    if(!this._slotNeutral){ const d = this.postFactoryDefaults(); this._slotNeutral = Object.fromEntries(this.slotKeys().map(k=>[k, d[k]])); }
+    return this._slotNeutral;
+  },
+  // 選択中のスロット (A / B) の Color / Tone の値 = 中立 + colA / colB。A+B なら null
+  slotView(post){
+    if(this.slotBoth) return null;
+    const P = post || this.post;
+    return Object.assign({}, this.slotNeutral(), P['col' + this.activeSlot] || {});
+  },
+  // Grad / Hue / Blend のプレビューが見る Color の値: A / B 選択中はそのスロットの値を重ねた post、A+B は全体の post
+  fxColorView(){
+    const v = this.slotView();
+    return v ? Object.assign({}, this.post, v) : this.post;
+  },
+  // A / B を選んでいる間に Color / Tone 欄のキーが App.post へ書かれたら、そのスロットの colA / colB へ移して全体の値は戻す
+  // 欄の操作の前: 全体の値を控え、操作の間だけ App.post にスロットの値を読み込む (スロットの値から動かした差を取る。全体と同じ値へ戻す操作も拾える)
+  slotEditBegin(){
+    const view = this.slotView();
+    const snap = Object.assign({}, this.post, { '@fades':this._paramFades.slice(), '@view':view });
+    if(view) for(const k of this.slotKeys()) this.post[k] = view[k];
+    return snap;
+  },
+  // ホットキー・プレビューバーなど欄の外から Color / Tone のキーを書く操作も、Slot A / B 選択中はそのスロットの値へ (A+B は全体)
+  slotFx(fn){
+    if(this.slotBoth) return fn();
+    const snap = this.slotEditBegin();
+    try{ return fn(); } finally { this.routeSlotFx(snap); }
+  },
+  routeSlotFx(snap){
+    if(this.slotBoth) return;
+    const ck = 'col' + this.activeSlot, keys = this.slotKeys();
+    // 操作で始まった Param Fade (Invert のチェックなど) は、その場で行き先の値に確定させてスロットへ移す (残すと全体の値をフェードで動かしてしまう)
+    if(snap['@fades']){
+      const old = new Set(snap['@fades']);
+      this._paramFades = this._paramFades.filter(f=>{ if(old.has(f) || !keys.includes(f.key)) return true; this.post[f.key] = f.to; return false; });
+    }
+    const view = snap['@view'], base = view || snap;
+    const moved = keys.filter(k=>JSON.stringify(this.post[k]) !== JSON.stringify(base[k]));
+    if(view) for(const k of keys) if(!moved.includes(k)) this.post[k] = snap[k];   // 読み込んだスロットの値を全体の値へ戻す
+    if(!moved.length) return;
+    const col = Object.assign({}, this.post[ck] || {});
+    const neutral = this.slotNeutral();
+    for(const k of moved){
+      if(JSON.stringify(this.post[k]) === JSON.stringify(neutral[k])) delete col[k]; else col[k] = this.post[k];
+      this.post[k] = snap[k];
+    }
+    this.post[ck] = col;
+  },
+  // FX の仮置き: FX タブの欄を右クリック (スライダーは右ボタンでドラッグ) した値。出力 (左半分・Projector・録画) には掛けず、
+  //   ステージの右半分にだけ「仮置きを足した絵」を出す (GL._renderStagePreview)。Enter = まとめて確定 / Backspace = 破棄
+  postStage:{},
+  stageActive(){ return Object.keys(this.postStage).length > 0 || this.paramStageOn(); },
+  stageApply(){
+    const keys = Object.keys(this.postStage);
+    const pn = this.paramStageApply();
+    if(!keys.length){ if(pn) toast('Apply: ' + pn + ' Params'); return pn > 0; }
+    const blend = this.postStage['@blendMode'];
+    for(const [k, v] of Object.entries(this.stagePostOnly())) this.post[k] = v;
+    this.stageClear(true);
+    if(blend) this.setBlendMode(blend);
+    this._undoSchedule();
+    toast('Apply: ' + keys.length + ' FX' + (pn ? ' / ' + pn + ' Params' : ''));
+    return true;
+  },
+  // fxOnly = FX の仮置きだけ (FX の欄の Reset・Reset All FX。Params の仮置きは残す)
+  stageClear(silent, fxOnly){
+    const had = this.stageActive();
+    if(!fxOnly) this.paramStageClear();
+    this.postStage = {};
+    $$('.pane[data-pane="post"] .staged').forEach(r=>r.classList.remove('staged'));
+    $$('.pane[data-pane="post"] input, .pane[data-pane="post"] select, .pane[data-pane="post"] button').forEach(el=>{ el._stageKeys = null; });
+    if(typeof UI !== 'undefined' && UI.refreshPost) UI.refreshPost();   // 欄の表示を出力の値へ戻す
+    if(typeof GL !== 'undefined' && GL._stageHide) GL._stageHide();
+    if(typeof UI !== 'undefined' && UI._markStagedBlend) UI._markStagedBlend();
+    if(had && !silent) toast(I18n.t("仮置きを破棄"));
+    return had;
+  },
+  // 指定キー (null = すべて) の進行中の Param Fade と、Color 欄の Grad フェードを捨てる。リセットのあとに古い行き先へ値が動き続けないように
+  _dropPostFades(keys){
+    const ks = keys ? new Set(keys) : null;
+    this._paramFades = this._paramFades.filter(f => ks && !ks.has(f.key));
+    if(!ks || ks.has('gradMix')) this._gradFade = null;
+  },
+  // Option (Alt) を押しているか。押している間の MIDI は仮置きに入る
+  altHeld:false,
+  // キーを直接仮置きにする (MIDI)。行の印も付ける
+  stageKey(k, v){
+    const same = JSON.stringify(v) === JSON.stringify(this.post[k]);
+    if(same) delete this.postStage[k]; else this.postStage[k] = v;
+    const slid = (typeof UI !== 'undefined' && UI._postSlid || []).find(r=>r.key === k);
+    const el = document.getElementById(slid ? slid.id : ('px' + k.charAt(0).toUpperCase() + k.slice(1)));
+    if(el){
+      el._stageKeys = [...new Set([...(el._stageKeys || []), k])];
+      this._stageRowMark(el);
+    }
+    if(typeof GL !== 'undefined' && GL.forceRenderOnce) GL.forceRenderOnce();
+  },
+  // 仮置きのキー: '@blendMode' = 合成の Blend (App.blendMode)。それ以外は App.post のキー
+  STAGE_STATE: { '@blendMode': 'blendMode' },
+  stagePostOnly(st){ return Object.fromEntries(Object.entries(st || this.postStage).filter(([k])=>!(k in this.STAGE_STATE))); },
+  stageBlend(mode){
+    if(mode === this.blendMode) delete this.postStage['@blendMode']; else this.postStage['@blendMode'] = mode;
+    if(typeof UI !== 'undefined' && UI._markStagedBlend) UI._markStagedBlend();
+    if(typeof GL !== 'undefined' && GL.forceRenderOnce) GL.forceRenderOnce();
+  },
+  // 仮置きのキーが実際に仮置きされているか。'colA:toneType' のような「スロット別の値の 1 キー」は、仮置きの colA と出力の colA で値が違うときだけ
+  stageHas(k){
+    const i = k.indexOf(':');
+    if(i < 0) return k in this.postStage;
+    const ck = k.slice(0, i), key = k.slice(i + 1), sc = this.postStage[ck];
+    if(!sc) return false;
+    const nu = this.slotNeutral(), val = c=>JSON.stringify(key in c ? c[key] : nu[key]);
+    return val(sc) !== val(this.post[ck] || {});
+  },
+  // 欄の行の仮置きの印: 行の中の部品のどれかが実際に仮置きを持つときだけ付ける
+  _stageRowMark(el){
+    const row = el.closest('.row, h3');
+    if(!row) return;
+    row.classList.toggle('staged', [el, ...row.querySelectorAll('*')].some(c=>c._stageKeys && c._stageKeys.some(k=>this.stageHas(k))));
+  },
+  // 操作の前の post (orig) と今の App.post の差を仮置きへ移し、App.post は orig へ戻す。extra = この部品が前に仮置きしたキー (値が戻っていれば外す)。
+  //   Slot A / B の値 (colA / colB) は丸ごと 1 キーではなく、キーごとに仮置きの colA / colB へ合わせる ('colA:toneType' の形で返す)。
+  //   toggle = 仮置きと同じ値になる操作は仮置きを外す。返り値 = 仮置きに関わったキー
+  _stageDiff(orig, extra, toggle){
+    const same = (a, b)=>JSON.stringify(a) === JSON.stringify(b);
+    const isCol = k=>k === 'colA' || k === 'colB';
+    const out = [];
+    const keys = new Set([...Object.keys(this.post), ...Object.keys(orig)].filter(k=>k.charAt(0) !== '@' && !isCol(k) && !same(this.post[k], orig[k])));
+    for(const k of (extra || [])) if(k.indexOf(':') < 0) keys.add(k);
+    for(const k of keys){
+      const v = this.post[k];
+      if(same(v, orig[k]) || (toggle && same(this.postStage[k], v))) delete this.postStage[k]; else this.postStage[k] = v;
+      if(orig[k] === undefined) delete this.post[k]; else this.post[k] = orig[k];
+      out.push(k);
+    }
+    const nu = this.slotNeutral(), val = (c, k)=>k in c ? c[k] : nu[k];
+    for(const ck of ['colA', 'colB']){
+      const ob = orig[ck] || {}, nb = this.post[ck] || {};
+      const mine = (extra || []).filter(k=>k.indexOf(ck + ':') === 0).map(k=>k.slice(ck.length + 1));
+      const changed = [...new Set([...Object.keys(ob), ...Object.keys(nb)])].filter(k=>!same(val(ob, k), val(nb, k)));
+      if(changed.length || mine.length){
+        const sc = Object.assign({}, this.postStage[ck] || ob);
+        for(const k of new Set([...changed, ...mine])){
+          const nv = val(nb, k), staged = same(nv, val(ob, k)) ? false : !(toggle && same(val(sc, k), nv));
+          const v = staged ? nv : val(ob, k);
+          if(same(v, nu[k])) delete sc[k]; else sc[k] = v;
+          out.push(ck + ':' + k);
+        }
+        const ks = new Set([...Object.keys(ob), ...Object.keys(sc)]);
+        if([...ks].every(k=>same(val(ob, k), val(sc, k)))) delete this.postStage[ck]; else this.postStage[ck] = sc;
+      }
+      if(orig[ck] === undefined) delete this.post[ck]; else this.post[ck] = orig[ck];
+    }
+    return out;
+  },
+  // 操作 fn (Grad Preset など) を仮置きにする: Param Fade を使わずに一度 App.post へ書かせ、変化を仮置きへ移して元へ戻す。
+  //   el = 種類のボタン・Random の部品 (同じ操作をもう一度すると仮置きを外す)
+  stageCall(fn, el){
+    const orig = JSON.parse(JSON.stringify(this.post));
+    const keep = { agp:this._activeGradPreset, gp:this._gradPreview, gf:this._gradFade, fades:this._paramFades.slice(), lin:this._gradLinear };
+    const snap = this.slotEditBegin();   // Slot A / B 選択中は、そのスロットの値を読み込んだ post に操作させる
+    this._stageDispatch = true;
+    try{ fn(); } finally { this._stageDispatch = false; }
+    for(const fd of this._paramFades) if(!keep.fades.includes(fd)) this.post[fd.key] = fd.to;   // 始まったフェードは行き先の値で
+    if(this._gradFade && this._gradFade !== keep.gf) this.post.gradMix = this._gradFade.targetMix;
+    this.routeSlotFx(snap);   // Slot A / B 選択中の Color 欄のキーはそのスロットの値へ
+    const keys = this._stageDiff(orig, el && el._stageKeys, !!el);
+    if(el){ el._stageKeys = keys; this._stageRowMark(el); }
+    this._activeGradPreset = keep.agp; this._gradPreview = keep.gp; this._gradFade = keep.gf; this._paramFades = keep.fades; this._gradLinear = keep.lin;
+    if(typeof UI !== 'undefined'){
+      if(UI._gradEditor && UI._gradEditor.render) UI._gradEditor.render();
+      if(UI._refreshGradList) UI._refreshGradList();
+      if(UI.refreshPost) UI.refreshPost();
+    }
+    if(typeof GL !== 'undefined' && GL.forceRenderOnce) GL.forceRenderOnce();
+    return keys;
+  },
+  // 欄の操作 (mutate) を仮置きにする: いつもの input / change を流して App.post の変化を拾い、仮置きへ移して出力の値は戻す。
+  //   Slot A / B 選択中は、スロットの値を読み込んだ post に操作させ、変化は仮置きの colA / colB のキーへ。Param Fade で書く欄 (Invert など) は行き先の値で止める
+  stageControl(el, mutate){
+    const fades = this._paramFades.slice();
+    const snap = this.slotEditBegin();
+    this._stageDispatch = true;
+    try{
+      mutate();
+      el.dispatchEvent(new Event('input', { bubbles:true }));
+      el.dispatchEvent(new Event('change', { bubbles:true }));
+    } finally { this._stageDispatch = false; }
+    for(const fd of this._paramFades) if(!fades.includes(fd)) this.post[fd.key] = fd.to;
+    this._paramFades = fades;
+    this.routeSlotFx(snap);
+    const orig = Object.assign({}, snap); delete orig['@fades']; delete orig['@view'];
+    el._stageKeys = this._stageDiff(orig, el._stageKeys);
+    this._stageRowMark(el);
+    if(typeof GL !== 'undefined' && GL.forceRenderOnce) GL.forceRenderOnce();
+  },
+  // ── Params の仮置き (Params タブの Visual の欄を右クリック / Option + クリック) ──
+  //   paramStage = { slot, sig, P: エンジンの P のキー → 値, sp: シェーダの @param 名 → 値 }。出力には掛けず、分割プレビューの右半分だけ
+  //   (GL._paramStagePreview がそのスロットをプレビュー用の分身・差し替えた値で描き直す)。Visual が替わったら (sig 不一致) 捨てる。
+  //   仮置きの取り方: 部品のいつもの操作を流すが、その間はエンジンのメソッドを空にして (板の作り直しなどを本番で起こさない)、
+  //   P とシェーダの値の変化だけを拾って元へ戻す
+  paramStage: null,
+  _pStageSig(k){ const s = GL.slots[k]; return s ? s.kind + '|' + (s._presetName || '') : ''; },
+  paramStageOn(){
+    const ps = this.paramStage;
+    if(!ps) return false;
+    if(ps.sig !== this._pStageSig(ps.slot) || (!Object.keys(ps.P).length && !Object.keys(ps.sp).length)){ this.paramStageClear(); return false; }
+    return true;
+  },
+  // 仮置きできるエンジン (P が普通の値のプロパティ)。シェーダは 'shader'。できなければ null
+  _pStageEngine(kind){
+    if(kind === 'shader') return 'shader';
+    if(kind === 'video' || kind === 'image' || kind === 'none') return null;
+    const e = (typeof BShift !== 'undefined') ? BShift.bases[kind] : null;
+    if(!e) return null;
+    let o = e; while(o && !Object.prototype.hasOwnProperty.call(o, 'P')) o = Object.getPrototypeOf(o);
+    const d = o && Object.getOwnPropertyDescriptor(o, 'P');
+    return (d && 'value' in d && d.value && typeof d.value === 'object') ? e : null;
+  },
+  // fn (部品の操作) を流し、変わった値を返して元へ戻す。エンジンのメソッドはその間だけ空にする
+  _pStageCapture(k, fn){
+    const slot = GL.slots[k], kind = slot && slot.kind, eng = this._pStageEngine(kind);
+    if(!eng) return null;
+    const same = (a, b)=>JSON.stringify(a) === JSON.stringify(b);
+    if(eng === 'shader'){
+      const snap = slot.params.map(p=>JSON.stringify(p.value));
+      try{ fn(); } catch(e){ console.warn('param stage:', e); }
+      const out = {};
+      slot.params.forEach((p, i)=>{ if(JSON.stringify(p.value) !== snap[i]){ out[p.name] = JSON.parse(JSON.stringify(p.value)); p.value = JSON.parse(snap[i]); } });
+      return { sp: out, P: {} };
+    }
+    const P = eng.P, snap = JSON.parse(JSON.stringify(P));
+    const fnKeys = [], prims = new Map(), ownFn = new Map();
+    for(const key in eng){ if(key === 'P') continue; let v; try{ v = eng[key]; }catch(_){ continue; } if(typeof v === 'function') fnKeys.push(key); }
+    for(const key of Object.keys(eng)){
+      if(key === 'P') continue;
+      const d = Object.getOwnPropertyDescriptor(eng, key);
+      if(d && 'value' in d && (d.value === null || (typeof d.value !== 'object' && typeof d.value !== 'function'))) prims.set(key, d.value);
+    }
+    for(const key of fnKeys){ ownFn.set(key, Object.getOwnPropertyDescriptor(eng, key)); Object.defineProperty(eng, key, { value(){}, writable:true, configurable:true, enumerable:false }); }
+    try{ fn(); } catch(e){ console.warn('param stage:', e); }
+    finally{
+      for(const key of fnKeys){ const d = ownFn.get(key); if(d) Object.defineProperty(eng, key, d); else Reflect.deleteProperty(eng, key); }
+      for(const [key, v] of prims) eng[key] = v;
+    }
+    const out = {};
+    for(const key of new Set([...Object.keys(P), ...Object.keys(snap)])){
+      if(same(P[key], snap[key])) continue;
+      if(P[key] !== undefined) out[key] = JSON.parse(JSON.stringify(P[key]));
+      P[key] = snap[key];
+    }
+    return { P: out, sp: {} };
+  },
+  // Params の部品の操作 fn を仮置きにする。el = 操作した部品 (前にこの部品が仮置きしたキーで、値が戻ったものは外す)。
+  //   toggle = 種類のボタン・Random (仮置きと同じ値になる操作は仮置きを外す)
+  stageParamCall(fn, el, toggle){
+    if(this.slotBoth) return;
+    const k = this.activeSlot, sig = this._pStageSig(k);
+    if(!this._pStageEngine(GL.slots[k] && GL.slots[k].kind)){ toast(I18n.t("この Visual の Params は仮置きできません")); return; }
+    const got = this._pStageCapture(k, fn);
+    if(!got) return;
+    if(!Object.keys(got.P).length && !Object.keys(got.sp).length && !(el && el._pStageKeys && el._pStageKeys.length) && toggle){ toast(I18n.t("この操作は仮置きできません")); return; }
+    if(!this.paramStage || this.paramStage.slot !== k || this.paramStage.sig !== sig){ this.paramStageClear(true); this.paramStage = { slot:k, sig, P:{}, sp:{} }; }
+    const ps = this.paramStage, same = (a, b)=>JSON.stringify(a) === JSON.stringify(b);
+    const keys = [];
+    for(const [grp, vals] of [['P', got.P], ['sp', got.sp]]){
+      for(const [key, v] of Object.entries(vals)){
+        if(toggle && key in ps[grp] && same(ps[grp][key], v)) Reflect.deleteProperty(ps[grp], key); else ps[grp][key] = v;
+        keys.push(grp + ':' + key);
+      }
+    }
+    const has = gk=>{ const i = gk.indexOf(':'); return gk.slice(i + 1) in ps[gk.slice(0, i)]; };
+    if(el){
+      for(const gk of (el._pStageKeys || [])) if(!keys.includes(gk)){ const i = gk.indexOf(':'); Reflect.deleteProperty(ps[gk.slice(0, i)], gk.slice(i + 1)); }
+      el._pStageKeys = keys;
+      const row = el.closest('.row, .par, h3');
+      if(row) row.classList.toggle('staged', keys.some(has));
+    }
+    if(!Object.keys(ps.P).length && !Object.keys(ps.sp).length) this.paramStageClear(true);   // 欄は作り直さない (右ドラッグの途中で元の値を通るときも部品が生きたまま)
+    if(typeof GL !== 'undefined' && GL.forceRenderOnce) GL.forceRenderOnce();
+  },
+  stageParamControl(el, mutate){
+    this.stageParamCall(()=>{
+      mutate();
+      el.dispatchEvent(new Event('input', { bubbles:true }));
+      el.dispatchEvent(new Event('change', { bubbles:true }));
+    }, el);
+  },
+  // 確定: いつもの値へ書く。返り値 = 確定した値の数
+  paramStageApply(){
+    if(!this.paramStageOn()) return 0;
+    const ps = this.paramStage, slot = GL.slots[ps.slot], eng = this._pStageEngine(slot.kind);
+    let n = 0;
+    if(eng === 'shader'){
+      for(const p of slot.params) if(p.name in ps.sp){ p.value = ps.sp[p.name]; n++; }
+    } else if(eng){
+      Object.assign(eng.P, JSON.parse(JSON.stringify(ps.P))); n = Object.keys(ps.P).length;
+      if(eng.initialized){
+        if(eng.applyP) eng.applyP();
+        if(eng.markDirty) eng.markDirty();
+        if(eng.rebuild) eng.rebuild();
+        if(eng.generateLayout) eng.generateLayout();
+        eng._dirty = true; eng._layoutDirty = true;
+      }
+    }
+    this.paramStageClear();
+    this._undoSchedule();
+    return n;
+  },
+  // 破棄。keepUi = 欄の表示を作り直さない
+  paramStageClear(keepUi){
+    const had = !!this.paramStage;
+    this.paramStage = null;
+    $$('.pane[data-pane="mix"] .staged').forEach(r=>r.classList.remove('staged'));
+    $$('.pane[data-pane="mix"] input, .pane[data-pane="mix"] select, .pane[data-pane="mix"] button').forEach(el=>{ el._pStageKeys = null; });
+    if(had && !keepUi && typeof UI !== 'undefined' && UI.refreshAll) UI.refreshAll();   // 欄の表示を本番の値へ戻す
+    return had;
+  },
+  // A+B 選択中は Visual の読み込みを止める。止めたら true
+  slotBothBlocked(){
+    if(!this.slotBoth) return false;
+    const t = performance.now();
+    if(!this._slotBothToastT || t - this._slotBothToastT > 1500){   // 連打でトーストが溢れないように
+      this._slotBothToastT = t;
+      toast(I18n.t("A+B 選択中: Slot A / B を選んでください"));
+    }
+    return true;
+  },
   clearActiveSlot(){
     if(this.liveLocked('Backspace')) return;
     if(!Prefs.on('backspaceClear', '1')) return;
@@ -14514,6 +16615,7 @@ const App = {
     toast('Slot ' + this.activeSlot + I18n.t(" → なし(透明)"));
   },
   handleVisualKey(key){
+    if(this.slotBothBlocked()) return false;
     const slot = (typeof GL !== 'undefined' && GL.slots) ? GL.slots[this.activeSlot] : null;
     const kind = slot && slot.kind;
     if(key === 'Enter'){
@@ -14566,6 +16668,19 @@ const App = {
     if(typeof Movie !== 'undefined' && Movie._slots){
       const tv = Movie._slots.A; Movie._slots.A = Movie._slots.B; Movie._slots.B = tv;
     }
+    if(typeof ImageMode !== 'undefined' && ImageMode.S){
+      const ti = ImageMode.S.A; ImageMode.S.A = ImageMode.S.B; ImageMode.S.B = ti;   // key (シードにだけ使う) は据え置き = 絵を変えない
+    }
+    // スロットに掛けている FX は絵と一緒に動かす: スロット別の Color / Novel / Tone (colA ⇄ colB)・3D Slot の指定・Auto Map の向き。仮置き中の値も同じ
+    for(const P of [this.post, this.postStage]){
+      const hasA = 'colA' in P, hasB = 'colB' in P, a = P.colA, b = P.colB;
+      delete P.colA; delete P.colB;
+      if(hasA) P.colB = a;
+      if(hasB) P.colA = b;
+      if(P.fx3dSlot === 'A' || P.fx3dSlot === 'B') P.fx3dSlot = P.fx3dSlot === 'A' ? 'B' : 'A';
+      if(typeof P.paletteAmt === 'number' && P.paletteAmt) P.paletteAmt = -P.paletteAmt;
+    }
+    for(const f of this._paramFades || []) if(f.key === 'paletteAmt'){ f.from = -f.from; f.to = -f.to; }
     if(UI.refreshAll) UI.refreshAll();
     if(typeof MIDI !== 'undefined') MIDI.refreshLeds();
     toast(I18n.t("Slot A ⇄ B 交換"));
@@ -14667,26 +16782,26 @@ const App = {
   AUDIO_MOD_EXCLUDE: {
     inkBleedSpread:1, inkBleedFiber:1, inkBleedEdge:1, inkBleedNode:1, inkBleedSeed:1,
     // Tone の形・色は固定し、Drive は量だけを持ち上げる。
-    toneType:1, toneCell:1, toneAngle:1, toneThreshold:1, toneContrast:1, toneLevels:1, toneMix:1,
+    toneType:1, toneCell:1, toneAngle:1, toneThreshold:1, toneContrast:1, toneLevels:1, toneMix:1, ...TonePatterns.excluded,
     hatchDensity:1, hatchFlow:1, hatchLength:1, hatchLayers:1, hatchWobble:1, hatchMix:1, hatchAngle:1, hatchTool:1, hatchGrain:1, hatchBreak:1,
     inv:1, gamma:1, bri:1, con:1, sat:1, hue:1, colorTemp:1, colorTint:1, mixHueRed:1, mixHueOrange:1, mixHueYellow:1, mixHueGreen:1, mixHueAqua:1, mixHueBlue:1, mixHuePurple:1, mixHueMagenta:1, mixSatRed:1, mixSatOrange:1, mixSatYellow:1, mixSatGreen:1, mixSatAqua:1, mixSatBlue:1, mixSatPurple:1, mixSatMagenta:1, mixLumRed:1, mixLumOrange:1, mixLumYellow:1, mixLumGreen:1, mixLumAqua:1, mixLumBlue:1, mixLumPurple:1, mixLumMagenta:1,
     palette:1, cosPalette:1, paletteAmt:1, gradMix:1, cosGrad:1, gradA:1, gradB:1, gradStops:1,
     gain:1, aScan:1, aRgb:1, aStrobe:1, aShock:1, aExplode:1, waveform:1,
     aShards:1, aShardsCount:1, aShardsSides:1, aShardsSize:1, aShardsHole:1, aShardsLine:1, aShardsMove:1,
-    slit2Invert:1, slit2Radius:1,
-    slitCalm:1, aPopCount:1, waveformAmp:1, waveformCount:1, waveformCountVar:1, waveformWidth:1, waveformWidthVar:1, aPopSize:1, aPopSides:1, aPopZoom:1, aPopLine:1, aPopShade:1, aPopSpin:1,
+    slit2Invert:1, slit2Radius:1, glossSmoothRadius:1, glossSmoothSheen:1, contourInkWidth:1, contourInkThreshold:1,
+    slitCalm:1, aPopCount:1, waveformAmp:1, waveformCount:1, waveformCountVar:1, waveformWidth:1, waveformWidthVar:1, aPopSize:1, aPopSides:1, aPopZoom:1, aPopLine:1, aPopShade:1, aPopSpin:1, aPopSizeVar:1, aPopSidesVar:1,
     // Slice / Ring Blur: 値で常時掛ける切り裂き・ぼかしなので音で持ち上げない (2026-10-16)
-    slice:1, sliceLine:1, sliceCount:1, sliceMove:1, sliceAngle:1, ringsLine:1, ringsCount:1, ringsTwist:1, ringsWobble:1, ringBlur:1, fbSteps:1, fbFade:1, fbResidueHold:1, fbResiduePull:1, fbResiduePoly:1, fbResidueFaceSize:1,
+    slice:1, patLine:1, patVar:1, patCount:1, patMove:1, patAngle:1, ringsTwist:1, ringBlur:1, fbSteps:1, fbFade:1, fbResidueHold:1, fbResiduePull:1, fbResiduePoly:1, fbResidueFaceSize:1,
     audioTarget:1, audioGain:1, audioBand:1, audioAttack:1, mir:1, fxaa:1,
     texNoiseScale:1, unsharpRadius:1, postScale:1, audioFx:1, audioFxAttack:1, audioFxRelease:1,
     // Material (質感): 音で暴れると絵肌が壊れるので対象外
-    sdfChrome:1, bleed:1, impasto:1, chrome:1, chromeBump:1, chromeEdge:1, chromeCon:1, chromeTint:1, chromeSpec:1, chromeSharp:1, chromeRim:1, chromeLight:1, chromeObj:1, sdfChromeObj:1, bleedObj:1, impastoObj:1, glossObj:1, rain:1, sketch:1,
+    sdfChrome:1, bleed:1, impasto:1, chrome:1, chromeBump:1, chromeEdge:1, chromeCon:1, chromeTint:1, chromeSpec:1, chromeSharp:1, chromeRim:1, chromeLight:1, chromeObj:1, sdfChromeObj:1, bleedObj:1, impastoObj:1, glossObj:1, boltzObj:1, rain:1, sketch:1,
     gloss:1, glossBump:1, glossSharp:1, glossShine:1, glossWet:1, glossLight:1,
-    novel:1, novelSize:1, novelThresh:1, novelColor:1, novelFlow:1, novelBg:1, novelTate:1, novelDepth:1, novelTrack:1, novelLead:1, novelSwitch:1, novelCluster:1, novelGrid:1, novelVary:1, novelSep:1, novelTone:1, novelShape:1,
+    novel:1, novelSize:1, novelThresh:1, novelColor:1, novelFlow:1, novelBg:1, novelTate:1, novelDepth:1, novelTrack:1, novelLead:1, novelSwitch:1, novelCluster:1, novelGrid:1, novelVary:1, novelSep:1, novelTone:1, novelShape:1, novelText:1,
     // 3D FX の詳細: 枚数・切り抜きは音で変えない (再レイアウトでちらつく)
-    fx3dPhotoCount:1, fx3dPhotoCrop:1, fx3dPhotoCurl:1, fx3dPhotoCurlAxis:1, fx3dPhotoFlutter:1, fx3dPhotoCorner:1, fx3dPhotoSpin:1, fx3dBlindsAngle:1, fx3dBlindsSpeed:1, fx3dBlindsWave:1, fx3dBlindsOpen:1, fx3dBlindsGap:1, fx3dBlindsRandom:1, fx3dSlicerPieces:1, fx3dLayerCount:1, fx3dLayerSize:1, fx3dLayerEdge:1, fx3dScale:1,
-    fx3dDioramaLayers:1, fx3dDioramaSwing:1, fx3dDioramaSpeed:1, fx3dDioramaPan:1, fx3dDioramaTilt:1, fx3dDioramaZoom:1, fx3dPointsDensity:1, fx3dBlindsCount:1, fx3dBlindsTwist:1, fx3dStretchX:1, fx3dStretchY:1, fx3dStretchZ:1, fx3dZoom:1, fx3dTunnelSpeed:1, fx3dTunnelRadius:1, fx3dTunnelTwist:1, fx3dTunnelCurve:1, fx3dTunnelBump:1, fx3dTunnelPulse:1, fx3dTunnelTile:1, fx3dTunnelRound:1, fx3dTunnelSpin:1, fx3dTunnelFlip:1, fx3dTunnelBendX:1, fx3dTunnelBendY:1, fx3dTunnelFog:1, fx3dTunnelShine:1, fx3dTunnelEdge:1, fx3dTunnelTilt:1, fx3dTunnelPan:1, kaiserFolds:1, kaiserSpeed:1, kaiserAngle:1, kaiserSpread:1, kaiserSoft:1, kaiserOldFolds:1, kaiserOldSpeed:1, kaiserOldAngle:1, kaiserOldSpread:1, kaiserOldCurve:1, kaiserOldTwist:1, kaiserOldCam:1, uzumakiCards:1, uzumakiTwist:1, uzumakiSpread:1, uzumakiDepth:1, uzumakiShrink:1, uzumakiCard:1, uzumakiSpin:1, uzumakiCam:1, fx3dRollRadius:1, fx3dRollDepth:1, fx3dRollAngle:1, fx3dRollSpin:1, fx3dRollCurl:1, fx3dRollCam:1, riverTwist:1, riverSpeed:1, riverWidth:1, riverFlow:1, riverLight:1, riverFog:1, riverSway:1,  fx3dGravitySpin:1, fx3dGravityDepth:1, fx3dGravityFlip:1, fx3dGravityWave:1, fx3dGravityPoints:1, fx3dGlobeDetail:1, fx3dExtrudeDepth:1, fx3dExtrudeTilt:1, fx3dExtrudeSpin:1, fx3dExtrudeShade:1, fx3dExtrudeTwist:1, fx3dExtrudeRound:1, needleScatter:1, needleThick:1, needleLen:1, needleSides:1, fx3dDepth:1,
-    pollock:1, pollockOn:1, pollockType:1, pollockSize:1, pollockLength:1, pollockDensity:1, pollockDrops:1, pollockCurve:1, pollockLife:1, pollockRelief:1,
+    fx3dPhotoCount:1, fx3dPhotoCrop:1, fx3dPhotoCurl:1, fx3dPhotoCurlAxis:1, fx3dPhotoFlutter:1, fx3dPhotoCorner:1, fx3dPhotoSpin:1, fx3dBlindsAngle:1, fx3dCubesCount:1, fx3dCubesSpeed:1, fx3dCubesAxis:1, fx3dCubesDepth:1, fx3dCubesShrink:1, fx3dCubesPush:1, fx3dCubesEase:1, fx3dCubesGap:1, fx3dCubesMirror:1, fx3dBlindsSpeed:1, fx3dBlindsWave:1, fx3dBlindsOpen:1, fx3dBlindsGap:1, fx3dBlindsRandom:1, fx3dSlicerPieces:1, fx3dLayerCount:1, fx3dLayerSize:1, fx3dLayerEdge:1, fx3dScale:1,
+    fx3dDioramaLayers:1, fx3dDioramaSwing:1, fx3dDioramaSpeed:1, fx3dDioramaPan:1, fx3dDioramaTilt:1, fx3dDioramaZoom:1, fx3dPointsDensity:1, fx3dBlindsCount:1, fx3dBlindsTwist:1, fx3dStretchX:1, fx3dStretchY:1, fx3dStretchZ:1, fx3dZoom:1, fx3dTunnelSpeed:1, fx3dTunnelRadius:1, fx3dTunnelTwist:1, fx3dTunnelCurve:1, fx3dTunnelBump:1, fx3dTunnelPulse:1, fx3dTunnelTile:1, fx3dTunnelRound:1, fx3dTunnelSpin:1, fx3dTunnelFlip:1, fx3dTunnelBendX:1, fx3dTunnelBendY:1, fx3dTunnelFog:1, fx3dTunnelShine:1, fx3dTunnelEdge:1, fx3dTunnelTilt:1, fx3dTunnelPan:1, kaiserFolds:1, kaiserSpeed:1, kaiserAngle:1, kaiserSpread:1, kaiserSoft:1, kaiserOldFolds:1, kaiserOldSpeed:1, kaiserOldAngle:1, kaiserOldSpread:1, kaiserOldCurve:1, kaiserOldTwist:1, kaiserOldCam:1, uzumakiCards:1, uzumakiTwist:1, uzumakiSpread:1, uzumakiDepth:1, uzumakiShrink:1, uzumakiCard:1, uzumakiSpin:1, uzumakiCam:1, fx3dRollRadius:1, fx3dRollAngle:1, fx3dRollRandom:1, fx3dRollBeats:1, fx3dRollEase:1, fx3dRollTight:1, fx3dRollSpin:1, fx3dRollTwist:1, fx3dRollTightVar:1, fx3dRollTwistVar:1, fx3dRollRadiusVar:1, riverTwist:1, riverSpeed:1, riverWidth:1, riverFlow:1, riverLight:1, riverFog:1, riverSway:1,  fx3dGravitySpin:1, fx3dGravityDepth:1, fx3dGravityFlip:1, fx3dGravityWave:1, fx3dGravityPoints:1, fx3dGlobeDetail:1, fx3dExtrudeDepth:1, fx3dExtrudeTilt:1, fx3dExtrudeSpin:1, fx3dExtrudeShade:1, fx3dExtrudeTwist:1, fx3dExtrudeRound:1, needleScatter:1, needleThick:1, needleLen:1, needleSides:1, fx3dFinishOutlineWidth:1, fx3dFinishLightX:1, fx3dFinishLightY:1, fx3dFinishFogNear:1, fx3dDepth:1,
+    pollock:1, pollockType:1, pollockSize:1, pollockLength:1, pollockDensity:1, pollockDrops:1, pollockCurve:1, pollockLife:1, pollockRelief:1,
     // Texture: 同様に地の質感なので対象外
     scn:1, grn:1, texNoise:1, pos:1, blm:1, voxel:1,
     // Quality (画質補完) も量ではないので対象外
@@ -14718,7 +16833,7 @@ const App = {
     const dt = (this._afeT != null) ? Math.min(0.1, t - this._afeT) : 0.016;
     this._afeT = t;
     let v = this._afeVal || 0;
-    const rel = Math.max(0.05, (this.post && this.post.audioFxRelease != null) ? this.post.audioFxRelease : 0.28);
+    const rel = Math.max(0.05, (this.post && this.post.audioFxRelease != null) ? this.post.audioFxRelease : 0.3);
     if(raw >= v) v = raw;                          // アタックは即立ち上げ
     else v = Math.max(raw, v - dt / rel);          // rel 秒かけて戻す
     this._afeVal = v;
@@ -14769,8 +16884,8 @@ const App = {
   // 変化を検出して、Grad Map のバーと Preset 欄のパレット一覧を描き直す。
   // DOM 再構築があるので、実際に値が動いたときだけ・最大 20fps に間引く。
   _syncHuePreview(){
-    const P = this.post; if(!P) return;
-    const h = P.hue || 0;
+    if(!this.post) return;
+    const h = this.fxColorView().hue || 0;   // A / B 選択中はそのスロットの Hue
     const now = (typeof performance !== 'undefined') ? performance.now() : Date.now();
     if(this._huePrev === undefined){ this._huePrev = h; return; }
     if(Math.abs(h - this._huePrev) < 0.0005) return;
@@ -14795,8 +16910,8 @@ const App = {
   fadePostNum(key, to, dur){
     if(dur == null) dur = this._fadeSec();
     const from = (typeof this.post[key] === 'number') ? this.post[key] : 0;
+    this._paramFades = this._paramFades.filter(f => f.key !== key);   // 即時に書くときも進行中のフェードを消す (後から古い行き先へ書き戻さない)
     if(!(dur > 0.01) || Math.abs(from - to) < 1e-6){ this.post[key] = to; return; }
-    this._paramFades = this._paramFades.filter(f => f.key !== key);
     this._paramFades.push({key, from, to, t0: now(), dur});
   },
   // プリセットの post を適用: 数値はフェード / bool・配列・enum(palette 等)は即時
@@ -14806,7 +16921,7 @@ const App = {
   //   Audio FX 見出し配下(音/拍に対して瞬時に反応する必要があり、フェードすると
   //   トリガーが鈍る)を対象外にする。
   POST_FADE_IMMEDIATE: {
-    pollockOn:1,
+    ...TonePatterns.excluded,   // 種類と専用値は同時に切り替える (旧プリセットへの復帰も即時)
     inkBleedSeed:1, hatchLayers:1, hatchTool:1, toneType:1, toneLevels:1,
     palette:1, cosPalette:1, mir:1,
     // Post FX (inv / hue はフェード対象に変更: プリセット切替でも Param Fade でなめらかに反転・回頭する)
@@ -14858,7 +16973,7 @@ const App = {
     const ge = (typeof UI !== 'undefined') ? UI._gradEditor : null;
     if(!(dur > 0.01) || !ge){   // 即時
       this._gradPreview = null;
-      if(ge) ge.set(stops, 0);
+      if(ge) ge.set(stops, 0, true);
       this.post.gradMix = targetMix;
       if(typeof UI !== 'undefined' && UI.refreshPost) UI.refreshPost();
       return;
@@ -14866,7 +16981,7 @@ const App = {
     this._paramFades = this._paramFades.filter(f => f.key !== 'gradMix');
     if(Math.abs(cur) < 0.0001){   // 現在 OFF → 色を差し替えて 0→target のフェードだけ
       this._gradPreview = null;
-      ge.set(stops, 0);
+      ge.set(stops, 0, true);
       this.post.gradMix = 0;
       this._gradFade = { from:null, to:null, ts:null, fromMix:0, targetMix, t0: now(), dur };
     } else {
@@ -14903,7 +17018,7 @@ const App = {
       if(u >= 1){
         const ge = (typeof UI !== 'undefined') ? UI._gradEditor : null;
         this._gradPreview = null;                   // 実際の値が追いついたので先読みプレビューを解除
-        if(g.to && ge) ge.set(g.to, 0);             // 端点はストップをそのまま入れて誤差を残さない
+        if(g.to && ge) ge.set(g.to, 0, true);             // 端点はストップをそのまま入れて誤差を残さない
         this.post.gradMix = g.targetMix;
         this._gradFade = null; done = true;
       } else {
@@ -15011,10 +17126,12 @@ const App = {
       tw.t += dt;
       let u = Math.min(tw.t / Math.max(0.001, tw.dur), 1.0);
       u = u*u*(3.0 - 2.0*u);                       // ease in-out
-      this.userPan.x = tw.fx * (1.0 - u);
-      this.userPan.y = tw.fy * (1.0 - u);
-      this.userZoom  = tw.fz + (1.0 - tw.fz) * u;
-      if(tw.t >= tw.dur){ this.userPan.x = 0; this.userPan.y = 0; this.userZoom = 1.0; this._camTween = null; }
+      for(const e of tw.slots){
+        e.o.userPan.x = e.fx * (1.0 - u);
+        e.o.userPan.y = e.fy * (1.0 - u);
+        e.o.userZoom  = e.fz + (1.0 - e.fz) * u;
+      }
+      if(tw.t >= tw.dur) this._camTween = null;
       return;                                       // アニメ中は手動操作を無視
     }
     const tsl = Math.min((now - this._lastPanReleaseT)/1000, (now - this._lastPanPressT)/1000);
@@ -15033,15 +17150,24 @@ const App = {
   },
 
   _camTween: null,
-  resetUserPanZoom(){
-    // 1 beat かけて (0,0,zoom=1) へなめらかに戻す
+  resetUserPanZoom(only){
+    // 1 beat かけて A / B 両スロット (only = 'A' / 'B' ならそのスロットだけ) を (0,0,zoom=1) へなめらかに戻す (途中でスロットを切り替えても対象は変わらない)
     const dur = 60.0 / Math.max(1.0, (typeof BPM !== 'undefined' ? BPM.bpm : 120));
-    this._camTween = { t: 0, dur: dur, fx: this.userPan.x, fy: this.userPan.y, fz: this.userZoom };
+    const slots = [];
+    const objs = (typeof GL !== 'undefined' && GL.slots) ? (only ? [GL.slots[only]] : [GL.slots.A, GL.slots.B]) : [];
+    for(const o of objs){
+      if(!o) continue;
+      if(!o.userPan) o.userPan = {x:0, y:0};
+      if(o.userZoom === undefined) o.userZoom = 1.0;
+      slots.push({ o, fx: o.userPan.x, fy: o.userPan.y, fz: o.userZoom });
+    }
+    this._camTween = { t: 0, dur: dur, slots };
     for(const d in this._panSpeed) this._panSpeed[d] = 0;
   },
   // アクティブスロットが textdeform のときは次のランダムな Look、ugomeki のときは次のランダム md を読み込む。
   // 読み込んだ md 名を返す (Type Deformer は true = 自前で toast。対象エンジンでなければ null)。→ / c キーから呼ぶ。
   nextRandomMd(){
+    if(this.slotBoth) return null;   // A+B の間は activeSlot の Look / md を引き直さない (→ は順再生への復帰だけ)
     const slot = (typeof GL !== 'undefined' && GL.slots) ? GL.slots[this.activeSlot] : null;
     const kind = slot && slot.kind;
     if(kind === 'textdeform' && typeof TextDeform !== 'undefined' && TextDeform.initialized && typeof TDLooks !== 'undefined'){
@@ -15071,26 +17197,30 @@ const App = {
     hueLive:1,   // Hue ライブ適用世代のマーカー (postDefaults と同値を維持)
     gamma:1.0, sat:1.0, hue:0.0, bri:0.0, con:1.0,
     vig:0.0, chr:0.0, pix:0.0, mir:0,
-    colorTemp:0.0, colorTint:0.0,
+    colorTemp:0.0, colorTint:0.0, colA:{}, colB:{},   // colA / colB = Slot A / B だけに掛ける Color 欄の値 (A / B を選んで触った値。無いキーは中立)
     mixHueRed:0.0, mixHueOrange:0.0, mixHueYellow:0.0, mixHueGreen:0.0, mixHueAqua:0.0, mixHueBlue:0.0, mixHuePurple:0.0, mixHueMagenta:0.0, mixSatRed:0.0, mixSatOrange:0.0, mixSatYellow:0.0, mixSatGreen:0.0, mixSatAqua:0.0, mixSatBlue:0.0, mixSatPurple:0.0, mixSatMagenta:0.0, mixLumRed:0.0, mixLumOrange:0.0, mixLumYellow:0.0, mixLumGreen:0.0, mixLumAqua:0.0, mixLumBlue:0.0, mixLumPurple:0.0, mixLumMagenta:0.0,
     scn:0.0, grn:0.0, pos:0.0, blm:0.0, inv:0,
-    twist:0.0, slice:0.0, sliceLine:0.5, sliceCount:0.5, sliceMove:0.5, sliceAngle:0, ringsLine:0.5, ringsCount:0.5, ringsTwist:0.5, ringsWobble:0.5, ringBlur:0.0, split:0.0, mosaic:0.0, shake:0.0, mblur:0.0, gain:0.0, slit2:0.0, slit2Invert:0.5, slit2Radius:0.5, filmBlur:0.0, glass:0.0, outline:0.0, voxel:0.0, rain:0.0, sketch:0.0, pixsort:0.0, rings:0.0, specWarp:0.0, zoomPump:0.0, shatter:0.0, aPop:0.0, aPopCount:12, aPopSize:60, aPopSides:2, aPopZoom:0.5, aPopLine:0.5, aPopShade:0.5, aPopSpin:0.5, pollockOn:0, pollockType:'gloss', pollock:0.0, pollockSize:0.5, pollockLength:0.5, pollockDensity:0.5, pollockDrops:0.5, pollockCurve:0.5, pollockLife:0.5, pollockRelief:0.5, fxaa:true, boltz:0.0, aScan:0.0, aRgb:0.0, aStrobe:0.0, aShock:0.0, aExplode:0.0, aShards:0.0, aShardsCount:12, aShardsSides:5, aShardsSize:0.5, aShardsHole:0.0, aShardsLine:0.3, aShardsMove:0.5, slitScan:0.0, slitCalm:0.5, palette:8, paletteAmt:0,
-    dither:0.0, origami:0.0, needleScatter:0.6, needleThick:0.0, needleLen:0.0, needleSides:5, kaiser:0.0, kaiserOld:0.0, kaiserFolds:1, kaiserSpeed:0.5, kaiserAngle:0.5, kaiserSpread:0.5, kaiserSoft:0, kaiserOldFolds:1, kaiserOldSpeed:0.5, kaiserOldAngle:0.5, kaiserOldSpread:0.5, kaiserOldCurve:0.5, kaiserOldTwist:0.5, kaiserOldCam:0.5, uzumaki:0.0, uzumakiCards:0.5, uzumakiTwist:0.5, uzumakiSpread:0.5, uzumakiDepth:0.5, uzumakiShrink:0.5, uzumakiCard:0.5, uzumakiSpin:0.5, uzumakiCam:0.5,
+    twist:0.0, slice:0.0, patLine:0.5, patVar:0.5, patCount:0.5, patMove:0.5, patAngle:0, ringsTwist:0.5, ringBlur:0.0, split:0.0, mosaic:0.0, shake:0.0, mblur:0.0, gain:0.0, slit2:0.0, slit2Invert:0.5, slit2Radius:0.5, filmBlur:0.0, glass:0.0, outline:0.0, voxel:0.0, rain:0.0, sketch:0.0, pixsort:0.0, rings:0.0, specWarp:0.0, zoomPump:0.0, shatter:0.0, aPop:0.0, aPopCount:12, aPopSize:60, aPopSides:2, aPopZoom:0.5, aPopLine:0.5, aPopShade:0.5, aPopSpin:0.5, aPopSizeVar:1, aPopSidesVar:0, pollockType:'gloss', pollock:0.0, pollockSize:0.5, pollockLength:0.5, pollockDensity:0.5, pollockDrops:0.5, pollockCurve:0.5, pollockLife:0.5, pollockRelief:0.5, fxaa:true, boltz:0.0, aScan:0.0, aRgb:0.0, aStrobe:0.0, aShock:0.0, aExplode:0.0, aShards:0.0, aShardsCount:12, aShardsSides:5, aShardsSize:0.5, aShardsHole:0.0, aShardsLine:0.3, aShardsMove:0.5, slitScan:0.0, slitCalm:0.5, palette:8, paletteAmt:0,
+    dither:0.0, origami:0.0, needleScatter:0.6, needleThick:0.0, needleLen:0.0, needleSides:5, needleShade:0.4, needleBevel:0.0, needleBevelWidth:0.5, needleBevelDepth:0.5, kaiser:0.0, kaiserOld:0.0, kaiserFolds:1, kaiserSpeed:0.5, kaiserAngle:0.5, kaiserSpread:0.5, kaiserSoft:0, kaiserOldFolds:1, kaiserOldSpeed:0.5, kaiserOldAngle:0.5, kaiserOldSpread:0.5, kaiserOldCurve:0.5, kaiserOldTwist:0.5, kaiserOldCam:0.5, uzumaki:0.0, uzumakiCards:0.5, uzumakiTwist:0.5, uzumakiSpread:0.5, uzumakiDepth:0.5, uzumakiSag:0.0, uzumakiSagCurve:0.3, uzumakiShrink:0.5, uzumakiCard:0.5, uzumakiSpin:0.5, uzumakiCam:0.5,
     fx3dPhoto:0.0, fx3dPhotoCount:24, fx3dPhotoCrop:70, fx3dPhotoCurl:0.65, fx3dPhotoCurlAxis:1, fx3dPhotoFlutter:0.4, fx3dPhotoCorner:0.45, fx3dPhotoSpin:0.35, fx3dSlicer:0.0, fx3dSlicerPieces:150, fx3dLayer:0.0, fx3dLayerCount:12, fx3dLayerSize:100, fx3dLayerEdge:0,
-    fx3dDiorama:0.0, fx3dDioramaLayers:8, fx3dDioramaSwing:0.5, fx3dDioramaSpeed:0.5, fx3dDioramaPan:0, fx3dDioramaTilt:0, fx3dDioramaZoom:0, fx3dPoints:0.0, fx3dPointsDensity:400, fx3dCubes:0.0, fx3dBlinds:0.0, fx3dBlindsCount:14, fx3dBlindsTwist:0.5, fx3dBlindsAngle:0.5, fx3dBlindsSpeed:0.5, fx3dBlindsWave:0.5, fx3dBlindsOpen:0.5, fx3dBlindsGap:0, fx3dBlindsRandom:0.5,
-    fx3dGravity:0.0, fx3dGravitySpin:0.5, fx3dGravityDepth:0.5, fx3dGravityFlip:0.5, fx3dGravityWave:0.5, fx3dGravityPoints:2, fx3dTunnel:0.0, fx3dTunnelSpeed:0.5, fx3dTunnelRadius:0.5, fx3dTunnelTwist:0.6, fx3dTunnelCurve:0.5, fx3dTunnelBump:0.4, fx3dTunnelPulse:0.4, fx3dTunnelTile:0.4, fx3dTunnelRound:0, fx3dTunnelSpin:0.5, fx3dTunnelFlip:0.5, fx3dTunnelBendX:0, fx3dTunnelBendY:0, fx3dTunnelFog:0.4, fx3dTunnelShine:0.5, fx3dTunnelEdge:0, fx3dTunnelTilt:0, fx3dTunnelPan:0, fx3dGlobe:0.0, fx3dGlobeDetail:64, fx3dExtrude:0.0, fx3dExtrudeDepth:0.5, fx3dExtrudeTilt:0.5, fx3dExtrudeSpin:0.3, fx3dExtrudeShade:0.5, fx3dExtrudeTwist:0.0, fx3dExtrudeRound:0.0, fx3dExtrudeMode:'flat', fx3dRoll:0.0, fx3dRollRadius:0.5, fx3dRollDepth:0.5, fx3dRollAngle:0, fx3dRollSpin:0.5, fx3dRollCurl:0.5, fx3dRollCam:0.5, fx3dAmount:1, fx3dDepth:0.5, fx3dStretchX:0, fx3dStretchY:0, fx3dStretchZ:0, fx3dZoom:0, fx3dScale:1, fx3dStack:'build', fx3dBg:'auto', fx3dPop:'back', fx3dTarget:'object', fx3dSlot:'both', fx3dMix:'front', fx3dOverscan:0,
+    fx3dDiorama:0.0, fx3dDioramaLayers:8, fx3dDioramaSwing:0.5, fx3dDioramaSpeed:0.5, fx3dDioramaPan:0, fx3dDioramaTilt:0, fx3dDioramaZoom:0, fx3dPoints:0.0, fx3dPointsDensity:400, fx3dCubes:0.0, fx3dCubesCount:1, fx3dCubesSpeed:0.5, fx3dCubesAxis:0.5, fx3dCubesDepth:0.5, fx3dCubesShrink:0.5, fx3dCubesPush:0.5, fx3dCubesEase:0.5, fx3dCubesGap:0, fx3dCubesMirror:0, fx3dBlinds:0.0, fx3dBlindsCount:14, fx3dBlindsTwist:0.5, fx3dBlindsAngle:0.5, fx3dBlindsSpeed:0.5, fx3dBlindsWave:0.5, fx3dBlindsOpen:0.5, fx3dBlindsGap:0, fx3dBlindsRandom:0.5,
+    fx3dGravity:0.0, fx3dGravitySpin:0.5, fx3dGravityDepth:0.5, fx3dGravityFlip:0.5, fx3dGravityWave:0.5, fx3dGravityPoints:2, fx3dTunnel:0.0, fx3dTunnelSpeed:0.5, fx3dTunnelRadius:0.5, fx3dTunnelTwist:0.6, fx3dTunnelCurve:0.5, fx3dTunnelBump:0.4, fx3dTunnelPulse:0.4, fx3dTunnelTile:0.4, fx3dTunnelRound:0, fx3dTunnelSpin:0.5, fx3dTunnelFlip:0.5, fx3dTunnelBendX:0, fx3dTunnelBendY:0, fx3dTunnelFog:0.4, fx3dTunnelShine:0.5, fx3dTunnelEdge:0, fx3dTunnelTilt:0, fx3dTunnelPan:0, fx3dGlobe:0.0, fx3dGlobeDetail:64, fx3dExtrude:0.0, fx3dExtrudeDepth:0.5, fx3dExtrudeTilt:0.5, fx3dExtrudeSpin:0.3, fx3dExtrudeShade:0.5, fx3dExtrudeTwist:0.0, fx3dExtrudeRound:0.0, fx3dExtrudeMode:'flat', fx3dRoll:0.0, fx3dRollRadius:0.5, fx3dRollAngle:0.9, fx3dRollRandom:0.5, fx3dRollBeats:1, fx3dRollEase:0.5, fx3dRollMode:'scroll', fx3dRollStep:'45', fx3dRollTight:0.5, fx3dRollSpin:0.5, fx3dRollTwist:0.5, fx3dRollTightVar:0, fx3dRollTwistVar:0, fx3dRollRadiusVar:0, fx3dAmount:1, fx3dDepth:0.5, fx3dStretchX:0, fx3dStretchY:0, fx3dStretchZ:0, fx3dZoom:0, fx3dScale:1, fx3dStack:'build', fx3dBg:'auto', fx3dPop:'back', fx3dTarget:'object', fx3dSlot:'both', fx3dMix:'front', fx3dOverscan:0, fx3dFinishOutline:0, fx3dFinishOutlineWidth:0.3, fx3dFinishOutlineColor:'#000000', fx3dFinishShade:0, fx3dFinishLightX:-0.5, fx3dFinishLightY:0.6, fx3dFinishAO:0, fx3dFinishFog:0, fx3dFinishFogColor:'#000000', fx3dFinishFogNear:0.5, fx3dFinishRim:0, fx3dFinishSpec:0, fx3dFinishTint:0, fx3dFinishTintColor:'#ff8040',
     inkBleed:0, inkBleedSpread:0.5, inkBleedFiber:0.5, inkBleedEdge:0.4, inkBleedNode:0.5, inkBleedSeed:1, inkBleedPaper:'#ffffff',
+    ...TonePatterns.defaults,
     tone:0, toneType:0, toneCell:6, toneAngle:0, toneThreshold:0, toneContrast:0, toneLevels:2, toneInk:'#000000', tonePaper:'#ffffff', toneMix:0,
     hatch:0, hatchDensity:0.5, hatchFlow:0.8, hatchLength:0.5, hatchLayers:3, hatchWobble:0.3, hatchMix:0, hatchAngle:0.25, hatchInk:'#1e1e1e', hatchPaper:'#f2eee4', hatchTex:0, hatchTool:0, hatchGrain:0.5, hatchBreak:0.3,
-    sdfChrome:0.0, river:0.0, riverTwist:0.5, riverSpeed:0.5, riverWidth:0.5, riverFlow:0.5, riverLight:0.5, riverFog:0.5, riverSway:0.5,  bleed:0.0, impasto:0.0, chrome:0.0, chromeBump:0.5, chromeEdge:0.5, chromeCon:0.5, chromeTint:0.35, chromeSpec:0.5, chromeSharp:0.5, chromeRim:0.5, chromeLight:0.5, chromeObj:1, sdfChromeObj:1, bleedObj:1, impastoObj:1, glossObj:1, gloss:0.0, glossBump:0.5, glossSharp:0.6, glossShine:0.6, glossWet:0.4, glossLight:0.3, novel:0.0, novelSize:0.35, novelThresh:0.25, novelColor:0.6, novelFlow:0.3, novelBg:0.0, novelTate:1, novelDepth:0.5, novelTrack:0.2, novelLead:0.2, novelSwitch:0, novelCluster:0.5, novelGrid:1, novelVary:0.5, novelSep:0, novelTone:0.7, novelShape:0.6, barcode:0.0,
+    sdfChrome:0.0, river:0.0, riverTwist:0.5, riverSpeed:0.5, riverWidth:0.5, riverFlow:0.5, riverLight:0.5, riverFog:0.5, riverSway:0.5,  bleed:0.0, impasto:0.0, chrome:0.0, chromeBump:0.5, chromeEdge:0.5, chromeCon:0.5, chromeTint:0.35, chromeSpec:0.5, chromeSharp:0.5, chromeRim:0.5, chromeLight:0.5, chromeObj:1, sdfChromeObj:1, bleedObj:1, impastoObj:1, glossObj:1, boltzObj:1, gloss:0.0, glossBump:0.5, glossSharp:0.6, glossShine:0.6, glossWet:0.4, glossLight:0.3, novel:0.0, novelSize:0.35, novelThresh:0.25, novelColor:0.6, novelFlow:0.3, novelBg:0.0, novelTate:1, novelDepth:0.5, novelTrack:0.2, novelLead:0.2, novelSwitch:0, novelCluster:0.5, novelGrid:1, novelVary:0.5, novelSep:0, novelTone:0.7, novelShape:0.6, barcode:0.0,
     waveform:0.0, waveformAmp:0.0, waveformCount:32, waveformCountVar:0.0, waveformWidth:1.0, waveformWidthVar:0.55,
     audioFx:0.0, audioFxAttack:0.6,   // Audio → Post FX 全般の変調量 / 打点(1)〜持続(0)
-    audioFxRelease:0.28,              // 打点で跳ねたあと戻るまでの秒数
+    audioFxRelease:0.3,              // 打点で跳ねたあと戻るまでの秒数
     fbAdd:0.0, fbMultiply:0.0, fbZoom:0.0, fbRot:0.0, glitchTrail:0.0, glitchTrailType:'mondrian',
+    novelText:'', // Novel の本文: '' = C007 の本文 (NovelTerminal.PARAS0) / 共有の本文 (VJ_TEXTS のキー)
+    novelFont:'', // Novel の書体: '' = 既定の明朝 / MT_FONTS の名前
     fbMode:'residue', fbAmount:0.0, fbSteps:1.0, fbFade:0.5, fbResidue:0.0, fbResidueHold:0.55, fbResiduePull:0.35, fbResiduePoly:0.0, fbResidueFaceSize:0.5,
     clarity:0.0, denoise:0.0, deband:0.0, vibrance:0.0,
     texNoise:0, texNoiseScale:8,
     unsharp:0, unsharpRadius:1.0, sharpen:0, crisp:0, shock:0,
+    glossSmooth:0, glossSmoothRadius:0.5, glossSmoothSheen:0.65, contourInk:0, contourInkWidth:0.35, contourInkThreshold:0.35, contourInkColor:'#000000',
     gradMix:0.0, gradA:[0.8,0.8,0.8], gradB:[0.247,0,1], gradStops:null, cosGrad:0.0, cosPalette:0,
     audioTarget:'manual', // Audio Detect の対象: manual / kick / snare / hat / drum / bass / vocal / genre presets
     audioGain:0.5, // 音声検知の感度(FFT入力倍率)。大きいほど小音量でも反応(energy/onset/hit/uFFT 全体に効く)
@@ -15103,6 +17233,16 @@ const App = {
   sanitizePost(p){
     if(!p || typeof p !== 'object') return p;
     p = this.migratePollockPost(p);
+    // Datamosh の種類は 1 つだけ (2026-11-30〜)。重ねていた保存値は先頭の種類、未選択 ('' = 掛けない) は量 0 として読む
+    if(typeof p.glitchTrailType === 'string' && !GL.GLITCH_TRAIL_TYPES.includes(p.glitchTrailType)){
+      const t = p.glitchTrailType.split(',').map(x=>x.trim()).find(x=>GL.GLITCH_TRAIL_TYPES.includes(x));
+      if(!t && p.glitchTrailType.trim() === '') p.glitchTrail = 0;
+      p.glitchTrailType = t || 'mondrian';
+    }
+    // 旧 Tone の欠落専用値は中立へ。プリセット・起動時の状態復元で保存値が混ざるのを防ぐ。
+    if(Number.isInteger(p.toneType) && p.toneType >= 0 && p.toneType <= 8){
+      for(const [key] of TonePatterns.types[p.toneType].params) if(p[key] == null) p[key] = 0;
+    }
     const R = (typeof MIDI !== 'undefined' && MIDI.postRange) ? MIDI.postRange : null;
     if(!R) return p;
     // レンジ外 (|v|>1) の Unsharp は UI では作れない値 = 旧デフォルト(半径 1.5 等)の焼き付き。
@@ -15127,12 +17267,13 @@ const App = {
     if(typeof p.unsharp === 'number') p.unsharpRadius = this.unsharpRadiusFromValue(p.unsharp);
     return p;
   },
+  PATTERN_KEY_FROM: [['patLine', ['sliceLine', 'ringsLine']], ['patCount', ['sliceCount', 'ringsCount']], ['patMove', ['sliceMove']], ['patAngle', ['sliceAngle']], ['patVar', ['ringsWobble']]],
   // 読み込み口で共通使用。欠落項目には既定値を足さず、呼び出し元の復元規約を保つ。
   migratePollockPost(p){
     if(!p || typeof p !== 'object') return p;
     const legacy = ['pollockFlat', 'pollockMetal', 'pollockGloss', 'pollockMatt'];
     const has = k => Object.prototype.hasOwnProperty.call(p, k);
-    if(legacy.some(has) && !['pollockOn', 'pollockType', 'pollock'].some(has)){
+    if(legacy.some(has) && !['pollockType', 'pollock'].some(has)){
       // 同点は旧描画と同じ Flat > Metal > Gloss > Matt。全部 0 も Flat を選ぶ。
       let winner = legacy[0], amount = +p[winner] || 0;
       for(const key of legacy.slice(1)){
@@ -15141,11 +17282,16 @@ const App = {
       }
       p.pollockType = winner.slice(7).toLowerCase();
       p.pollock = Math.max(0, Math.min(1, amount));
-      p.pollockOn = p.pollock > 0.001 ? 1 : 0;
     }
     for(const key of legacy) delete p[key];
-    if(has('pollockOn')) p.pollockOn = +p.pollockOn >= 0.5 ? 1 : 0;
+    // On のチェックは廃止 (量 > 0 で掛かる)。On が切れていた保存値は量 0 として読む (見え方を変えない)
+    if(has('pollockOn')){ if(+p.pollockOn < 0.5) p.pollock = 0; delete p.pollockOn; }
     if(has('pollockType') && !['gloss','matt','flat','metal'].includes(p.pollockType)) p.pollockType = 'gloss';
+    // Slice / Rings の詳細は Pattern の共通の値へ (2026-11-30)。Slice の値を優先し、無ければ Rings の値
+    for(const [nk, olds] of this.PATTERN_KEY_FROM){
+      if(!has(nk)){ const o = olds.find(has); if(o) p[nk] = p[o]; }
+      for(const o of olds) delete p[o];
+    }
     return p;
   },
   migrateFeedbackPost(p){
@@ -15167,32 +17313,28 @@ const App = {
     if(typeof p.inv === 'boolean') p.inv = p.inv ? 1 : 0;
     return p;
   },
-  // Feedback の既定値は Mode (add / multiply / residue) ごとに保存する ('vj.fbDefault.<mode>')。
-  //   'vj.fbDefault' は最後に保存した Mode とその値 (起動時の Mode)。Mode を切り替えるとその Mode の保存値を呼び出す
+  // Feedback の既定値は Mode (add / multiply / residue) ごとに保存する ('vj.def.fb.<mode>'。人ごとの保存デフォルト = defs で同期)。
+  //   'vj.def.fb' は最後に保存した Mode (起動時の Mode)。Mode を切り替えるとその Mode の保存値を呼び出す
   FB_KEYS: ['fbAmount','fbSteps','fbFade','fbZoom','fbRot','fbResidueHold','fbResiduePull','fbResiduePoly','fbResidueFaceSize'],
   FB_FACTORY: { fbAmount:0, fbSteps:1, fbFade:0.5, fbZoom:0, fbRot:0, fbResidueHold:0.55, fbResiduePull:0.35, fbResiduePoly:0, fbResidueFaceSize:0.5 },
   _fbValid(v){ return !!v && this.FB_KEYS.every(k=>typeof v[k]==='number' && isFinite(v[k])); },
-  // Mode の保存値 (無ければ null)。Mode ごとの保存が無いときは、旧形式の保存がその Mode のものなら使う
+  // Mode の保存値 (無ければ null)
+  // FB の Mode を切り替え、その Mode で保存した設定を呼び出す (FX タブの Mode ボタン・MIDI の Mode のつまみ)
+  setFbMode(mode){
+    this.post.fbMode = mode;   // FB は同時に 1 種類だけ
+    const sv = this._fbModeSaved(mode);
+    if(sv) Object.assign(this.post, sv);
+  },
   _fbModeSaved(mode){
     try{
-      const v=JSON.parse(localStorage.getItem('vj.fbDefault.'+mode)||'null');
+      const v=JSON.parse(localStorage.getItem('vj.def.fb.'+mode)||'null');
       if(this._fbValid(v)) return Object.fromEntries(this.FB_KEYS.map(k=>[k,v[k]]));
     }catch(e){}
-    try{
-      const v=JSON.parse(localStorage.getItem('vj.fbDefault')||'null');
-      if(v && v.fbMode===mode && this._fbValid(v)) return Object.fromEntries(this.FB_KEYS.map(k=>[k,v[k]]));
-    }catch(e){}
-    if(mode==='residue'){
-      try{
-        const old=JSON.parse(localStorage.getItem('vj.fbResidueDefault')||'null');
-        if(old && typeof old.fbResidue==='number') return {...this.FB_FACTORY, fbAmount:old.fbResidue, fbResidueHold:old.fbResidueHold??0.55, fbResiduePull:old.fbResiduePull??0.35, fbResiduePoly:old.fbResiduePoly??0, fbResidueFaceSize:old.fbResidueFaceSize??0.5};
-      }catch(e){}
-    }
     return null;
   },
   fbSavedDefault(){
     let mode='residue';
-    try{ const v=JSON.parse(localStorage.getItem('vj.fbDefault')||'null'); if(v && ['add','multiply','residue'].includes(v.fbMode)) mode=v.fbMode; }catch(e){}
+    try{ const v=JSON.parse(localStorage.getItem('vj.def.fb')||'null'); if(v && ['add','multiply','residue'].includes(v.fbMode)) mode=v.fbMode; }catch(e){}
     return {fbMode:mode, ...(this._fbModeSaved(mode) || this.FB_FACTORY)};
   },
   saveFbDefault(){
@@ -15200,8 +17342,9 @@ const App = {
     const v=this.paramValues('post', Object.fromEntries(this.FB_KEYS.map(k=>[k,this.post[k]])));
     Object.assign(this.post, v);
     try{
-      localStorage.setItem('vj.fbDefault.'+m,JSON.stringify(v));
-      localStorage.setItem('vj.fbDefault',JSON.stringify({fbMode:m,...v}));   // 起動時の Mode
+      localStorage.setItem('vj.def.fb.'+m,JSON.stringify(v));
+      localStorage.setItem('vj.def.fb',JSON.stringify({fbMode:m}));   // 起動時の Mode
+      this.uploadDefs('fb.'+m); this.uploadDefs('fb');
     }catch(e){}
     toast(I18n.t("デフォルト保存: FB (") + m + ')');
   },
@@ -15219,76 +17362,76 @@ const App = {
   // Post FX のグループ既定値: 各見出し (Quality / Material / …) の Save で現在値を
   // localStorage 'vj.def.post.<group>' に保存し、起動時・Reset で工場出荷値の上に重ねる
   POST_GROUPS: {
-    tone:       ['tone','toneType','toneCell','toneAngle','toneThreshold','toneContrast','toneLevels','toneInk','tonePaper','toneMix'],
-    color:      ['inv','gamma','bri','con','sat','vibrance','gradMix','hue','vig','pos','colorTemp','colorTint','mixHueRed','mixHueOrange','mixHueYellow','mixHueGreen','mixHueAqua','mixHueBlue','mixHuePurple','mixHueMagenta','mixSatRed','mixSatOrange','mixSatYellow','mixSatGreen','mixSatAqua','mixSatBlue','mixSatPurple','mixSatMagenta','mixLumRed','mixLumOrange','mixLumYellow','mixLumGreen','mixLumAqua','mixLumBlue','mixLumPurple','mixLumMagenta'],
+    tone:       ['novel','novelSize','novelThresh','novelColor','novelFlow','novelBg','novelTate','novelDepth','novelTrack','novelLead','novelSwitch','novelCluster','novelGrid','novelVary','novelSep','novelTone','novelShape','novelText','novelFont','tone','toneType','toneCell','toneAngle','toneThreshold','toneContrast','toneLevels','toneInk','tonePaper','toneMix', ...TonePatterns.params.map(([k])=>k)],   // Novel → Tone (2026-11-29 に 2 欄を 1 つに)
+    color:      ['inv','gamma','bri','con','sat','vibrance','gradMix','paletteAmt','hue','vig','pos','colorTemp','colorTint','mixHueRed','mixHueOrange','mixHueYellow','mixHueGreen','mixHueAqua','mixHueBlue','mixHuePurple','mixHueMagenta','mixSatRed','mixSatOrange','mixSatYellow','mixSatGreen','mixSatAqua','mixSatBlue','mixSatPurple','mixSatMagenta','mixLumRed','mixLumOrange','mixLumYellow','mixLumGreen','mixLumAqua','mixLumBlue','mixLumPurple','mixLumMagenta'],
     quality:    ['clarity','denoise','deband','fxaa'],
-    material:   ['sdfChrome','bleed','sdfChromeObj','impasto','impastoObj','chrome','chromeBump','chromeEdge','chromeCon','chromeTint','chromeSpec','chromeSharp','chromeRim','chromeLight','chromeObj','gloss','glossObj','bleedObj','glossBump','glossSharp','glossShine','glossWet','glossLight','novel','novelSize','novelThresh','novelColor','novelFlow','novelBg','novelTate','novelDepth','novelTrack','novelLead','novelSwitch','novelCluster','novelGrid','novelVary','novelSep','novelTone','novelShape','rain','sketch','boltz','pollockOn','pollockType','pollock','pollockSize','pollockLength','pollockDensity','pollockDrops','pollockCurve','pollockLife','pollockRelief'],
+    material:   ['sdfChrome','bleed','sdfChromeObj','impasto','impastoObj','chrome','chromeBump','chromeEdge','chromeCon','chromeTint','chromeSpec','chromeSharp','chromeRim','chromeLight','chromeObj','gloss','glossObj','boltzObj','bleedObj','glossBump','glossSharp','glossShine','glossWet','glossLight','rain','sketch','boltz'],
     texture:    ['scn','grn','texNoise','texNoiseScale'],
-    audioFx:    ['audioFx','audioFxAttack','audioFxRelease','aScan','aRgb','aStrobe','aShock','aExplode','aShards','aShardsCount','aShardsSides','aShardsSize','aShardsHole','aShardsLine','aShardsMove','waveform','waveformAmp','waveformCount','waveformCountVar','waveformWidth','waveformWidthVar','mosaic','shake','specWarp','zoomPump','shatter','aPop','aPopCount','aPopSize','aPopSides','aPopZoom','aPopLine','aPopShade','aPopSpin','pixsort','gain'],
-    distortion: ['chr','pix','mir','twist'],
-    pattern:    ['slice','sliceLine','sliceCount','sliceMove','sliceAngle','split','rings','ringsLine','ringsCount','ringsTwist','ringsWobble','voxel'],
-    fx3d:       ['fx3dAmount','fx3dPhoto','fx3dPhotoCount','fx3dPhotoCrop','fx3dPhotoCurl','fx3dPhotoCurlAxis','fx3dPhotoFlutter','fx3dPhotoCorner','fx3dPhotoSpin','fx3dSlicer','fx3dSlicerPieces','fx3dLayer','fx3dLayerCount','fx3dLayerSize','fx3dLayerEdge','fx3dDiorama','fx3dDioramaLayers','fx3dDioramaSwing','fx3dDioramaSpeed','fx3dDioramaPan','fx3dDioramaTilt','fx3dDioramaZoom','fx3dPoints','fx3dPointsDensity','fx3dCubes','fx3dBlinds','fx3dBlindsCount','fx3dBlindsTwist','fx3dBlindsAngle','fx3dBlindsSpeed','fx3dBlindsWave','fx3dBlindsOpen','fx3dBlindsGap','fx3dBlindsRandom','fx3dGravity','fx3dGravitySpin','fx3dGravityDepth','fx3dGravityFlip','fx3dGravityWave','fx3dGravityPoints','fx3dTunnel','fx3dTunnelSpeed','fx3dTunnelRadius','fx3dTunnelTwist','fx3dTunnelCurve','fx3dTunnelBump','fx3dTunnelPulse','fx3dTunnelTile','fx3dTunnelRound','fx3dTunnelSpin','fx3dTunnelFlip','fx3dTunnelBendX','fx3dTunnelBendY','fx3dTunnelFog','fx3dTunnelShine','fx3dTunnelEdge','fx3dTunnelTilt','fx3dTunnelPan','fx3dGlobe','fx3dGlobeDetail','fx3dExtrude','fx3dExtrudeDepth','fx3dExtrudeTilt','fx3dExtrudeSpin','fx3dExtrudeShade','fx3dExtrudeTwist','fx3dExtrudeRound','fx3dExtrudeMode','origami','needleScatter','needleThick','needleLen','needleSides','kaiser','kaiserFolds','kaiserSpeed','kaiserAngle','kaiserSpread','kaiserSoft','kaiserOld','kaiserOldFolds','kaiserOldSpeed','kaiserOldAngle','kaiserOldSpread','kaiserOldCurve','kaiserOldTwist','kaiserOldCam','fx3dRoll','fx3dRollRadius','fx3dRollDepth','fx3dRollAngle','fx3dRollSpin','fx3dRollCurl','fx3dRollCam','fx3dDepth','fx3dStretchX','fx3dStretchY','fx3dStretchZ','fx3dZoom','uzumaki','uzumakiCards','uzumakiTwist','uzumakiSpread','uzumakiDepth','uzumakiShrink','uzumakiCard','uzumakiSpin','uzumakiCam','river','riverTwist','riverSpeed','riverWidth','riverFlow','riverLight','riverFog','riverSway','fx3dScale','fx3dBg','fx3dPop','fx3dTarget','fx3dSlot','fx3dMix','fx3dOverscan','fx3dStack'],
-    blur:       ['slit2','slit2Invert','slit2Radius','filmBlur','glass','dither','mblur','ringBlur','blm','outline','unsharp','unsharpRadius','sharpen','crisp','shock'],
-    glitch:     ['slitScan','slitCalm','barcode','glitchTrail','glitchTrailType'],
+    audioFx:    ['audioFx','audioFxAttack','audioFxRelease','aScan','aRgb','aStrobe','aShock','aExplode','aShards','aShardsCount','aShardsSides','aShardsSize','aShardsHole','aShardsLine','aShardsMove','waveform','waveformAmp','waveformCount','waveformCountVar','waveformWidth','waveformWidthVar','mosaic','shake','specWarp','zoomPump','shatter','aPop','aPopCount','aPopSize','aPopSides','aPopZoom','aPopLine','aPopShade','aPopSpin','aPopSizeVar','aPopSidesVar','pixsort','gain'],
+    fx3d:       ['fx3dAmount','fx3dPhoto','fx3dPhotoCount','fx3dPhotoCrop','fx3dPhotoCurl','fx3dPhotoCurlAxis','fx3dPhotoFlutter','fx3dPhotoCorner','fx3dPhotoSpin','fx3dSlicer','fx3dSlicerPieces','fx3dLayer','fx3dLayerCount','fx3dLayerSize','fx3dLayerEdge','fx3dDiorama','fx3dDioramaLayers','fx3dDioramaSwing','fx3dDioramaSpeed','fx3dDioramaPan','fx3dDioramaTilt','fx3dDioramaZoom','fx3dPoints','fx3dPointsDensity','fx3dCubes','fx3dCubesCount','fx3dCubesSpeed','fx3dCubesAxis','fx3dCubesDepth','fx3dCubesShrink','fx3dCubesPush','fx3dCubesEase','fx3dCubesGap','fx3dCubesMirror','fx3dBlinds','fx3dBlindsCount','fx3dBlindsTwist','fx3dBlindsAngle','fx3dBlindsSpeed','fx3dBlindsWave','fx3dBlindsOpen','fx3dBlindsGap','fx3dBlindsRandom','fx3dGravity','fx3dGravitySpin','fx3dGravityDepth','fx3dGravityFlip','fx3dGravityWave','fx3dGravityPoints','fx3dTunnel','fx3dTunnelSpeed','fx3dTunnelRadius','fx3dTunnelTwist','fx3dTunnelCurve','fx3dTunnelBump','fx3dTunnelPulse','fx3dTunnelTile','fx3dTunnelRound','fx3dTunnelSpin','fx3dTunnelFlip','fx3dTunnelBendX','fx3dTunnelBendY','fx3dTunnelFog','fx3dTunnelShine','fx3dTunnelEdge','fx3dTunnelTilt','fx3dTunnelPan','fx3dGlobe','fx3dGlobeDetail','fx3dExtrude','fx3dExtrudeDepth','fx3dExtrudeTilt','fx3dExtrudeSpin','fx3dExtrudeShade','fx3dExtrudeTwist','fx3dExtrudeRound','fx3dExtrudeMode','origami','needleScatter','needleThick','needleLen','needleSides','needleShade','needleBevel','needleBevelWidth','needleBevelDepth','kaiser','kaiserFolds','kaiserSpeed','kaiserAngle','kaiserSpread','kaiserSoft','kaiserOld','kaiserOldFolds','kaiserOldSpeed','kaiserOldAngle','kaiserOldSpread','kaiserOldCurve','kaiserOldTwist','kaiserOldCam','fx3dRoll','fx3dRollRadius','fx3dRollAngle','fx3dRollRandom','fx3dRollBeats','fx3dRollEase','fx3dRollMode','fx3dRollStep','fx3dRollTight','fx3dRollSpin','fx3dRollTwist','fx3dRollTightVar','fx3dRollTwistVar','fx3dRollRadiusVar','fx3dDepth','fx3dStretchX','fx3dStretchY','fx3dStretchZ','fx3dZoom','uzumaki','uzumakiCards','uzumakiTwist','uzumakiSpread','uzumakiDepth','uzumakiSag','uzumakiSagCurve','uzumakiShrink','uzumakiCard','uzumakiSpin','uzumakiCam','river','riverTwist','riverSpeed','riverWidth','riverFlow','riverLight','riverFog','riverSway','fx3dScale','fx3dBg','fx3dPop','fx3dTarget','fx3dSlot','fx3dMix','fx3dOverscan','fx3dStack','fx3dFinishOutline','fx3dFinishOutlineWidth','fx3dFinishOutlineColor','fx3dFinishShade','fx3dFinishLightX','fx3dFinishLightY','fx3dFinishAO','fx3dFinishFog','fx3dFinishFogColor','fx3dFinishFogNear','fx3dFinishRim','fx3dFinishSpec','fx3dFinishTint','fx3dFinishTintColor'],
+    blur:       ['slit2','slit2Invert','slit2Radius','filmBlur','glass','dither','mblur','ringBlur','blm','outline','unsharp','unsharpRadius','sharpen','crisp','shock','glossSmooth','glossSmoothRadius','glossSmoothSheen','contourInk','contourInkWidth','contourInkThreshold','contourInkColor','inkBleed','inkBleedSpread','inkBleedFiber','inkBleedEdge','inkBleedNode','inkBleedSeed','inkBleedPaper','hatch','hatchDensity','hatchFlow','hatchLength','hatchLayers','hatchWobble','hatchMix','hatchAngle','hatchInk','hatchPaper','hatchTex','hatchTool','hatchGrain','hatchBreak'],   // Ink (Hatching / Ink Bleed) を含む (2026-11-29 まで Ink Bleed 欄 = vj.def.inkBleed)
+    glitch:     ['slice','split','rings','ringsTwist','slitScan','slitCalm','patLine','patVar','patCount','patMove','patAngle','voxel','barcode','glitchTrail','glitchTrailType','chr','pix','mir','twist','pollockType','pollock','pollockSize','pollockLength','pollockDensity','pollockDrops','pollockCurve','pollockLife','pollockRelief'],   // Pattern → Glitch → Lens (2026-11-29 に 3 欄を 1 つに)。Pollock は Material の最終段から移動 (2026-11-30)
   },
   // 欄を移したキーの旧保存先。移動先の欄にまだ保存が無いとき、旧欄の保存値を引き継ぐ (旧欄の保存は消さない)
-  POST_KEY_FROM: { vig:'distortion', outline:'glitch', inkBleed:'glitch', origami:'distortion', kaiser:'distortion', kaiserOld:'distortion', uzumaki:'distortion', river:'distortion',
-    pos:'texture', vibrance:'quality', boltz:'distortion', split:['glitch','audioFx'], rings:['glitch','audioFx'], voxel:['glitch','texture'], blm:'texture',
-    slice:'glitch', ringBlur:'glitch', unsharp:'quality', unsharpRadius:'quality' },
-  // Ink Bleed 欄 (data-kind="inkBleed") は専用の保存先 vj.def.inkBleed
-  INK_BLEED_KEYS: ['inkBleed', 'inkBleedSpread', 'inkBleedFiber', 'inkBleedEdge', 'inkBleedNode', 'inkBleedSeed', 'inkBleedPaper',
-    'hatch', 'hatchDensity', 'hatchFlow', 'hatchLength', 'hatchLayers', 'hatchWobble', 'hatchMix', 'hatchAngle', 'hatchInk', 'hatchPaper', 'hatchTex', 'hatchTool', 'hatchGrain', 'hatchBreak'],
+  POST_KEY_FROM: { vig:'distortion', outline:'glitch', origami:'distortion', kaiser:'distortion', kaiserOld:'distortion', uzumaki:'distortion', river:'distortion',
+    pos:'texture', vibrance:'quality', boltz:'distortion', blm:'texture',
+    ringBlur:'glitch', unsharp:'quality', unsharpRadius:'quality',
+    // 2026-11-29: Pattern / Lens → Glitch、Novel → Tone (Novel は同日朝まで Material)、Ink Bleed 欄 (保存先 vj.def.inkBleed) → Blur
+    slice:'pattern', split:['pattern','audioFx'], rings:['pattern','audioFx'], ringsTwist:'pattern', voxel:['pattern','texture'],
+    chr:'distortion', pix:'distortion', mir:'distortion', twist:'distortion',
+    // 2026-11-30: Pollock (Material の最終段) → Glitch の最終段
+    pollockType:'material', pollock:'material', pollockSize:'material', pollockLength:'material', pollockDensity:'material', pollockDrops:'material', pollockCurve:'material', pollockLife:'material', pollockRelief:'material',
+    novel:['novel','material'], novelSize:['novel','material'], novelThresh:['novel','material'], novelColor:['novel','material'], novelFlow:['novel','material'], novelBg:['novel','material'], novelTate:['novel','material'], novelDepth:['novel','material'], novelTrack:['novel','material'], novelLead:['novel','material'], novelSwitch:['novel','material'], novelCluster:['novel','material'], novelGrid:['novel','material'], novelVary:['novel','material'], novelSep:['novel','material'], novelTone:['novel','material'], novelShape:['novel','material'],
+    inkBleed:['inkBleed','glitch'], inkBleedSpread:'inkBleed', inkBleedFiber:'inkBleed', inkBleedEdge:'inkBleed', inkBleedNode:'inkBleed', inkBleedSeed:'inkBleed', inkBleedPaper:'inkBleed', hatch:'inkBleed', hatchDensity:'inkBleed', hatchFlow:'inkBleed', hatchLength:'inkBleed', hatchLayers:'inkBleed', hatchWobble:'inkBleed', hatchMix:'inkBleed', hatchAngle:'inkBleed', hatchInk:'inkBleed', hatchPaper:'inkBleed', hatchTex:'inkBleed', hatchTool:'inkBleed', hatchGrain:'inkBleed', hatchBreak:'inkBleed' },
+  // 欄をまとめたとき、移した先の欄に前からある同じキーの保存値は古い (Pattern を Glitch から分けたときの値)。印 (_regroup) の無い保存では読まない
+  POST_REGROUP: { glitch: ['slice','split','rings','ringsTwist','voxel'] },
+  // まとめて無くなった欄。保存値は引き継ぎ元として同期し続ける
+  POST_LEGACY_GROUPS: ['pattern', 'distortion', 'novel'],
   // 他欄から移したキーの旧保存値 (POST_KEY_FROM の値は欄名、または新しい順の欄名の配列)
   postKeyFromSaved(key){
     const from = this.POST_KEY_FROM[key]; if(!from) return undefined;
     for(const g of [].concat(from)){ const old = this.postGroupSaved(g); if(old && old[key] !== undefined) return old[key]; }
     return undefined;
   },
-  postGroupSaved(group){
-    try{ const d = JSON.parse(localStorage.getItem('vj.def.post.' + group) || 'null'); return (d && typeof d === 'object') ? this.migratePollockPost(d) : null; }
+  postGroupSaved(group){   // inkBleed = 旧 Ink Bleed 欄の保存 (vj.def.inkBleed)
+    try{ const d = JSON.parse(localStorage.getItem(group === 'inkBleed' ? 'vj.def.inkBleed' : 'vj.def.post.' + group) || 'null'); return (d && typeof d === 'object') ? this.migratePollockPost(d) : null; }
     catch(e){ return null; }
   },
   postDefaults(){
     const d = this.postFactoryDefaults();
     for(const group in this.POST_GROUPS){
-      const saved = this.postGroupSaved(group) || {};
+      const saved = this.postGroupSaved(group) || {}, stale = !saved._regroup && this.POST_REGROUP[group];
       for(const key of this.POST_GROUPS[group]){
-        let value = saved[key];
+        let value = stale && stale.includes(key) ? undefined : saved[key];
         if(value === undefined) value = this.postKeyFromSaved(key);
         if(value === undefined || typeof value !== typeof d[key]) continue;
         d[key] = value;
       }
     }
-    this._overlayInkBleed(d);
     return d;
-  },
-  // Ink Bleed 欄の保存 (vj.def.inkBleed) を d へ重ねる。amount (inkBleed) は旧 Glitch 欄の保存を引き継ぐ
-  _overlayInkBleed(d){
-    let saved; try{ saved = JSON.parse(localStorage.getItem('vj.def.inkBleed')); }catch(_){}
-    for(const key of this.INK_BLEED_KEYS){
-      let value = saved && saved[key];
-      if(value === undefined) value = this.postKeyFromSaved(key);
-      const fallback = d[key];
-      const valid = typeof fallback === 'number'
-        ? Number.isFinite(value) && value >= 0 && value <= ({ inkBleedSeed: 999, hatchLayers: 4 }[key] || 1)
-        : typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
-      if(valid) d[key] = (key === 'inkBleedSeed' || key === 'hatchLayers' || key === 'hatchTool') ? Math.round(value) : value;
-    }
   },
   // 効果の量 (メインのスライダー)。欄の Save では保存し (起動時・欄の Reset はその値)、R / Esc ではこれだけ 0 (FX オフ) にする。
   //   サブパラメータ・Color / Quality / Texture の調整・3D の設定 (Depth / Stretch / Zoom)・Drive・Sharpen / Crisp は R / Esc でも保存値へ
-  POST_AMOUNT_KEYS: new Set(['rain','sketch','boltz','sdfChrome','bleed','impasto','chrome','gloss','novel','pollockOn','pollock',
+  POST_AMOUNT_KEYS: new Set(['rain','sketch','boltz','sdfChrome','bleed','impasto','chrome','gloss','novel','pollock',
     'fx3dExtrude','fx3dPhoto','fx3dSlicer','fx3dLayer','fx3dDiorama','fx3dPoints','fx3dCubes','fx3dBlinds','fx3dTunnel','fx3dGlobe','fx3dGravity',
     'kaiser','kaiserOld','fx3dRoll','river','uzumaki','origami',
     'slice','split','rings','voxel','slitScan','barcode','glitchTrail','pix','chr','twist',
-    'mblur','glass','blm','shock','outline','dither','ringBlur','slit2','filmBlur',
+    'mblur','glass','blm','shock','glossSmooth','contourInk','outline','dither','ringBlur','slit2','filmBlur',
     'shake','specWarp','zoomPump','shatter','aPop','aScan','aRgb','aShock','aExplode','mosaic','gain','aStrobe','aShards','waveform','pixsort',
-    'fbAmount','fbAdd','fbMultiply','fbResidue','hatch','inkBleed','tone']),
+    'fbAmount','fbAdd','fbMultiply','fbResidue','hatch','inkBleed','tone','paletteAmt',
+    'fx3dFinishOutline','fx3dFinishShade','fx3dFinishAO','fx3dFinishFog','fx3dFinishRim','fx3dFinishSpec','fx3dFinishTint']),
   savePostGroupDefault(group){
     const keys = this.POST_GROUPS[group]; if(!keys) return;
+    if(this.slotView() && keys.some(k=>this.slotKeys().includes(k))){   // Slot A / B 選択中の Color / Novel・Tone 欄: 欄に出ているのはスロット別の値で、保存デフォルトには入らない
+      this._errorPopup(I18n.t("Slot A / B 選択中は、この欄の値 (スロット別の値) を保存できません。A+B を選んでから Save してください"));
+      return;
+    }
     const values = Object.assign({}, this.postGroupSaved(group));   // 他欄へ移したキーの旧保存値 (POST_KEY_FROM の引き継ぎ元) を消さない
+    const known = new Set(Object.values(this.POST_GROUPS).flat());
+    for(const k of Object.keys(values)) if(k !== '_regroup' && !known.has(k)) delete values[k];   // どの欄にも無いキー (欄の保存から外したスロット別の値 colA / colB など) の古い保存値は捨てる
     const rounded = this.paramValues('post', this.post);
     for(const k of keys) if(this.post[k] !== undefined) values[k] = this.post[k] = rounded[k];
+    if(this.POST_REGROUP[group]) values._regroup = 1;
     if(this._presetDefaults && this._presetDefaults.post){   // R / Esc / プリセット読込が戻す先 (起動時に取った値) も保存値へ
       for(const k of keys) if(this.post[k] !== undefined) this._presetDefaults.post[k] = JSON.parse(JSON.stringify(this.post[k]));
     }
@@ -15299,6 +17442,8 @@ const App = {
   resetPostGroupDefault(group){
     const keys = this.POST_GROUPS[group]; if(!keys) return;
     const d = this.postDefaults();
+    this._dropPostFades(keys);
+    if(this.stageActive()) this.stageClear(true, true);
     for(const k of keys){
       if(d[k] === undefined) continue;
       this.post[k] = d[k];
@@ -15311,26 +17456,30 @@ const App = {
     hueLive:1,   // Hue ライブ適用世代のマーカー (旧保存 = 焼き込み済みストップ との判別用)
     gamma:1.0, sat:1.0, hue:0.0, bri:0.0, con:1.0,
     vig:0.0, chr:0.0, pix:0.0, mir:0,
-    colorTemp:0.0, colorTint:0.0,
+    colorTemp:0.0, colorTint:0.0, colA:{}, colB:{},   // colA / colB = Slot A / B だけに掛ける Color 欄の値 (A / B を選んで触った値。無いキーは中立)
     mixHueRed:0.0, mixHueOrange:0.0, mixHueYellow:0.0, mixHueGreen:0.0, mixHueAqua:0.0, mixHueBlue:0.0, mixHuePurple:0.0, mixHueMagenta:0.0, mixSatRed:0.0, mixSatOrange:0.0, mixSatYellow:0.0, mixSatGreen:0.0, mixSatAqua:0.0, mixSatBlue:0.0, mixSatPurple:0.0, mixSatMagenta:0.0, mixLumRed:0.0, mixLumOrange:0.0, mixLumYellow:0.0, mixLumGreen:0.0, mixLumAqua:0.0, mixLumBlue:0.0, mixLumPurple:0.0, mixLumMagenta:0.0,
     scn:0.0, grn:0.0, pos:0.0, blm:0.0, inv:0,
-    twist:0.0, slice:0.0, sliceLine:0.5, sliceCount:0.5, sliceMove:0.5, sliceAngle:0, ringsLine:0.5, ringsCount:0.5, ringsTwist:0.5, ringsWobble:0.5, ringBlur:0.0, split:0.0, mosaic:0.0, shake:0.0, mblur:0.0, gain:0.0, slit2:0.0, slit2Invert:0.5, slit2Radius:0.5, filmBlur:0.0, glass:0.0, outline:0.0, voxel:0.0, rain:0.0, sketch:0.0, pixsort:0.0, rings:0.0, specWarp:0.0, zoomPump:0.0, shatter:0.0, aPop:0.0, aPopCount:12, aPopSize:60, aPopSides:2, aPopZoom:0.5, aPopLine:0.5, aPopShade:0.5, aPopSpin:0.5, pollockOn:0, pollockType:'gloss', pollock:0.0, pollockSize:0.5, pollockLength:0.5, pollockDensity:0.5, pollockDrops:0.5, pollockCurve:0.5, pollockLife:0.5, pollockRelief:0.5, fxaa:true, boltz:0.0, aScan:0.0, aRgb:0.0, aStrobe:0.0, aShock:0.0, aExplode:0.0, aShards:0.0, aShardsCount:12, aShardsSides:5, aShardsSize:0.5, aShardsHole:0.0, aShardsLine:0.3, aShardsMove:0.5, slitScan:0.0, slitCalm:0.5, palette:8, paletteAmt:0,
-    dither:0.0, origami:0.0, needleScatter:0.6, needleThick:0.0, needleLen:0.0, needleSides:5, kaiser:0.0, kaiserOld:0.0, kaiserFolds:1, kaiserSpeed:0.5, kaiserAngle:0.5, kaiserSpread:0.5, kaiserSoft:0, kaiserOldFolds:1, kaiserOldSpeed:0.5, kaiserOldAngle:0.5, kaiserOldSpread:0.5, kaiserOldCurve:0.5, kaiserOldTwist:0.5, kaiserOldCam:0.5, uzumaki:0.0, uzumakiCards:0.5, uzumakiTwist:0.5, uzumakiSpread:0.5, uzumakiDepth:0.5, uzumakiShrink:0.5, uzumakiCard:0.5, uzumakiSpin:0.5, uzumakiCam:0.5,
+    twist:0.0, slice:0.0, patLine:0.5, patVar:0.5, patCount:0.5, patMove:0.5, patAngle:0, ringsTwist:0.5, ringBlur:0.0, split:0.0, mosaic:0.0, shake:0.0, mblur:0.0, gain:0.0, slit2:0.0, slit2Invert:0.5, slit2Radius:0.5, filmBlur:0.0, glass:0.0, outline:0.0, voxel:0.0, rain:0.0, sketch:0.0, pixsort:0.0, rings:0.0, specWarp:0.0, zoomPump:0.0, shatter:0.0, aPop:0.0, aPopCount:12, aPopSize:60, aPopSides:2, aPopZoom:0.5, aPopLine:0.5, aPopShade:0.5, aPopSpin:0.5, aPopSizeVar:1, aPopSidesVar:0, pollockType:'gloss', pollock:0.0, pollockSize:0.5, pollockLength:0.5, pollockDensity:0.5, pollockDrops:0.5, pollockCurve:0.5, pollockLife:0.5, pollockRelief:0.5, fxaa:true, boltz:0.0, aScan:0.0, aRgb:0.0, aStrobe:0.0, aShock:0.0, aExplode:0.0, aShards:0.0, aShardsCount:12, aShardsSides:5, aShardsSize:0.5, aShardsHole:0.0, aShardsLine:0.3, aShardsMove:0.5, slitScan:0.0, slitCalm:0.5, palette:8, paletteAmt:0,
+    dither:0.0, origami:0.0, needleScatter:0.6, needleThick:0.0, needleLen:0.0, needleSides:5, needleShade:0.4, needleBevel:0.0, needleBevelWidth:0.5, needleBevelDepth:0.5, kaiser:0.0, kaiserOld:0.0, kaiserFolds:1, kaiserSpeed:0.5, kaiserAngle:0.5, kaiserSpread:0.5, kaiserSoft:0, kaiserOldFolds:1, kaiserOldSpeed:0.5, kaiserOldAngle:0.5, kaiserOldSpread:0.5, kaiserOldCurve:0.5, kaiserOldTwist:0.5, kaiserOldCam:0.5, uzumaki:0.0, uzumakiCards:0.5, uzumakiTwist:0.5, uzumakiSpread:0.5, uzumakiDepth:0.5, uzumakiSag:0.0, uzumakiSagCurve:0.3, uzumakiShrink:0.5, uzumakiCard:0.5, uzumakiSpin:0.5, uzumakiCam:0.5,
     fx3dPhoto:0.0, fx3dPhotoCount:24, fx3dPhotoCrop:70, fx3dPhotoCurl:0.65, fx3dPhotoCurlAxis:1, fx3dPhotoFlutter:0.4, fx3dPhotoCorner:0.45, fx3dPhotoSpin:0.35, fx3dSlicer:0.0, fx3dSlicerPieces:150, fx3dLayer:0.0, fx3dLayerCount:12, fx3dLayerSize:100, fx3dLayerEdge:0,
-    fx3dDiorama:0.0, fx3dDioramaLayers:8, fx3dDioramaSwing:0.5, fx3dDioramaSpeed:0.5, fx3dDioramaPan:0, fx3dDioramaTilt:0, fx3dDioramaZoom:0, fx3dPoints:0.0, fx3dPointsDensity:400, fx3dCubes:0.0, fx3dBlinds:0.0, fx3dBlindsCount:14, fx3dBlindsTwist:0.5, fx3dBlindsAngle:0.5, fx3dBlindsSpeed:0.5, fx3dBlindsWave:0.5, fx3dBlindsOpen:0.5, fx3dBlindsGap:0, fx3dBlindsRandom:0.5,
-    fx3dGravity:0.0, fx3dGravitySpin:0.5, fx3dGravityDepth:0.5, fx3dGravityFlip:0.5, fx3dGravityWave:0.5, fx3dGravityPoints:2, fx3dTunnel:0.0, fx3dTunnelSpeed:0.5, fx3dTunnelRadius:0.5, fx3dTunnelTwist:0.6, fx3dTunnelCurve:0.5, fx3dTunnelBump:0.4, fx3dTunnelPulse:0.4, fx3dTunnelTile:0.4, fx3dTunnelRound:0, fx3dTunnelSpin:0.5, fx3dTunnelFlip:0.5, fx3dTunnelBendX:0, fx3dTunnelBendY:0, fx3dTunnelFog:0.4, fx3dTunnelShine:0.5, fx3dTunnelEdge:0, fx3dTunnelTilt:0, fx3dTunnelPan:0, fx3dGlobe:0.0, fx3dGlobeDetail:64, fx3dExtrude:0.0, fx3dExtrudeDepth:0.5, fx3dExtrudeTilt:0.5, fx3dExtrudeSpin:0.3, fx3dExtrudeShade:0.5, fx3dExtrudeTwist:0.0, fx3dExtrudeRound:0.0, fx3dExtrudeMode:'flat', fx3dRoll:0.0, fx3dRollRadius:0.5, fx3dRollDepth:0.5, fx3dRollAngle:0, fx3dRollSpin:0.5, fx3dRollCurl:0.5, fx3dRollCam:0.5, fx3dAmount:1, fx3dDepth:0.5, fx3dStretchX:0, fx3dStretchY:0, fx3dStretchZ:0, fx3dZoom:0, fx3dScale:1, fx3dStack:'build', fx3dBg:'auto', fx3dPop:'back', fx3dTarget:'object', fx3dSlot:'both', fx3dMix:'front', fx3dOverscan:0,
+    fx3dDiorama:0.0, fx3dDioramaLayers:8, fx3dDioramaSwing:0.5, fx3dDioramaSpeed:0.5, fx3dDioramaPan:0, fx3dDioramaTilt:0, fx3dDioramaZoom:0, fx3dPoints:0.0, fx3dPointsDensity:400, fx3dCubes:0.0, fx3dCubesCount:1, fx3dCubesSpeed:0.5, fx3dCubesAxis:0.5, fx3dCubesDepth:0.5, fx3dCubesShrink:0.5, fx3dCubesPush:0.5, fx3dCubesEase:0.5, fx3dCubesGap:0, fx3dCubesMirror:0, fx3dBlinds:0.0, fx3dBlindsCount:14, fx3dBlindsTwist:0.5, fx3dBlindsAngle:0.5, fx3dBlindsSpeed:0.5, fx3dBlindsWave:0.5, fx3dBlindsOpen:0.5, fx3dBlindsGap:0, fx3dBlindsRandom:0.5,
+    fx3dGravity:0.0, fx3dGravitySpin:0.5, fx3dGravityDepth:0.5, fx3dGravityFlip:0.5, fx3dGravityWave:0.5, fx3dGravityPoints:2, fx3dTunnel:0.0, fx3dTunnelSpeed:0.5, fx3dTunnelRadius:0.5, fx3dTunnelTwist:0.6, fx3dTunnelCurve:0.5, fx3dTunnelBump:0.4, fx3dTunnelPulse:0.4, fx3dTunnelTile:0.4, fx3dTunnelRound:0, fx3dTunnelSpin:0.5, fx3dTunnelFlip:0.5, fx3dTunnelBendX:0, fx3dTunnelBendY:0, fx3dTunnelFog:0.4, fx3dTunnelShine:0.5, fx3dTunnelEdge:0, fx3dTunnelTilt:0, fx3dTunnelPan:0, fx3dGlobe:0.0, fx3dGlobeDetail:64, fx3dExtrude:0.0, fx3dExtrudeDepth:0.5, fx3dExtrudeTilt:0.5, fx3dExtrudeSpin:0.3, fx3dExtrudeShade:0.5, fx3dExtrudeTwist:0.0, fx3dExtrudeRound:0.0, fx3dExtrudeMode:'flat', fx3dRoll:0.0, fx3dRollRadius:0.5, fx3dRollAngle:0.9, fx3dRollRandom:0.5, fx3dRollBeats:1, fx3dRollEase:0.5, fx3dRollMode:'scroll', fx3dRollStep:'45', fx3dRollTight:0.5, fx3dRollSpin:0.5, fx3dRollTwist:0.5, fx3dRollTightVar:0, fx3dRollTwistVar:0, fx3dRollRadiusVar:0, fx3dAmount:1, fx3dDepth:0.5, fx3dStretchX:0, fx3dStretchY:0, fx3dStretchZ:0, fx3dZoom:0, fx3dScale:1, fx3dStack:'build', fx3dBg:'auto', fx3dPop:'back', fx3dTarget:'object', fx3dSlot:'both', fx3dMix:'front', fx3dOverscan:0, fx3dFinishOutline:0, fx3dFinishOutlineWidth:0.3, fx3dFinishOutlineColor:'#000000', fx3dFinishShade:0, fx3dFinishLightX:-0.5, fx3dFinishLightY:0.6, fx3dFinishAO:0, fx3dFinishFog:0, fx3dFinishFogColor:'#000000', fx3dFinishFogNear:0.5, fx3dFinishRim:0, fx3dFinishSpec:0, fx3dFinishTint:0, fx3dFinishTintColor:'#ff8040',
     inkBleed:0, inkBleedSpread:0.5, inkBleedFiber:0.5, inkBleedEdge:0.4, inkBleedNode:0.5, inkBleedSeed:1, inkBleedPaper:'#ffffff',
+    ...TonePatterns.defaults,
     tone:0, toneType:0, toneCell:6, toneAngle:0, toneThreshold:0, toneContrast:0, toneLevels:2, toneInk:'#000000', tonePaper:'#ffffff', toneMix:0,
     hatch:0, hatchDensity:0.5, hatchFlow:0.8, hatchLength:0.5, hatchLayers:3, hatchWobble:0.3, hatchMix:0, hatchAngle:0.25, hatchInk:'#1e1e1e', hatchPaper:'#f2eee4', hatchTex:0, hatchTool:0, hatchGrain:0.5, hatchBreak:0.3,
-    sdfChrome:0.0, river:0.0, riverTwist:0.5, riverSpeed:0.5, riverWidth:0.5, riverFlow:0.5, riverLight:0.5, riverFog:0.5, riverSway:0.5,  bleed:0.0, impasto:0.0, chrome:0.0, chromeBump:0.5, chromeEdge:0.5, chromeCon:0.5, chromeTint:0.35, chromeSpec:0.5, chromeSharp:0.5, chromeRim:0.5, chromeLight:0.5, chromeObj:1, sdfChromeObj:1, bleedObj:1, impastoObj:1, glossObj:1, gloss:0.0, glossBump:0.5, glossSharp:0.6, glossShine:0.6, glossWet:0.4, glossLight:0.3, novel:0.0, novelSize:0.35, novelThresh:0.25, novelColor:0.6, novelFlow:0.3, novelBg:0.0, novelTate:1, novelDepth:0.5, novelTrack:0.2, novelLead:0.2, novelSwitch:0, novelCluster:0.5, novelGrid:1, novelVary:0.5, novelSep:0, novelTone:0.7, novelShape:0.6, barcode:0.0,
+    sdfChrome:0.0, river:0.0, riverTwist:0.5, riverSpeed:0.5, riverWidth:0.5, riverFlow:0.5, riverLight:0.5, riverFog:0.5, riverSway:0.5,  bleed:0.0, impasto:0.0, chrome:0.0, chromeBump:0.5, chromeEdge:0.5, chromeCon:0.5, chromeTint:0.35, chromeSpec:0.5, chromeSharp:0.5, chromeRim:0.5, chromeLight:0.5, chromeObj:1, sdfChromeObj:1, bleedObj:1, impastoObj:1, glossObj:1, boltzObj:1, gloss:0.0, glossBump:0.5, glossSharp:0.6, glossShine:0.6, glossWet:0.4, glossLight:0.3, novel:0.0, novelSize:0.35, novelThresh:0.25, novelColor:0.6, novelFlow:0.3, novelBg:0.0, novelTate:1, novelDepth:0.5, novelTrack:0.2, novelLead:0.2, novelSwitch:0, novelCluster:0.5, novelGrid:1, novelVary:0.5, novelSep:0, novelTone:0.7, novelShape:0.6, barcode:0.0,
     waveform:0.0, waveformAmp:0.0, waveformCount:32, waveformCountVar:0.0, waveformWidth:1.0, waveformWidthVar:0.55,
     audioFx:0.0, audioFxAttack:0.6,   // Audio → Post FX 全般の変調量 / 打点(1)〜持続(0)
-    audioFxRelease:0.28,              // 打点で跳ねたあと戻るまでの秒数
+    audioFxRelease:0.3,              // 打点で跳ねたあと戻るまでの秒数
     fbAdd:0.0, fbMultiply:0.0, fbZoom:0.0, fbRot:0.0, glitchTrail:0.0, glitchTrailType:'mondrian',
+    novelText:'', // Novel の本文: '' = C007 の本文 (NovelTerminal.PARAS0) / 共有の本文 (VJ_TEXTS のキー)
+    novelFont:'', // Novel の書体: '' = 既定の明朝 / MT_FONTS の名前
     ...fbDefault, fbAdd:0, fbMultiply:0, fbResidue:0,
     clarity:0.0, denoise:0.0, deband:0.0, vibrance:0.0,
     texNoise:0, texNoiseScale:8,
     unsharp:0, unsharpRadius:1.0, sharpen:0, crisp:0, shock:0,
+    glossSmooth:0, glossSmoothRadius:0.5, glossSmoothSheen:0.65, contourInk:0, contourInkWidth:0.35, contourInkThreshold:0.35, contourInkColor:'#000000',
     gradMix:0.0, gradA:[0.8,0.8,0.8], gradB:[0.247,0,1], gradStops:null, cosGrad:0.0, cosPalette:0,
     audioTarget:'manual', // Audio Detect の対象: manual / kick / snare / hat / drum / bass / vocal / genre presets
     audioGain:0.5, // 音声検知の感度(FFT入力倍率)。大きいほど小音量でも反応(energy/onset/hit/uFFT 全体に効く)
@@ -15342,6 +17491,7 @@ const App = {
   paused:false,
 
   async init(){
+    if(Prefs._urlUser != null){ const u = Prefs._urlUser; Prefs._urlUser = null; if(await this.settleDefs()) Prefs.switchUser(u); }   // ?user= (送っていない保存があったとき)
     // 深度を出す Code エンジンの Params の 3D Mode (P.depth3D、既定 ON)。状態の復元・工場出荷値の取り込みより先に入れておく
     for(const kind in GL.KIND_DEPTH){
       const eng = GL.KIND_DEPTH[kind]();
@@ -15357,6 +17507,7 @@ const App = {
     LOAD('Initializing GPU…', 8);
     Diag.init();
     if(!GL.init()) return;
+    if(typeof Fx3d !== 'undefined') Fx3d.warmup();
     LOAD('Initializing engines…', 18);
     // Overlay エンジンを起動時に初期化 (Post FX 後段で重ね描き)
     if(typeof Overlay !== 'undefined') Overlay.init(GL.gl);
@@ -15389,13 +17540,18 @@ const App = {
     PRESETS.push({ name:'★ CHROME TYPE (有機 3D 文字)', kind:'chrometype', ch:[], src:'' });
     PRESETS.push({ name:'★ GLITCH TYPE (Swiss)', kind:'glitchtype', ch:[], src:'' });
     PRESETS.push({ name:'★ Image Construct', kind:'imgconstruct', ch:[], src:'' });
+    if(typeof SvgVertex !== 'undefined') PRESETS.push({ name:'★ SVG VERTEX (頂点の翼)', kind:'svgvertex', ch:[], src:'' });   // 頂点データ (mode/svgvertex/) は公開版 gara に無いので、エンジンがあるときだけ
+    if(typeof SymType !== 'undefined') PRESETS.push({ name:'★ SYM TYPE (Mandala Frame)', kind:'symtype', ch:[], src:'' });   // 公開版 gara には無い (mode/symtype.js を同期しない)。末尾に足して既存の C 番号をずらさない
+    if(typeof SymType !== 'undefined') PRESETS.push({ name:'★ JED TYPE', kind:'symjed', ch:[], src:'' });   // 宇宙図 (杉浦康平風) と版面 (戸田ツトム風)。SYM TYPE と同じく公開版 gara には無い
+    if(typeof PhotoShards !== 'undefined') PRESETS.push({ name:'★ PHOTO SHARDS (舞う写真の破片)', kind:'photoshards', ch:[], src:'' });   // S134 の 3D 版。末尾に足して既存の C 番号をずらさない
     LOAD('Loading settings…', 28);
+    // 初めて開いた端末 (ブラウザ・アプリ) は、保存先を決めるために User を選ばせる (付け忘れて永良さんの保存値を上書きしないように)
+    if(Prefs.userUnset()) await this._askUser();
     // サーバー共通の既定値 (defaults.json) を localStorage より先に適用
     await this.applyServerDefaults();
     // 保存デフォルト (vj.def.*) をサーバーから同期 (別端末でも同じデフォルトになる)
     await this._loadServerDefs();
     await this._loadShaderSids();   // S 番号の登録簿 (最初の採番 = UI.init より先に)
-    this.applyInkBleedDefault(true);
     // プリセットで欠落している項目を戻す基準を、保存状態の復元前に確定する。
     this._capturePresetDefaults();
     // 前回起動でコンテキストロスト(GPU過負荷)が起きていたらセーフモードで起動
@@ -15418,6 +17574,7 @@ const App = {
     MIDI.init();
     this._audioAutoStart();
     this.applyHideCursor();
+    this.applyDeleteMode();
     this.applyWakeLock();
     document.addEventListener('fullscreenchange', ()=>this.applyHideCursor());
     document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState === 'visible') this.applyWakeLock(); });
@@ -15476,6 +17633,7 @@ const App = {
     });
     requestAnimationFrame(()=>this.tick());
     this.bindGlobal();
+    setTimeout(()=>{ this._presetPrecompileReady = true; this._queuePresetPrecompile(); }, 4000);
     this._autosaveStart();   // 状態の自動保存 (定期 + 終了時)
     // 1 フレーム待ってから (canvas が初回描画されてから) Projector 再アタッチを試す。
     // クラッシュ復旧のリロード直後は Projector 窓の再生成が間に合わないことがあるので、
@@ -15775,6 +17933,7 @@ ${outBlock}
 
   // C キーとクイック行の Clear: 描画系のリセットを集約 + 初期フレームに戻す(shader / mode / 動画)
   resetDraw(){
+    if(this.liveLocked('Clear')) return;
     // リセットの飛びを緩めるため、プリセット扱いで視覚トランジションを掛ける
     if(typeof GL !== 'undefined' && GL.startPresetTrans) GL.startPresetTrans(this.transBeats||0, this.transStyle||0);
     const parts = [];
@@ -15805,6 +17964,7 @@ ${outBlock}
     if(typeof BShift!=='undefined' && BShift.instances.imgconstruct) BShift.instances.imgconstruct.clear();
     if(typeof Fude!=='undefined' && Fude.initialized) Fude.restart();   // 書き順を一画目へ
     if(typeof GlitchType!=='undefined' && GlitchType.initialized && GlitchType.restart) GlitchType.restart();
+    if(typeof SymTypeKinds!=='undefined') for(const k in SymTypeKinds) if(SymTypeKinds[k].initialized) SymTypeKinds[k].restart();   // 打ち直し (全部の字を消して頭から)
     if(typeof GrayScott!=='undefined' && GrayScott.initialized && GrayScott.reseed) GrayScott.reseed();
     if(typeof Ugomeki!=='undefined' && Ugomeki.initialized && Ugomeki.reseed){ Ugomeki.reseed(); Ugomeki._typeT = 0; Ugomeki._mdStartBeat = null; }   // 文字ごとの揺れを再ランダム化＋書き出しを先頭へ
     if(typeof TextDeform!=='undefined' && TextDeform.initialized){   // 変形を全解除して組版し直し(初期フレーム)
@@ -15834,11 +17994,24 @@ ${outBlock}
     toast(parts.length ? `Reset: ${parts.join(' / ')}` : 'Nothing to reset');
   },
 
+  // A+B の間に止める Params の欄 (style.css の body.slot-both と同じ範囲)
+  SLOT_BOTH_SEL:'.pane[data-pane="mix"] .section[class*="-mode"], #shaderParamsSec, .sparam-block, #pinnedParamsSec, #pinnedEngSec',
   bindGlobal(){
+    // CSS の pointer-events だけではキーボード (Tab で入って Enter / Space / 矢印 / 文字) で操作できるので、A+B の間は止める
+    const slotBothKeyGuard = (e, quiet)=>{
+      if(!this.slotBoth || e.ctrlKey || e.metaKey || e.altKey || /^(Tab|Shift|Escape|Control|Alt|Meta)$/.test(e.key)) return;
+      const t = e.target;
+      if(!t || !t.closest || !t.closest(this.SLOT_BOTH_SEL)) return;
+      e.preventDefault();
+      if(!quiet && !/^[abcxABCX]$/.test(e.key)) this.slotBothBlocked();
+    };
+    window.addEventListener('keydown', e=>slotBothKeyGuard(e, false), true);
+    window.addEventListener('keyup', e=>slotBothKeyGuard(e, true), true);
     window.addEventListener('keydown', e=>{
       // Shift 単押し検出: Shift の down〜up の間に他のキー/クリックが無ければ keyup で発火
       if(e.key === 'Shift'){ if(!e.repeat) this._shiftSolo = true; }
       else this._shiftSolo = false;
+      if(e.key === 'Alt') this.altHeld = true;
       // Tab: パネルのタブを Preset → Visual → Params → … の順に送る (Shift+Tab で逆順)。
       // 他要素へのタブ送りは無効化。検索バーへのフォーカスは Enter に割り当てている。
       if(e.key === 'Tab'){
@@ -15893,6 +18066,7 @@ ${outBlock}
       // Enter: 表示中のパネルの検索バーへフォーカス (再度 Enter または Esc 相当で blur)。
       //   Manga のマシンガン配置 (handleVisualKey('Enter')) は、アクティブスロットが
       //   manga のときだけ従来どおり Enter で撃てるようにしておく。
+      if(e.key === 'Enter' && !e.ctrlKey && !e.metaKey && this.stageActive()){ e.preventDefault(); this.stageApply(); return; }   // Enter: FX の仮置きをまとめて確定
       if(e.key === 'Enter' && !e.ctrlKey && !e.metaKey){
         e.preventDefault();
         const slot = (typeof GL !== 'undefined' && GL.slots) ? GL.slots[this.activeSlot] : null;
@@ -15918,8 +18092,10 @@ ${outBlock}
       if(e.key === 'Backspace' && !e.ctrlKey && !e.metaKey){
         e.preventDefault();
         if(!e.repeat){
-          // Backspace = アクティブスロットを「なし(透明)」に / Shift+Backspace = 従来の Visual ごとの操作
+          // Backspace = アクティブスロットを「なし(透明)」に (A+B 選択中は IMAGON / Manga のクリア + Pan/Zoom リセット) / Shift+Backspace = 従来の Visual ごとの操作
           if(e.shiftKey) this.handleVisualKey('Backspace');
+          else if(this.stageClear()){}   // FX の仮置きがあれば、それを破棄するだけ
+          else if(this.slotBoth) this.resetDraw();
           else this.clearActiveSlot();
         }
         this._undoSchedule();
@@ -15930,7 +18106,7 @@ ${outBlock}
         if(e.key === 'ArrowUp'){   if(!e.repeat) this.stepBeatScale(1);  e.preventDefault(); return; }  // beat scale up
         if(e.key === 'ArrowDown'){ if(!e.repeat) this.stepBeatScale(-1); e.preventDefault(); return; }  // beat scale down
         // アクティブスロットが image のときは ←→ をそのスロットの画像送りに割り当てる (timeDir は変えない)
-        if((e.key === 'ArrowLeft' || e.key === 'ArrowRight')
+        if((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !this.slotBoth
            && GL.slots[this.activeSlot] && GL.slots[this.activeSlot].kind === 'image'
            && typeof ImageMode !== 'undefined' && ImageMode.initialized){
           ImageMode.advance(e.key === 'ArrowLeft' ? -1 : 1, this.activeSlot);
@@ -15947,14 +18123,15 @@ ${outBlock}
           else { const nm = this.nextRandomMd(); if(typeof nm === 'string') toast('md: '+nm); else if(!nm) { this.timeDir = 1; toast('▶ Forward'); } }
         }  e.preventDefault(); return; }  // 逆再生中=順再生へ / md系=次のランダムmd / それ以外=順再生
         // < / > : ズーム (単独タップ=ズーム / 高速ダブルタップ=×1 リセット / 長押し=連続ズーム)
+        if((e.code === 'Comma' || e.code === 'Period') && this.slotBothBlocked()){ e.preventDefault(); return; }   // ズームは activeSlot へ効くので A+B の間は止める
         if(e.code === 'Comma'){  if(e.repeat) this.onZoomKeyDown('out'); else this.zoomTap('out'); e.preventDefault(); return; }
         if(e.code === 'Period'){ if(e.repeat) this.onZoomKeyDown('in');  else this.zoomTap('in');  e.preventDefault(); return; }
       }
       const k = e.key.toLowerCase();
-      if(k==='f' && e.shiftKey){ this.toggleFullscreen(); }                       // Shift+F = フルスクリーン
-      else if(k==='f'){ if(!e.repeat) this.cycleAudioDirMode(); }                 // F = Audio Direction 切替 (flip → flipAcc → off)
-      else if(k===' '){ e.preventDefault(); this.toggleDrawFreeze(); }   // Space = Draw フリーズ (シェーダ類の時間更新 ON/OFF)
-      else if(k==='t'){ BPM.tap(); }
+      if(k==='f' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey){ this.toggleFullscreen(); }                       // Shift+F = フルスクリーン
+      else if(k==='f' && !e.metaKey && !e.ctrlKey && !e.altKey){ if(!e.repeat) this.cycleAudioDirMode(); }                 // F = Audio Direction 切替 (flip → flipAcc → off)
+      else if(k===' ' && !e.metaKey && !e.ctrlKey && !e.altKey){ e.preventDefault(); this.toggleDrawFreeze(); }   // Space = Draw フリーズ (シェーダ類の時間更新 ON/OFF)
+      else if(k==='t' && !e.metaKey && !e.ctrlKey && !e.altKey){ BPM.tap(); }
       // 録画 = Cmd/Ctrl+R / スクショ = Cmd/Ctrl+S
       else if(k==='r' && (e.metaKey||e.ctrlKey) && !e.altKey && !e.shiftKey){
         e.preventDefault();   // ブラウザのリロードを抑止
@@ -15968,23 +18145,14 @@ ${outBlock}
         e.preventDefault();   // ブラウザの保存ダイアログを抑止
         if(!e.repeat) GL.screenshot();
       }
+      // Cmd / Ctrl / Option 付きの一文字キーは OS・ブラウザに任せる (Cmd+C でスロット選択が変わるなどを防ぐ)
+      else if((e.metaKey || e.ctrlKey || e.altKey) && k !== 'enter' && k !== 's' && e.key !== 'Escape'){}
       else if(k==='d'){ App.toggleBeatMode(); }   // D = beat ↔ drone トグル
       else if(k==='['){ e.preventDefault(); if(!e.repeat) this.toggleSlotVisible('A'); }
       else if(k===']'){ e.preventDefault(); if(!e.repeat) this.toggleSlotVisible('B'); }
       else if(k==='\\'){ this.flipCrossfade(); }
-      else if(k==='a'){
-        // A: Auto Map をアクティブスロットへ適用 (A なら A ← B の -1.0 / B なら B ← A の +1.0)。
-        //    同じ向きで既に効いていればもう一度 A で 0 に戻す。
-        const amt = (this.activeSlot === 'B') ? 1.0 : -1.0;
-        this.post.palette = 8;
-        const nextAmt = ((this.post.paletteAmt || 0) === amt) ? 0 : amt;
-        // Auto Map はプリセット扱い: Preset only でも Param Fade を効かせる
-        this.fadePostNum('paletteAmt', nextAmt, this._fadeSec());
-        if(UI.refreshPost) UI.refreshPost();
-        toast(nextAmt
-          ? ('Auto Map ' + (amt > 0 ? '+1.0 (B ← A)' : '-1.0 (A ← B)'))
-          : 'Auto Map OFF');
-      }
+      else if(k==='a' || k==='b'){ this.selectSlot(k.toUpperCase()); toast('Slot ' + k.toUpperCase()); }   // A / B: そのスロットを選択
+      else if(k==='c'){ this.selectSlot('AB'); toast('Slot A+B'); }   // C: A+B を選択 (FX を両方へ)
       else if(k==='p'){ this.toggleMixPreviews(); }   // P: Grad / Blend プレビューの表示トグル (重いとき用)
       else if(e.key === 'Escape'){
         // Esc: 全スロットを「なし(透明)」にし、各パラメータを保存値/初期値へリセットする。
@@ -16011,41 +18179,43 @@ ${outBlock}
         }
       }
       else if(k==='x'){
-        if(e.shiftKey){ this.swapSlots(); }   // Shift+X: Slot A ⇄ B 交換(シェーダだけ入れ替え/値は維持)
-        else { this.activeSlot = (this.activeSlot==='A') ? 'B' : 'A'; UI.refreshSlot(); toast('Slot '+this.activeSlot); }  // X: 選択スロット切替
+        if(e.shiftKey){ this.swapSlots(); }   // Shift+X: Slot A ⇄ B 交換 (絵と、スロットに掛けた FX を入れ替え。Mix の値は維持)
+        else { this.selectSlot(this.activeSlot === 'A' ? 'B' : 'A'); toast('Slot '+this.activeSlot); }  // X: 選択スロット切替
       }
       else if(k==='m'){   // M: iMouse を拾う/拾わないをトグル(拾う間はアクティブスロットのみ反映)
         this.mouseCapture = !this.mouseCapture;
         toast('iMouse: ' + (this.mouseCapture ? I18n.t("ON (マウスで操作)") : I18n.t("OFF (凍結)")));
       }
-      else if(k==='c'){ this.resetDraw(); }
       else if(k==='-'){
         // -: Gradient Map を反転(+↔-)。OFF のときは反転(−)で ON (Param Fade 対応: 0 を通って反転)
-        const cur = this.post.gradMix || 0;
-        const wasOff = Math.abs(cur) <= 0.0001;
-        const next = wasOff ? -1.0 : -cur;
-        // OFF(通常色/_activeGradPreset===9) から ON にする場合は「通常色」状態を解除しておく (UI ハイライト用)。
-        if(wasOff) this._activeGradPreset = -1;
-        this.fadePostNum('gradMix', next);
+        const next = this.slotFx(()=>{
+          const cur = this.post.gradMix || 0;
+          const wasOff = Math.abs(cur) <= 0.0001;
+          const next = wasOff ? -1.0 : -cur;
+          // OFF(通常色/_activeGradPreset===9) から ON にする場合は「通常色」状態を解除しておく (UI ハイライト用)。
+          if(wasOff && this.slotBoth) this._activeGradPreset = -1;
+          this.fadePostNum('gradMix', next);
+          return next;
+        });
         if(UI.refreshPost) UI.refreshPost();
-        toast('Grad Map ' + (next < 0 ? I18n.t("反転 (−)") : I18n.t("通常 (+)")));
+        toast('Grad Map ' + (next < 0 ? I18n.t("反転 (−)") : I18n.t("通常 (+)")) + (this.slotBoth ? '' : ' (Slot ' + this.activeSlot + ')'));
       }
       else if(k==='i'){
         // I: Invert トグル。瞬間切替にせず、Param Fade 拍数(0 なら即時)でなめらかに ON/OFF する。
-        const next = ((this.post.inv || 0) > 0.5) ? 0 : 1;
-        this.fadePostNum('inv', next, this._fadeSecLive());
-        const cb = document.getElementById('pxInv'); if(cb) cb.checked = (next > 0.5);
+        const next = this.slotFx(()=>{ const next = ((this.post.inv || 0) > 0.5) ? 0 : 1; this.fadePostNum('inv', next, this._fadeSecLive()); return next; });
         if(UI.refreshPost) UI.refreshPost();
-        toast('Invert: ' + (next > 0.5 ? 'ON' : 'OFF') + (this._fadeSecLive() > 0.01 ? ' (fade)' : ''));
+        toast('Invert: ' + (next > 0.5 ? 'ON' : 'OFF') + (this.slotBoth ? (this._fadeSecLive() > 0.01 ? ' (fade)' : '') : ' (Slot ' + this.activeSlot + ')'));
       }
       else if(k==='u'){
         // U: 色相反転(+180°)。hue は 1.0=180° なので +1.0。周期は 2.0(全周)。2回で元へ。
         // 瞬間切替にせず、Param Fade 拍数(0 なら即時)でなめらかに回す。
-        let h = (this.post.hue || 0) + 1.0;
-        h = ((h + 1.0) % 2.0 + 2.0) % 2.0 - 1.0;   // [-1,1) に折り返し
-        this.fadePostNum('hue', h, this._fadeSecLive());
+        this.slotFx(()=>{
+          let h = (this.post.hue || 0) + 1.0;
+          h = ((h + 1.0) % 2.0 + 2.0) % 2.0 - 1.0;   // [-1,1) に折り返し
+          this.fadePostNum('hue', h, this._fadeSecLive());
+        });
         if(UI.refreshPost) UI.refreshPost();
-        toast(I18n.t("色相反転 (+180°)") + (this._fadeSecLive() > 0.01 ? ' (fade)' : ''));
+        toast(I18n.t("色相反転 (+180°)") + (this.slotBoth ? (this._fadeSecLive() > 0.01 ? ' (fade)' : '') : ' (Slot ' + this.activeSlot + ')'));
       }
       else if(/^Digit[0-9]$/.test(e.code)){
         // 1〜9 / 0 = Grad Preset 切替 (1→0番目 .. 9→8番目 / 0→9番目)
@@ -16060,26 +18230,47 @@ ${outBlock}
       // 状態の手動保存は Cmd/Ctrl+Shift+S へ退避 (Cmd+S はスクリーンショットに割当)。
       // 3秒ごとの自動保存 (Settings の Restore) もあるため、通常は使わなくてよい。
       else if((e.ctrlKey||e.metaKey) && e.shiftKey && k==='s'){ e.preventDefault(); this.saveLocal(); toast('Saved'); }
-      this._undoSchedule();   // ホットキー操作後に状態をスナップショット(変化があれば履歴に積む)
+      if(!/^(Meta|Control|Shift|Alt)$/.test(e.key)) this._undoSchedule();   // ホットキー操作後に状態をスナップショット(変化があれば履歴に積む)。修飾キーだけでは操作に数えない
     });
 
     // Undo 用: UI 操作(スライダー/セレクト/チェックボックス等)もスナップショット対象
-    document.addEventListener('input',  ()=>{ this._undoSchedule(); }, true);
+    // 欄の操作は確定した時点 (change = スライダーを離した・色のピッカーを閉じた・カラーコードや数値を Enter / 欄を離れて確定した) に 1 段だけ積む。
+    //   途中 (input) では積まない (手探りの途中で何度も手が止まると、そのたびに段が増えるため)
     document.addEventListener('change', ()=>{ this._undoSchedule(); }, true);
-    // Undo 用: input/change を経由しない変更 (MIDI / プレビューバークリック / Param Fade 等) も
-    // 拾えるよう、状態を監視して「変化が止まって1周期経ったら」1回だけ履歴に積む。
-    // 動き続ける値 (Auto Crossfade 等) は安定しないので積まれない = スパムしない。
+    // マウスのボタンを押している間は積まず、離した時点で 1 段積む (離すたびに別の段。同じ項目でもまとめない)
+    // 手の操作の始まり (ハンドラが値を書く前) で基準を取り直し、その操作だけを 1 段に積む (_undoOpStart)。
+    //   戻る / 進むそのもの (ボタン・Cmd+Z / Y と、その前に押す修飾キー) は操作に数えない
+    const undoBtn = e=>!!(e.target && e.target.closest && e.target.closest('#qUndo,#qRedo'));
+    document.addEventListener('pointerdown', (e)=>{
+      if(undoBtn(e)) return;
+      this._undoOpStart();
+      if(e.button === 0 || e.button === 2) this._undoPointer = true;
+    }, true);
+    const release = ()=>{ if(!this._undoPointer) return; this._undoPointer = false; this._undoBoundary = true; this._undoSchedule(60); };
+    document.addEventListener('pointerup', release, true);
+    document.addEventListener('pointercancel', release, true);
+    window.addEventListener('blur', release);
+    window.addEventListener('keydown', e=>{ if(!/^(Meta|Control|Shift|Alt)$/.test(e.key) && !((e.metaKey || e.ctrlKey) && /^[zy]$/i.test(e.key))) this._undoOpStart(); }, true);
+    // 操作 (_undoSchedule) を経ずに動いた分は、操作ではなく自分で動いた値 (Look Auto・Text Random・読み込みの遅れた結果など)。
+    // 段に積むと Redo が消え、Undo がその 1 つを戻すだけになるので、落ち着いた所で基準へ取り込むだけにする。Undo 直後の取り込みもここで締める
     setInterval(()=>{
       if(this._undoBusy || this._undoTimer) return;   // 明示的スケジュール進行中はそちらに任せる
-      if((this._paramFades && this._paramFades.length) || this._gradFade) return;   // フェード中の中間値は記録しない
+      if(this._undoWaiting()) return;   // フェード中・コンパイル待ちの中間値は記録しない
       const cur = this._undoSnap();
       if(cur === null) return;
       if(cur !== this._undoWatchSig){ this._undoWatchSig = cur; return; }   // まだ動いている → 安定待ち
-      if(cur !== this._undoLast) this._undoCommit();
+      if(this._undoPointer) return;
+      this._undoLast = cur; this._undoAdopt = false;
     }, 500);
 
     // keyup: 全シェーダ共通 pan/zoom + Manga burst
+    window.addEventListener('blur', ()=>{
+      this.altHeld = false;
+      for(const d in this._panKey) this.onPanKeyUp(d);   // フォーカスを失うと keyup が来ないので押下中のパン / ズームを解除
+      for(const d in this._zoomKey) this.onZoomKeyUp(d);
+    });
     window.addEventListener('keyup', e=>{
+      if(e.key === 'Alt') this.altHeld = false;
       // Shift 単押し = 旧 Backspace の Visual ごとの操作 (CYBER UI 背景切替 / INKELLY 黒背景 /
       // SHELF Dark / TYPE 組方向 など)。Shift+他キーの組み合わせでは発火しない。
       if(e.key === 'Shift'){
@@ -16107,249 +18298,51 @@ ${outBlock}
     // ドラッグパン状態
     let _panDrag = null; // {sx, sy, baseX, baseY}
     const isPanDragEvent = (e)=>{
-      // 中ボタン / 右ボタン / Cmd+左ドラッグ (Alt+左 はスポイトに使うのでパンには使わない)
+      // 中ボタン / 右ボタン / Cmd+左ドラッグ (Alt+左 は FX の仮置き・タイルの Grad 生成に使うのでパンには使わない)
       return e.button === 1 || e.button === 2 || (e.button === 0 && e.metaKey && !e.altKey);
     };
-    // ── Option キー: カラーサークル (短押し) と スポイト (長押し) ──
-    //   短押し (350ms 未満で離す) → カーソル位置にカラーサークル (色相×彩度の円盤 + 明度バー) を表示。
-    //     円盤・バーをクリック / ドラッグで背景色をライブ変更。カーソルが一定範囲の外へ出る / もう一度 Option /
-    //     Esc / サークル外のクリックで消える。
-    //   長押し (350ms 以上) → 押している間スポイト: カーソルがスポイトになり、ポインタ下の色を円で表示しながら
-    //     ライブで背景色へ入れる (プレビュー)。クリックで確定 (ボタンを押したまま動かせば追従し、離した位置で確定)。
-    //     Option を押している間は何度でも拾い直せる。一度も確定せずに Option を離すと元の色に戻る。拾う元: ステージ = 最終出力 / A・B タイル = タイルの画 /
-    //     カラーピッカー = その値 / 他の UI = 要素の背景色 (透明な所は下へ透過)。
-    //   入れる先の優先順: アクティブスロットのシェーダの uBgColor → エンジン (transflock / liquidpeel /
-    //   windflock 等) の Paper → Slot A 背景色 (Mix パネル)。
-    const eyeCursor = (()=>{
-      const svg = "<svg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 22 22'>"
-        + "<path d='M3 19 L10 12' stroke='#000' stroke-width='4.4' stroke-linecap='round'/>"
-        + "<path d='M3 19 L10 12' stroke='#fff' stroke-width='2.2' stroke-linecap='round'/>"
-        + "<path d='M9 9 L13 13 L17 9 A2.8 2.8 0 0 0 13 5 Z' fill='#fff' stroke='#000' stroke-width='1.2' stroke-linejoin='round'/>"
-        + "<circle cx='3' cy='19' r='1.6' fill='#000'/><circle cx='3' cy='19' r='0.9' fill='#fff'/>"
-        + "</svg>";
-      return "url(\"data:image/svg+xml;utf8," + encodeURIComponent(svg) + "\") 3 19, crosshair";
-    })();
-    { const st = document.createElement('style');
-      st.textContent = 'body.vjEyedrop, body.vjEyedrop *{cursor:' + eyeCursor + ' !important}';
-      document.head.appendChild(st); }
-    const clamp01 = (v)=>Math.max(0, Math.min(1, v));
-    const toHexRgb = (rgb)=>'#' + rgb.map(v=>Math.round(clamp01(v)*255).toString(16).padStart(2,'0')).join('');
-    const hsv2rgb = (h, s, v)=>{
-      const i = Math.floor(h*6), f = h*6 - i, p = v*(1 - s), q = v*(1 - f*s), t = v*(1 - (1 - f)*s);
-      switch(((i % 6) + 6) % 6){ case 0: return [v,t,p]; case 1: return [q,v,p]; case 2: return [p,v,t]; case 3: return [p,q,v]; case 4: return [t,p,v]; default: return [v,p,q]; }
+    // Visual / Preset タブのタイル上では Option+クリック = そのタイルの絵から Grad Map を生成
+    //   押した要素 (e.target) から引き、無ければ位置で引く。
+    //   mousedown が来ない場合 (pointerdown で既定の動作が止められると mousedown は出ないが click は出る) も、click で拾って読み込みを止める
+    const TILE_SEL = '#thumbGrid .thumb-tile, #presetList .thumb-tile, #imageFolderGrid .thumb-tile';
+    const visTileOf = (e)=>{
+      const t = e.target && e.target.closest ? e.target.closest(TILE_SEL) : null;
+      if(t) return t;
+      const el = document.elementFromPoint(e.clientX, e.clientY); return el && el.closest ? el.closest(TILE_SEL) : null;
     };
-    const rgb2hsv = (r, g, b)=>{
-      const mx = Math.max(r,g,b), mn = Math.min(r,g,b), d = mx - mn; let h = 0;
-      if(d > 1e-6){ if(mx === r) h = ((g - b)/d) % 6; else if(mx === g) h = (b - r)/d + 2; else h = (r - g)/d + 4; h /= 6; if(h < 0) h += 1; }
-      return [h, mx > 1e-6 ? d/mx : 0, mx];
+    const optHeld = (e)=> !!e.altKey;   // App.altHeld は離した知らせを取りこぼすと押しっぱなしに残るので使わない (ふつうのクリックで読み込めなくなる)
+    const gradFromTile = (vt)=>{
+      if(vt.classList.contains('folder-tile') || vt.classList.contains('folder-back') || vt.classList.contains('import-tile')) return;
+      const lb = vt.querySelector('.label');
+      const px = UI._tilePixels(vt);
+      if(px) App.gradFromVisual(px, lb ? lb.textContent : vt.title, true);   // キーカラーをグレーでつなぐ原色調 (_gradStopsKeyGray)
+      else toast(I18n.t("このタイルはまだ絵がありません"));
     };
-    const bgTarget = ()=>App.bgTarget();
-
-    // ── カラーサークル ──
-    const WR = 76, WB = 14, WBAR = 160;                        // 円盤の半径 / 明度バーの幅 / 高さ (px)
-    const wheel = document.createElement('div'); wheel.id = 'vjColorWheel';
-    wheel.style.cssText = 'position:fixed;left:0;top:0;width:' + (WR*2 + 8 + WB) + 'px;height:' + (WR*2) + 'px;display:none;z-index:99998;user-select:none;filter:drop-shadow(0 2px 8px rgba(0,0,0,.65))';
-    const disc = document.createElement('canvas'); disc.width = disc.height = WR*2;
-    disc.style.cssText = 'position:absolute;left:0;top:0;border-radius:50%;cursor:crosshair';
-    const bar = document.createElement('canvas'); bar.width = WB; bar.height = WBAR;
-    bar.style.cssText = 'position:absolute;left:' + (WR*2 + 8) + 'px;top:' + (WR - WBAR/2) + 'px;border-radius:4px;cursor:ns-resize';
-    const mark = document.createElement('div');
-    mark.style.cssText = 'position:absolute;width:12px;height:12px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px #000;pointer-events:none;transform:translate(-50%,-50%)';
-    const barMark = document.createElement('div');
-    barMark.style.cssText = 'position:absolute;left:' + (WR*2 + 6) + 'px;width:' + (WB + 4) + 'px;height:3px;background:#fff;box-shadow:0 0 0 1px #000;pointer-events:none;transform:translateY(-50%)';
-    wheel.append(disc, bar, mark, barMark);
-    document.body.appendChild(wheel);
-    const W = { h:0, s:0, v:1, cx:0, cy:0, drag:null, visible:false };
-    const drawDisc = ()=>{
-      const ctx = disc.getContext('2d'), N = WR*2, img = ctx.createImageData(N, N), d = img.data;
-      for(let y = 0; y < N; y++) for(let x = 0; x < N; x++){
-        const dx = x + 0.5 - WR, dy = y + 0.5 - WR, r = Math.hypot(dx, dy) / WR, o = (y*N + x)*4;
-        if(r > 1.0){ d[o+3] = 0; continue; }
-        const h = (Math.atan2(dy, dx) / (2*Math.PI) + 1) % 1;
-        const c = hsv2rgb(h, r, W.v);
-        d[o] = c[0]*255; d[o+1] = c[1]*255; d[o+2] = c[2]*255; d[o+3] = (r > 0.985) ? (1 - r)/0.015*255 : 255;
-      }
-      ctx.putImageData(img, 0, 0);
+    // 1 回の押し下げにつき 1 回だけ作る (pointerdown → mousedown → click の同じ操作で二重に作らない)。時間で弾くと、続けて押した 2 回目以降が捨てられていた
+    let _press = 0, _pressDone = 0;   // _press = 押し下げの通し番号 / _pressDone = 作った押し下げの番号
+    const onDown = e=>{
+      if(e.type === 'pointerdown') _press++;
+      if(e.button !== 0 || !optHeld(e)) return;
+      const vt = visTileOf(e);
+      if(!vt) return;
+      e.preventDefault(); e.stopPropagation();
+      if(e.type === 'mousedown' && !_press) _press++;   // pointerdown が来ない環境
+      if(_pressDone === _press) return;
+      _pressDone = _press;
+      gradFromTile(vt);
     };
-    const drawBar = ()=>{
-      const ctx = bar.getContext('2d'), g = ctx.createLinearGradient(0, 0, 0, WBAR);
-      g.addColorStop(0, toHexRgb(hsv2rgb(W.h, W.s, 1))); g.addColorStop(1, '#000000');
-      ctx.fillStyle = g; ctx.fillRect(0, 0, WB, WBAR);
-    };
-    const placeMarks = ()=>{
-      mark.style.left = (WR + Math.cos(W.h*2*Math.PI)*W.s*WR) + 'px';
-      mark.style.top  = (WR + Math.sin(W.h*2*Math.PI)*W.s*WR) + 'px';
-      mark.style.background = toHexRgb(hsv2rgb(W.h, W.s, W.v));
-      barMark.style.top = ((WR - WBAR/2) + (1 - W.v)*WBAR) + 'px';
-    };
-    const applyWheel = (final)=>{
-      const rgb = hsv2rgb(W.h, W.s, W.v); const T = bgTarget(); T.set(rgb);
-      if(final){ T.refresh(); toast(T.label + ' ← ' + toHexRgb(rgb)); }
-    };
-    const showWheel = (x, y)=>{
-      const cur = bgTarget().get(); [W.h, W.s, W.v] = rgb2hsv(cur[0], cur[1], cur[2]);
-      if(W.v < 0.05) W.v = 1.0;                                 // 黒から開くと円盤が真っ黒で選べないので明度 1 で出す
-      W.cx = Math.max(WR + 8, Math.min(window.innerWidth - WR - WB - 16, x));
-      W.cy = Math.max(WR + 8, Math.min(window.innerHeight - WR - 8, y));
-      wheel.style.transform = 'translate(' + (W.cx - WR) + 'px,' + (W.cy - WR) + 'px)';
-      drawDisc(); drawBar(); placeMarks();
-      wheel.style.display = ''; W.visible = true; W.drag = null;
-    };
-    const hideWheel = ()=>{ wheel.style.display = 'none'; W.visible = false; W.drag = null; };
-    // 円盤 / バー上の座標を色に反映。戻り値 = 当たった部位 ('disc' / 'bar') か null
-    const wheelPick = (e)=>{
-      const dx = e.clientX - W.cx, dy = e.clientY - W.cy, r = Math.hypot(dx, dy);
-      if(W.drag === 'disc' || (W.drag == null && r <= WR + 2)){
-        W.s = Math.min(1, r / WR); if(r > 1.5) W.h = (Math.atan2(dy, dx) / (2*Math.PI) + 1) % 1;
-        drawBar(); placeMarks(); applyWheel(false); return 'disc';
-      }
-      const bx0 = W.cx + WR + 8, by0 = W.cy - WBAR/2;
-      if(W.drag === 'bar' || (W.drag == null && e.clientX >= bx0 - 4 && e.clientX <= bx0 + WB + 4 && e.clientY >= by0 - 4 && e.clientY <= by0 + WBAR + 4)){
-        W.v = clamp01(1 - (e.clientY - by0) / WBAR); drawDisc(); placeMarks(); applyWheel(false); return 'bar';
-      }
-      return null;
-    };
-
-    // ── スポイト (長押し) ──
-    const eyeSwatch = document.createElement('div');
-    eyeSwatch.id = 'vjEyeSwatch';
-    eyeSwatch.style.cssText = 'position:fixed;left:0;top:0;width:30px;height:30px;border-radius:50%;border:2px solid #fff;'
-      + 'box-shadow:0 0 0 1px #000,0 2px 8px rgba(0,0,0,.6);pointer-events:none;z-index:99999;display:none;background:#000';
-    document.body.appendChild(eyeSwatch);
-    const E = { on:false, last:{x:0, y:0}, sampleT:0, timer:null, holdTimer:null, altDown:false, lastRgb:null, gradPicked:false,
-                orig:null, committed:null, mouseHold:false };   // orig = スポイト開始時の色 (確定しなければ戻す) / committed = クリックで確定した色
-    // Visual タブのタイル上では Option+クリック = そのタイルの絵から Grad Map を生成 (スポイトは使わない)
-    const visTileAt = (x, y)=>{ const el = document.elementFromPoint(x, y); return el && el.closest ? el.closest('#thumbGrid .thumb-tile, #presetList .thumb-tile') : null; };
-    const readCanvasAt = (cv, u, v)=>{
-      if(cv === c){
-        const fb = GL._finalFBO, gl = GL.gl; if(!fb || !gl) return null;
-        const px = Math.max(0, Math.min(fb.w - 1, Math.floor(u * fb.w)));
-        const py = Math.max(0, Math.min(fb.h - 1, Math.floor((1 - v) * fb.h)));
-        const buf = new Uint8Array(4);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, fb.fbo);
-        gl.readPixels(px, py, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, buf);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-        return [buf[0]/255, buf[1]/255, buf[2]/255];
-      }
-      let ctx = null; try{ ctx = cv.getContext('2d'); }catch(e){}
-      if(!ctx) return null;
-      const px = Math.max(0, Math.min(cv.width - 1, Math.floor(u * cv.width)));
-      const py = Math.max(0, Math.min(cv.height - 1, Math.floor(v * cv.height)));
-      const d = ctx.getImageData(px, py, 1, 1).data;
-      return (d[3] > 0) ? [d[0]/255, d[1]/255, d[2]/255] : null;
-    };
-    // 画面座標の下にある色 → {rgb, from} / null。重なった要素を上から見て、透明な所は下へ透過
-    const sampleColorAt = (x, y)=>{
-      for(const el of document.elementsFromPoint(x, y)){
-        if(el === eyeSwatch || el === wheel || wheel.contains(el) || el === document.documentElement) continue;
-        if(el.tagName === 'CANVAS'){
-          const r = el.getBoundingClientRect();
-          const rgb = readCanvasAt(el, (x - r.left) / Math.max(1, r.width), (y - r.top) / Math.max(1, r.height));
-          if(rgb) return { rgb, from: (el === c) ? '' : ' (' + (el.id || 'canvas') + ')' };
-          continue;
-        }
-        if(el.tagName === 'INPUT' && el.type === 'color' && /^#[0-9a-f]{6}$/i.test(el.value)){
-          const h = el.value;
-          return { rgb:[parseInt(h.slice(1,3),16)/255, parseInt(h.slice(3,5),16)/255, parseInt(h.slice(5,7),16)/255], from:' (ピッカー)' };
-        }
-        const m = getComputedStyle(el).backgroundColor.match(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)(?:[,\s/]+([\d.]+))?/);
-        if(m && (m[4] == null || parseFloat(m[4]) > 0.05)) return { rgb:[+m[1]/255, +m[2]/255, +m[3]/255], from:' (UI)' };
-      }
-      return null;
-    };
-    // スポイト中: 円の位置は毎回、サンプル (ステージは同期 readPixels) は 40ms 間隔 + 最後の位置で後追い。拾えたらライブ反映
-    const eyeUpdate = (x, y, force)=>{
-      eyeSwatch.style.transform = 'translate(' + (x + 16) + 'px,' + (y - 44) + 'px)';
-      const now = performance.now();
-      if(!force && now - E.sampleT < 40){
-        clearTimeout(E.timer); E.timer = setTimeout(()=>{ if(E.on) eyeUpdate(E.last.x, E.last.y, true); }, 45);
-        return;
-      }
-      E.sampleT = now;
-      if(visTileAt(x, y)){ eyeSwatch.style.opacity = '0'; return; }   // タイル上は Grad 生成に使うので拾わない
-      const got = sampleColorAt(x, y);
-      eyeSwatch.style.background = got ? toHexRgb(got.rgb) : 'transparent';
-      eyeSwatch.style.opacity = got ? '1' : '0.4';
-      if(got){ E.lastRgb = got.rgb; bgTarget().set(got.rgb); }
-    };
-    const eyeStart = ()=>{
-      if(E.on) return;
-      E.on = true; hideWheel();
-      document.body.classList.add('vjEyedrop');
-      eyeSwatch.style.display = '';
-      E.lastRgb = null; E.committed = null; E.mouseHold = false;
-      try{ E.orig = bgTarget().get(); }catch(e){ E.orig = null; }
-      eyeUpdate(E.last.x, E.last.y, true);
-    };
-    // クリック (ボタンを離した位置) で確定。Option を押している間は何度でも
-    const eyeCommit = ()=>{
-      E.mouseHold = false;
-      const got = sampleColorAt(E.last.x, E.last.y) || (E.lastRgb ? { rgb:E.lastRgb, from:'' } : null);
-      if(got){ const T = bgTarget(); T.set(got.rgb); T.refresh(); E.committed = got.rgb.slice(); toast(T.label + ' ← ' + toHexRgb(got.rgb) + got.from); }
-      else toast(I18n.t("スポイト: 色を拾えませんでした"));
-    };
-    // Option を離した: 確定した色があればそれ、なければ開始時の色に戻す (プレビューは残さない)
-    const eyeEnd = ()=>{
-      if(!E.on) return;
-      E.on = false; clearTimeout(E.timer);
-      document.body.classList.remove('vjEyedrop');
-      eyeSwatch.style.display = 'none';
-      E.mouseHold = false;
-      const T = bgTarget();
-      if(E.committed){ T.set(E.committed); T.refresh(); }
-      else if(E.orig){ T.set(E.orig); T.refresh(); }
-    };
-
-    // ── キー / マウス ──
-    const HOLD_MS = 350;
-    window.addEventListener('keydown', e=>{
-      if(e.key !== 'Alt' || e.repeat || E.altDown) return;
-      E.altDown = true;
-      clearTimeout(E.holdTimer);
-      E.holdTimer = setTimeout(()=>{ if(E.altDown && !visTileAt(E.last.x, E.last.y)) eyeStart(); }, HOLD_MS);   // 長押し → スポイト
-    });
-    window.addEventListener('keyup', e=>{
-      if(e.key !== 'Alt') return;
-      E.altDown = false; clearTimeout(E.holdTimer);
-      if(E.gradPicked){ E.gradPicked = false; if(E.on) eyeEnd(); return; }   // タイルから Grad を拾った押下はサークルを出さない
-      if(E.on){ eyeEnd(); return; }                                      // 長押し終了 (確定していなければ元の色へ)
-      if(W.visible) hideWheel(); else showWheel(E.last.x, E.last.y);     // 短押し → サークルのトグル
-    });
-    window.addEventListener('keydown', e=>{ if(e.key === 'Escape' && W.visible) hideWheel(); });
-    window.addEventListener('blur', ()=>{ E.altDown = false; clearTimeout(E.holdTimer); if(E.on) eyeEnd(); });
-    window.addEventListener('mousemove', e=>{
-      E.last = { x:e.clientX, y:e.clientY };
-      if(W.drag){ wheelPick(e); return; }
-      if(E.on){ eyeUpdate(e.clientX, e.clientY, false); return; }
-      if(W.visible && Math.hypot(e.clientX - W.cx, e.clientY - W.cy) > WR + 120) hideWheel();   // 範囲外へ出たら消える
-    }, {passive:true});
-    let _eyeSwallowClick = false;
-    window.addEventListener('mousedown', e=>{
-      if(e.button !== 0) return;
-      const vt = e.altKey ? visTileAt(e.clientX, e.clientY) : null;
-      if(vt){
-        e.preventDefault(); e.stopPropagation(); _eyeSwallowClick = true;
-        E.gradPicked = true; clearTimeout(E.holdTimer); hideWheel();
-        const lb = vt.querySelector('.label');
-        const px = UI._tilePixels(vt);
-        if(px) App.gradFromVisual(px, lb ? lb.textContent : vt.title);
-        else toast(I18n.t("このタイルはまだ絵がありません"));
-        return;
-      }
-      if(W.visible){
-        const hit = wheelPick(e);
-        if(hit){ W.drag = hit; _eyeSwallowClick = true; e.preventDefault(); e.stopPropagation(); return; }
-        hideWheel();                                                     // サークル外のクリック → 消す (クリック自体は通す)
-      }
-      if(E.on){ E.mouseHold = true; eyeUpdate(e.clientX, e.clientY, true); _eyeSwallowClick = true; e.preventDefault(); e.stopPropagation(); }
+    window.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('mousedown', onDown, true);
+    window.addEventListener('click', e=>{
+      if(e.button !== 0 || !optHeld(e)) return;
+      const vt = visTileOf(e);
+      if(!vt) return;
+      e.preventDefault(); e.stopImmediatePropagation();   // タイルの click (Visual / プリセットの読み込み) へ通さない
+      if(_pressDone === _press && _press) return;   // この押し下げでもう作った
+      _pressDone = _press;
+      gradFromTile(vt);
     }, true);
-    window.addEventListener('mouseup', e=>{
-      if(W.drag){ W.drag = null; applyWheel(true); e.preventDefault(); e.stopPropagation(); return; }
-      if(E.on){ E.last = { x:e.clientX, y:e.clientY }; if(E.mouseHold) eyeCommit(); e.preventDefault(); e.stopPropagation(); }
-    }, true);
-    for(const ev of ['click', 'dblclick']){
-      window.addEventListener(ev, e=>{ if(_eyeSwallowClick || E.on){ e.preventDefault(); e.stopPropagation(); if(ev === 'click') _eyeSwallowClick = false; } }, true);
-    }
+    window.addEventListener('dragstart', e=>{ if(optHeld(e) && visTileOf(e)) e.preventDefault(); }, true);   // Option を押したままのドラッグ (フォルダへの出し入れ) も止める
     // Manga: アクティブスロットが manga のとき、画面上を左ドラッグでマシンガンを走らせる。
     //   カーソル位置が照準になる (Enter の 8 方向自走とは排他)。
     let _mangaDrag = false;
@@ -16522,6 +18515,9 @@ ${outBlock}
       const tNow = performance.now();
       const dt = this._lastTickT ? Math.min(0.1, (tNow - this._lastTickT)/1000) : 0;
       this._lastTickT = tNow;
+      // 描画の rAF が復元用の rAF より先なら、ここで最新のプリセットを当ててこのフレームから描く。
+      // Pause / Draw Freeze の 1 枚描画は復元用の rAF が担当する。
+      if(this._pendingPresetApply && !GL.paused && !this._drawFrozen) this._flushPresetApply();
       this._updateUserPanZoom(dt);
       this._checkPendingPreset();
       Inputs.updateDynamic();
@@ -16568,11 +18564,17 @@ ${outBlock}
       GL.beginGpuTimer();
       GL.render();
       GL.endGpuTimer();
+      GL._resSweep();           // 使っていない FX の作業バッファを解放
+      if(typeof BackdropClip !== 'undefined') BackdropClip.frame();   // Projector の下敷きに流す直前の映像 (描いた直後の画面を取り込む)
       // Auto Palette(Slot A 抽出): ON の間は常に色を追従する。readPixels(GPU同期)を含むため
       //   毎フレームは避け、8フレーム間引き(約7.5fps 更新) + 失敗(暗いフレーム等)時は次フレーム即リトライ。
+      //   Auto Map の量が 0 の間は結果を誰も読まないので 48 フレームに 1 回へ落とし、量が入った瞬間に取り直す (仮置き中は従来どおり)。
       if(this.post && this.post.palette === 8){
         this._autoPalTick = (this._autoPalTick || 0) + 1;
-        if(!this._palPending && (this._autoPalRetry || (this._autoPalTick % 8 === 0))){
+        const palOn = Math.abs(this.deadParam(+this.post.paletteAmt || 0)) > 0.001 || this.stageActive();
+        if(palOn && !this._autoPalOn) this._autoPalRetry = true;
+        this._autoPalOn = palOn;
+        if(!this._palPending && ((palOn && this._autoPalRetry) || (this._autoPalTick % (palOn ? 8 : 48) === 0))){
           this._autoPalRetry = !this.extractSlotAPalette();   // 成否は非同期読み戻し側でも更新される
         }
       }
@@ -16612,6 +18614,7 @@ ${outBlock}
   },
   // 動画切替も Transition (transBeats) でフェード。
   transitionVideo(url, name){
+    if(this.slotBothBlocked()) return;
     const k = this.activeSlot;
     const cur = GL.slots[k];
     // 二重発火/ダブルクリック対策: 同じ動画への連続呼び出しが極短時間(<0.3s)なら無視。
@@ -16635,16 +18638,21 @@ ${outBlock}
       }
       if(typeof Movie !== 'undefined'){
         if(!Movie.initialized) Movie.init(GL.gl);
-        Movie.loadUrl(url, name, slot);
+        Movie.loadUrl(url, name, slot);   // fileName は同期で入る
+        this.applyVideoDefaults(slot);
       }
       if(typeof UI !== 'undefined'){
         if(UI.refreshVideo) UI.refreshVideo();
         if(UI.refreshAll) UI.refreshAll();
       }
     }, name);
-    // セットしたスロットを表示側へ (Crossfade を編集中スロットに合わせる → セットしたら必ず映る)
-    this.crossfade = (k === 'A') ? 0 : 1;
+    this._showLoadedSlot(k);
     if(typeof UI !== 'undefined' && UI.refreshMix) UI.refreshMix(true);
+  },
+  // 読み込んだスロットを必ず映す。Mix の Opacity は A の上に重ねる B の不透明度なので、B なら 1 にする。
+  // A は常に下地として映るので Opacity を触らない (0 にすると B が消えるだけ)
+  _showLoadedSlot(k){
+    if(k === 'B') this.crossfade = 1;
   },
 
   // Layer / Manga / Slicer の画像は起動時に読まず、そのスロットを最初に描くときに読む (GL のスロット描画から毎フレーム呼ぶ。読み込み済み・読み込み中なら何もしない)。
@@ -16654,24 +18662,35 @@ ${outBlock}
     const sig = ['layer', 'manga', 'slicer'].map(k => (UI._lazyLoaded(k) ? 1 : 0) + '' + (UI._lazyLoading(k) ? 1 : 0)).join('');
     if(sig !== this._lazySig){ this._lazySig = sig; UI._refreshLazyTiles(); }
     if(kind === 'layer'){
-      if(Layer.textures.length || Layer._autoLoading) return;
-      Layer._autoLoading = true;
+      // P.folder (Save・プリセット・状態の復元で替わる) のフォルダを読む。読んだフォルダは控え、同じフォルダを毎フレーム読み直さない
+      //   (空・読めないフォルダでも。そのたび欄を作り直し、ドラッグ中のスライダーが消えていた)。
+      //   Image / Folder ボタンで手元のファイルを読んだあと・Clear のあとも、フォルダを選び直すまでは読み直さない
+      const dir = Layer.P.folder || 'images/manga';
+      if(Layer._autoLoading || Layer._dirLoaded === dir) return;
+      Layer._autoLoading = true; Layer._dirLoaded = dir;
       UI._refreshLazyTiles();
-      Layer.autoLoadFromFolder('images/manga').then(n=>{
-        const ls = $('#layerStatus'); if(ls) ls.textContent = n > 0 ? `${n} images auto-loaded from images/manga/` : I18n.t("images/manga/ 未検出 — D&D or ボタンで読込");
+      Layer.loadFolder(dir).then(n=>{
+        if(n < 0) return;   // あとから別の読み込みが始まった
+        const name = dir.split('/').pop();
+        const ls = $('#layerStatus'); if(ls) ls.textContent = n > 0 ? `${n} images (${name})` : I18n.t("フォルダに画像がありません: ") + name;
         if(GL.slots[App.activeSlot].kind === 'layer') UI.refreshLayerParams();
-      }).catch(()=>{}).finally(()=>{ Layer._autoLoading = false; UI._refreshLazyTiles(); });
+      }).catch(()=>{}).finally(()=>{
+        Layer._autoLoading = false;
+        UI._refreshLazyTiles();
+      });
     } else if(kind === 'manga'){
-      if(Manga.images.length || Manga._autoLoading) return;
-      Manga._autoLoading = true;
+      // P.folder (Save・プリセット・状態の復元・サムネの選択で替わる) のフォルダを読む。Layer と同じく、読んだフォルダは控えて毎フレーム読み直さない
+      const dir = Manga.P.folder || 'images/manga';
+      if(Manga._autoLoading || Manga._dirLoaded === dir) return;
+      Manga._autoLoading = true; Manga._dirLoaded = dir;
       UI._refreshLazyTiles();
-      Manga.autoLoadFromFolder('images/manga').then(n=>{
-        const ls = $('#mangaStatus'); if(ls) ls.textContent = n > 0 ? `${n} images auto-loaded from images/manga/` : I18n.t("images/manga/ 未検出");
+      Manga.loadFolder(dir).then(n=>{
+        const ls = $('#mangaStatus'); if(ls) ls.textContent = n > 0 ? `${n} images auto-loaded from ${dir}/` : dir + I18n.t("/ 未検出");
         if(GL.slots[App.activeSlot].kind === 'manga') UI.refreshManga();
       }).catch(()=>{}).finally(()=>{ Manga._autoLoading = false; UI._refreshLazyTiles(); });
     } else if(kind === 'slicer'){
       // プリセット・状態の復元 (restoreImage) やランダム送りが読んでいる間は、そちらの画像を優先する
-      if(Slicer.imageReady || Slicer._imgLoading || Slicer._loads) return;
+      if(Slicer.imageReady || Slicer._imgLoading || Slicer._loads || Slicer._autoTried) return;
       Slicer._imgLoading = true;
       UI._refreshLazyTiles();
       Slicer.scanFolder('images/slicer').then(list=>{
@@ -16679,14 +18698,16 @@ ${outBlock}
         return Slicer.loadFromUrl(list[0].url).then(()=>{
           if(GL.slots[App.activeSlot].kind === 'slicer') UI.refreshSlicer && UI.refreshSlicer();
         });
-      }).catch(()=>{}).finally(()=>{ Slicer._imgLoading = false; UI._refreshLazyTiles(); });
+      }).catch(()=>{}).finally(()=>{ Slicer._imgLoading = false; if(!Slicer.imageReady && !Slicer._loads) Slicer._autoTried = true; UI._refreshLazyTiles(); });
     }
   },
 
   loadPreset(idx, slotKey, opts){
+    this._flushPresetApply();
     opts = opts || {};
     if(PRESETS[idx] && PRESETS[idx].replacedBy) idx = this._presetIndexByName(PRESETS[idx].replacedBy);   // 旧版 → 新版
     const p = PRESETS[idx]; if(!p) return;
+    const presetSeq = this._presetApplySeq;
     // 起動時の復元を待っているスロットに読み込んだら、その復元は捨てる (外部シェーダの読み込み後に、選んだものを保存時のシェーダで上書きしていた)
     delete this._pendingSlotRestores[slotKey];
     // Draw フリーズ (Space) / Pause 中でも切替結果を 1 フレーム描画する。
@@ -16695,15 +18716,16 @@ ${outBlock}
     if(typeof GL !== 'undefined' && GL.forceRenderOnce) GL.forceRenderOnce();
     this._undoSchedule();   // プリセット変更を Undo 履歴に積む(デバウンス後にスナップショット)
     const s = GL.slots[slotKey];
+    if(p.kind) GL._cancelPendingCompile(slotKey);   // エンジンへ替えるなら、途中のシェーダのコンパイルは捨てる (後から終わって src と params を書き戻していた)
     const nextRenderScale=Math.max(0.25,Math.min(1,Number(p.renderScale)||1));
     if(s.renderScale!==nextRenderScale){
       s.renderScale=nextRenderScale;
       if(GL._resizeSlotBuffers) GL._resizeSlotBuffers(s,false);
     }
-    s.bKey = false; s.bKeyWhite = false; s.blendOver = false;   // キー透過フラグを一旦リセット(@bkey シェーダ / ribbon で再設定)
+    s.bKey = false; s.bKeyWhite = false; s.blendOver = false; s.frame = false;   // キー透過フラグを一旦リセット(@bkey シェーダ / ribbon で再設定)
     // 溶解FX(Boltzmann)中の切替: スイッチは維持し、新シェーダを数フレーム描画してから再捕獲して溶かし直す
     if(Math.abs(this.deadParam ? this.deadParam(this.post.boltz||0) : (this.post.boltz||0)) > 0.001){ GL._bzCaptureWait = 5; }
-    { const pk = this.post.pollockOn ? (this.post.pollock || 0) : 0;
+    { const pk = this.post.pollock || 0;
       if((this.deadParam ? this.deadParam(pk) : pk) > 0.001){ GL._pkCaptureWait = 5; } }
     // シェーダ/モード切替時は overlay の古いストロークをリセット
     if(typeof Overlay !== 'undefined' && Overlay.clear) Overlay.clear();
@@ -16779,7 +18801,7 @@ ${outBlock}
           try{ Movie.loadUrl('movies/cy.mp4', 'cy.mp4', slotKey); }catch(e){}
         }
       }
-      if(!opts.skipEngineDefault) this.applyEngineDefault('video');
+      if(!opts.skipEngineDefault) this.applyVideoDefaults(slotKey);
       UI.activePresetIdx[slotKey] = idx;
       UI.refreshAll();
       toast(`Slot ${slotKey} ← ${p.name}`);
@@ -16959,6 +18981,21 @@ ${outBlock}
       toast(`Slot ${slotKey} ← ${p.name}`);
       return;
     }
+    if(typeof SymTypeKinds !== 'undefined' && SymTypeKinds[p.kind]){   // SYM TYPE 系 (symtype / symdiag / symposter / symlaff / symcosmo / symacid / symtile / symcosmos / symedit / symatlas / symscore / symblue / symflap)
+      s.kind = p.kind;
+      s.ready = true; s.errors = ''; s.src = ''; s.params = []; s.format = p.kind;
+      if(!SymTypeKinds[p.kind].initialized) SymTypeKinds[p.kind].init(GL.gl);
+      if(!opts.skipEngineDefault){   // 色は全 SYM TYPE 系で共通: 読み込みでは今の色を保つ (保存値の色へ戻すのは起動時と R / Esc)
+        const R = SymTypeKinds[p.kind], col = {}; for(const c of SymType.COLORS) col[c[1]] = JSON.parse(JSON.stringify(R.P[c[1]]));
+        this.applyEngineDefault(p.kind);
+        for(const k in SymTypeKinds) if(SymTypeKinds[k].root === R.root && k !== p.kind) this.applyEngineDefault(k);   // 同じルートの各フレームの形の保存値 (共有する値は除いて当たる)
+        Object.assign(R.P, col);
+      }
+      UI.activePresetIdx[slotKey] = idx;
+      UI.refreshAll();
+      toast(`Slot ${slotKey} ← ${p.name}`);
+      return;
+    }
     if(p.kind === 'glitchtype'){
       s.kind = 'glitchtype';
       s.ready = true; s.errors = ''; s.src = ''; s.params = []; s.format = 'glitchtype';
@@ -16985,6 +19022,26 @@ ${outBlock}
       s.ready = true; s.errors = ''; s.src = ''; s.params = []; s.format = 'surrealfloat';
       if(typeof SurrealFloat !== 'undefined' && !SurrealFloat.initialized) SurrealFloat.init(GL.gl);
       if(!opts.skipEngineDefault) this.applyEngineDefault('surrealfloat');
+      UI.activePresetIdx[slotKey] = idx;
+      UI.refreshAll();
+      toast(`Slot ${slotKey} ← ${p.name}`);
+      return;
+    }
+    if(p.kind === 'svgvertex'){
+      s.kind = 'svgvertex';
+      s.ready = true; s.errors = ''; s.src = ''; s.params = []; s.format = 'svgvertex';
+      if(typeof SvgVertex !== 'undefined' && !SvgVertex.initialized) SvgVertex.init(GL.gl);
+      if(!opts.skipEngineDefault) this.applyEngineDefault('svgvertex');
+      UI.activePresetIdx[slotKey] = idx;
+      UI.refreshAll();
+      toast(`Slot ${slotKey} ← ${p.name}`);
+      return;
+    }
+    if(p.kind === 'photoshards'){
+      s.kind = 'photoshards';
+      s.ready = true; s.errors = ''; s.src = ''; s.params = []; s.format = 'photoshards';
+      if(typeof PhotoShards !== 'undefined' && !PhotoShards.initialized) PhotoShards.init(GL.gl);
+      if(!opts.skipEngineDefault) this.applyEngineDefault('photoshards');
       UI.activePresetIdx[slotKey] = idx;
       UI.refreshAll();
       toast(`Slot ${slotKey} ← ${p.name}`);
@@ -17055,13 +19112,13 @@ ${outBlock}
         else if(want==='slotA') s.channels[i] = '__slotA__';
         else if(want==='slotB') s.channels[i] = '__slotB__';
         else if(want==='webcam'){
-          Inputs.addWebcam().then(id=>{ s.channels[i] = id; UI.refreshChannels(); });
+          Inputs.addWebcam().then(id=>{ if(presetSeq === this._presetApplySeq){ s.channels[i] = id; UI.refreshChannels(); } });
         }else if(want==='image'){
           const e = Inputs.list().find(x=>x.kind==='image');
           if(e) s.channels[i] = e.id;
         }else if(/\.(png|jpe?g|webp|gif)$/i.test(want)){
           // パス指定: プロジェクト内の画像を直接チャンネルへ (例 "images/etc/cd_emblem.png")
-          Inputs.addImageURL(want, want).then(id=>{ if(id){ s.channels[i] = id; UI.refreshChannels(); } });
+          Inputs.addImageURL(want, want).then(id=>{ if(id && presetSeq === this._presetApplySeq){ s.channels[i] = id; UI.refreshChannels(); } });
         }
       }
       UI.activePresetIdx[slotKey] = idx;
@@ -17103,7 +19160,11 @@ ${outBlock}
       case 'chrometype': return (typeof ChromeType !== 'undefined' && ChromeType.P) ? ChromeType.P : null;
       case 'imgconstruct': return (typeof ImageConstruct !== 'undefined') ? ImageConstruct.P : null;
       case 'glitchtype': return (typeof GlitchType !== 'undefined' && GlitchType.P) ? GlitchType.P : null;
+      case 'symtype': case 'symjed': case 'symdiag': case 'symposter': case 'symlaff': case 'symcosmo': case 'symacid': case 'symtile': case 'symcosmos': case 'symedit': case 'symatlas': case 'symscore': case 'symblue': case 'symflap': case 'symgenko': case 'symgeo': case 'symcircle': case 'symtate': case 'symscope': case 'symhud': case 'symlock': case 'symseal': case 'symradiant': case 'symtreat': case 'symjring': case 'symjpol': case 'symjstar': case 'symjency': case 'symjindex': case 'symjwall': case 'symvstack': case 'symvscroll': case 'symvrain':
+        return (typeof SymTypeKinds !== 'undefined' && SymTypeKinds[kind]) ? SymTypeKinds[kind].P : null;
       case 'tower4149': return (typeof Tower4149 !== 'undefined' && Tower4149.P) ? Tower4149.P : null;
+      case 'svgvertex': return (typeof SvgVertex !== 'undefined' && SvgVertex.P) ? SvgVertex.P : null;
+      case 'photoshards': return (typeof PhotoShards !== 'undefined' && PhotoShards.P) ? PhotoShards.P : null;
       case 'fude': return (typeof Fude !== 'undefined' && Fude.P) ? Fude.P : null;
       case 'textdeform': return (typeof TextDeform !== 'undefined' && TextDeform.P) ? TextDeform.P : null;
       case 'ugomeki': return (typeof Ugomeki !== 'undefined' && Ugomeki.P) ? Ugomeki.P : null;
@@ -17149,6 +19210,7 @@ ${outBlock}
       const P = this._engineP(kind);
       if(!P) continue;
       const base = clone(P);
+      if(this.isSymVariant(kind)) for(const k of this.symSharedKeys()) delete base[k];   // 色は symtype のもの (全バリアント共通)
       factory.modes[kind] = clone(base);
       // エンジン側の「デフォルト保存」があれば、プリセットの欠落項目にも適用する。
       try{
@@ -17161,7 +19223,7 @@ ${outBlock}
       d.overlay = clone(Overlay.PDefaults || Overlay.P);
       d.overlayBrushParams = clone(Overlay.brushParams || {});
     }
-    // 各欄の Save の保存値 (vj.def.post.* / vj.def.inkBleed) を重ねる = R / Esc / プリセット読込が戻す先にサブパラメータ・調整値の保存値が入る
+    // 各欄の Save の保存値 (vj.def.post.*) を重ねる = R / Esc / プリセット読込が戻す先にサブパラメータ・調整値の保存値が入る
     //   (起動時の post には保存値が当たっていないため。効果の量は R / Esc では 0 にする = POST_AMOUNT_KEYS)
     if(this.postDefaults && this.postFactoryDefaults){
       const pd = this.postDefaults(), fac = this.postFactoryDefaults();
@@ -17184,7 +19246,7 @@ ${outBlock}
     const ST_RUNTIME = ['sceneMode','autoCycle','cycleReload','sceneBeats'];
     const stStrip = (o)=>{ o = Object.assign({}, o); for(const k of ST_RUNTIME) delete o[k]; return o; };
     for(const kind of kinds){
-      if(kind === 'image') continue;   // image はスロット別 {A,B} 形式 → 末尾の ImageMode.applyState で適用
+      if(kind === 'image' || kind === 'video') continue;   // スロット別 {A,B} 形式 → 末尾の ImageMode.applyState / _restoreMovieState で適用
       let d = state[kind];
       const P = this._engineP(kind);
       if(!P) continue;
@@ -17198,8 +19260,7 @@ ${outBlock}
         if(kind !== 'spacetype') Object.assign(P, JSON.parse(JSON.stringify(this._presetDefaults.modes[kind])));
         else if(hasData) Object.assign(P, stStrip(JSON.parse(JSON.stringify(this._presetDefaults.modes[kind]))));
       }
-      // 新しい格子キーのない Movie プリセットは、保存済みの格子設定を引き継がない。
-      if(kind === 'video' && typeof Movie !== 'undefined' && (hasData || opts.resetMissingDefaults)) Object.assign(P, Movie.LAYOUT_DEFAULTS);
+      if(kind === 'imgconstruct' && typeof ImageConstruct !== 'undefined' && (hasData || opts.resetMissingDefaults)) Object.assign(P, ImageConstruct.IMAGE_DEFAULTS);
       if(hasData){
         if(kind === 'spacetype') d = stStrip(d);
         Object.assign(P, this.paramValues(kind, d));
@@ -17208,17 +19269,36 @@ ${outBlock}
     if(typeof TextDeform !== 'undefined' && (state.textdeform || opts.resetMissingDefaults)) TextDeform.applyP();
     if(state.pen && typeof Pen !== 'undefined' && Pen.P && Pen.strokes){
       while(Pen.strokes.length < Pen.P.count) Pen.strokes.push(Pen.makeRandomStroke((Pen.clock||0) - Pen._rand(0,1.5)));
-      if(typeof UI !== 'undefined' && UI.refreshPenParams) UI.refreshPenParams();
+      if(!this._applyingPreset && typeof UI !== 'undefined' && UI.refreshPenParams) UI.refreshPenParams();
     }
     // Slicer は画像も復元する (P だけだと画像が切り替わらない)。
     //   画像読込後にプリセットの P を再適用する = 画像ごとの保存より優先。
     if(state.slicerImg && typeof Slicer !== 'undefined' && Slicer.restoreImage){
       Slicer.restoreImage(state.slicerImg, state.slicer);
     }
-    if(state.novel && typeof UI !== 'undefined' && UI.refreshNovelParams) UI.refreshNovelParams();
-    if(state.cyberui && typeof UI !== 'undefined' && UI.refreshCyberParams) UI.refreshCyberParams();
+    if(state.novel && !this._applyingPreset && typeof UI !== 'undefined' && UI.refreshNovelParams) UI.refreshNovelParams();
+    if(state.cyberui && !this._applyingPreset && typeof UI !== 'undefined' && UI.refreshCyberParams) UI.refreshCyberParams();
     // image はフォルダのリスト再構築が必要 (P 代入だけでは表示が切り替わらない)。両スロットへ適用。
     if(state.image && typeof ImageMode !== 'undefined' && ImageMode.applyState) ImageMode.applyState(state.image);
+    if(typeof Movie !== 'undefined' && Movie._slot) this._restoreMovieState(state, opts);
+  },
+  // Movie の P はスロットごと ({A, B})。1 組だけの古い保存値は、動画を載せたスロットへ当てる (操作中のスロットへ当てると、
+  //   Slot B を操作中に Slot A の動画のプリセットを読んだとき格子などが B に入り、A に効かなかった)
+  _restoreMovieState(state, opts){
+    const d = state.video;
+    const hasData = !!(d && typeof d === 'object' && !Array.isArray(d));
+    const perSlot = hasData && ('A' in d || 'B' in d);
+    const pd = opts.resetMissingDefaults && this._presetDefaults && this._presetDefaults.modes.video;
+    for(const k of ['A', 'B']){
+      const sk = state.slots && state.slots[k];
+      const v = perSlot ? d[k] : (hasData && (state.slots ? !!(sk && sk.kind === 'video') : k === this.activeSlot) ? d : null);
+      const data = !!(v && typeof v === 'object');
+      if(!data && !pd) continue;
+      const P = Movie._slot(k).P;
+      if(pd) Object.assign(P, JSON.parse(JSON.stringify(pd)));
+      Object.assign(P, Movie.LAYOUT_DEFAULTS);   // 格子キーのない古い保存値は、いまの格子設定を引き継がない
+      if(data) Object.assign(P, this.paramValues('video', v));
+    }
   },
   paramValues(kind, values){
     if(kind === 'post') values = this.migratePollockPost(Object.assign({}, values));
@@ -17255,12 +19335,20 @@ ${outBlock}
     if(key.startsWith('post.') || ['inkBleed','audioDetect','fb'].includes(key)) return this.paramValues('post', values);
     if(key.startsWith('overlay.')) return this.paramValues('overlay', values);
     if(key.startsWith('image.')) return this.paramValues('image', values);
+    if(key.startsWith('video.')) return this.paramValues('video', values);
     return this._engineP(key) || key === 'image' ? this.paramValues(key, values) : values;
   },
-  saveEngineDefault(kind){
+  // SYM TYPE 系 (1 つの Code の中のフレーム): 共有する値 (色・字・打ち込み・Plate・Style = SymType.SHARED) の保存先はルート (vj.def.symtype / vj.def.symjed) の 1 か所。フレームの vj.def.<kind> には形の値だけを入れる
+  symSharedKeys(){ return (typeof SymType !== 'undefined' && SymType.SHARED) ? SymType.SHARED : []; },
+  isSymVariant(kind){ const E = typeof SymTypeKinds !== 'undefined' && SymTypeKinds[kind]; return !!E && !E.isRoot; },
+  symRoot(kind){ const E = typeof SymTypeKinds !== 'undefined' && SymTypeKinds[kind]; return E ? E.root : kind; },   // フレームが属するルート (symtype / symjed)
+  _symSplit(obj){ const ck = this.symSharedKeys(), col = {}, rest = {}; for(const k in obj) (ck.includes(k) ? col : rest)[k] = obj[k]; return { col, rest }; },
+  saveEngineDefault(kind, all){   // all = Movie の「全体」の保存 (動画ごとではなく、どの動画にも共通の vj.def.video へ)
+    if(kind === 'video' && !all && this._videoDefKey()) return this.saveVideoDefault();
     let P = (kind === 'textdeform' && typeof TextDeform !== 'undefined') ? TextDeform.stateP() : this._engineP(kind);
     if(!P){ toast(I18n.t("保存対象がありません")); return; }
     P = this.paramValues(kind, P);
+    if(this.isSymVariant(kind)){ this.saveEngineBlockDefault(this.symRoot(kind), this.symSharedKeys()); P = this._symSplit(P).rest; }
     Object.assign(this._engineP(kind), P);
     const pd = this._presetDefaults && this._presetDefaults.modes && this._presetDefaults.modes[kind];
     if(pd) Object.assign(pd, JSON.parse(JSON.stringify(P)));   // プリセット読込で欠けた項目を埋める値 (起動時に取った値) も保存値へ
@@ -17270,6 +19358,12 @@ ${outBlock}
   },
   // ブロック (欄) 単位の保存: 保存済みデフォルト (無ければ工場出荷値) に、keys の今の値だけを重ねて保存する
   saveEngineBlockDefault(kind, keys, label){
+    if(this.isSymVariant(kind)){
+      const ck = this.symSharedKeys(), col = keys.filter(k=>ck.includes(k));
+      keys = keys.filter(k=>!ck.includes(k));
+      if(col.length) this.saveEngineBlockDefault(this.symRoot(kind), col, label);
+      if(!keys.length) return;
+    }
     const P = this._engineP(kind);
     if(!P || !keys.length){ toast(I18n.t("保存対象がありません")); return; }
     let base = null;
@@ -17284,6 +19378,12 @@ ${outBlock}
   },
   // ブロック (欄) 単位の Reset: keys だけを保存済みデフォルト (無ければ工場出荷値) へ戻す
   resetEngineBlockDefault(kind, keys, label){
+    if(this.isSymVariant(kind)){
+      const ck = this.symSharedKeys(), col = keys.filter(k=>ck.includes(k));
+      keys = keys.filter(k=>!ck.includes(k));
+      if(col.length) this.resetEngineBlockDefault(this.symRoot(kind), col, label);
+      if(!keys.length) return;
+    }
     const P = this._engineP(kind);
     if(!P || !keys.length){ toast(I18n.t("リセット対象がありません")); return; }
     let base = null;
@@ -17297,11 +19397,13 @@ ${outBlock}
   },
   // ライブ調整を捨てて「デフォルト保存」した値へ戻す (保存が無ければ工場出荷値)。保存自体は消さない。
   resetEngineDefault(kind){
+    if(kind === 'video' && this._videoDefKey()) return this.resetVideoDefault();
     const P = this._engineP(kind);
     const base = this._factoryDefaults && this._factoryDefaults.modes[kind];
     if(!P || !base){ toast(I18n.t("リセット対象がありません")); return; }
     Object.assign(P, JSON.parse(JSON.stringify(base)));
     this.applyEngineDefault(kind);   // 保存済みデフォルトを再適用
+    if(this.isSymVariant(kind)) this.resetEngineBlockDefault(this.symRoot(kind), this.symSharedKeys());   // 共有する値はルート (vj.def.<root>) の保存値へ
     if(kind === 'pen' && typeof Pen !== 'undefined' && Pen.strokes){
       while(Pen.strokes.length < (Pen.P.count||0)) Pen.strokes.push(Pen.makeRandomStroke((Pen.clock||0) - Pen._rand(0,1.5)));
       if(Pen.strokes.length > (Pen.P.count||0)) Pen.strokes.length = Pen.P.count||0;
@@ -17309,20 +19411,94 @@ ${outBlock}
     if(typeof UI !== 'undefined' && UI.refreshAll) UI.refreshAll();
     toast(I18n.t("保存値へ戻しました: ") + kind);
   },
+  // S126 の Style ごとの値。uniform の配列とは別に保存し、他のシェーダには持ち込まない。
+  isKdStyleSlot(slot){
+    return !!slot && (!slot.kind || slot.kind === 'shader')
+      && (slot._presetName === 'Kandinsky' || /\bvec3\s+bg_kandinsky\s*\(/.test(slot.src || ''))
+      && !!slot.params?.some(p=>p.name === 'uKdStyle');
+  },
+  // Style ごとに控えるのは Per Style 欄の param だけ。ほかの欄 (Style・Layout〜Color・Common) は全 Style で共通の値。
+  isKdStyleBanked(p){ return p.group === 'Per Style'; },
+  // いまの Style の番号 (上限は uKdStyle の範囲から。Style を足しても控えが混ざらない)
+  kdStyleIndex(slot){ const p = slot.params.find(p=>p.name === 'uKdStyle'); return Math.max(0, Math.min(Math.round(p.max), Math.round(p.value))); },
+  captureKdStyleParams(slot){
+    if(!this.isKdStyleSlot(slot)) return undefined;
+    const style = this.kdStyleIndex(slot);
+    const bank = slot.kdStyleParams || (slot.kdStyleParams = {});
+    bank[style] = Object.fromEntries(slot.params.filter(p=>this.isKdStyleBanked(p))
+      .map(p=>[p.name, Array.isArray(p.value) ? p.value.slice() : ParamValues.shader(p)]));
+    return JSON.parse(JSON.stringify(bank));
+  },
+  restoreKdStyleParams(slot, bank){
+    delete slot.kdStyleParams;
+    if(!this.isKdStyleSlot(slot) || !bank || typeof bank !== 'object') return;
+    const clean = {};
+    const last = Math.round(slot.params.find(p=>p.name === 'uKdStyle').max);
+    for(let i=0; i<=last; i++){
+      const values = bank[i]; if(!values || typeof values !== 'object') continue;
+      const row = {};
+      for(const p of slot.params){
+        if(!this.isKdStyleBanked(p)) continue;
+        const v = values[p.name];
+        if(p.type === 'color'){
+          if(Array.isArray(v) && v.length === 3 && v.every(Number.isFinite)) row[p.name] = v.slice();
+        } else if(Number.isFinite(v)) row[p.name] = ParamValues.shader(p, v);
+      }
+      clean[i] = row;
+    }
+    slot.kdStyleParams = clean;
+    // 現在の Style は保存した params を正とする。古い控えで上書きしない。
+  },
+  setShaderParamValue(slot, p, value){
+    const next = ParamValues.shader(p, value);
+    const switching = p.name === 'uKdStyle' && this.isKdStyleSlot(slot) && next !== p.value;
+    if(switching) this.captureKdStyleParams(slot);
+    p.value = next;
+    if(switching){
+      const saved = slot.kdStyleParams[next];
+      if(saved) for(const q of slot.params){
+        if(!this.isKdStyleBanked(q) || !Object.hasOwn(saved, q.name)) continue;
+        q.value = Array.isArray(saved[q.name]) ? saved[q.name].slice() : ParamValues.shader(q, saved[q.name]);
+      }
+      if(slot === GL.slots[this.activeSlot] && typeof UI !== 'undefined') UI.refreshParams();
+    }
+  },
   // ─── shader @param のデフォルト保存/適用 (シェーダ名ごと localStorage 'vj.def.sparam.<name>') ───
   //   Shader Params パネルの「デフォルト保存」から現在値を保存 → 次回そのシェーダ読込時に反映。
-  saveShaderParamDefaults(slotKey){
+  // Params のピン { シェーダ名: [@param 名, ...], 'mode:<エンジンの欄の class>': [行の data-pkey / id, ...] }。保存デフォルト vj.def.paramPins = 全端末で共通
+  paramPins(){
+    try{ const o = JSON.parse(localStorage.getItem('vj.def.paramPins') || '{}'); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; }catch(e){ return {}; }
+  },
+  setParamPins(name, list){
+    const o = this.paramPins();
+    if(list.length) o[name] = list; else o[name] = undefined;
+    try{ localStorage.setItem('vj.def.paramPins', JSON.stringify(o)); }catch(e){}
+    this.uploadDefs('paramPins');
+  },
+  // group = @group の見出しの Save: そのブロックの @param だけを保存値へ書き、ほかのブロックの保存値は保つ
+  saveShaderParamDefaults(slotKey, group){
     const slot = GL.slots[slotKey || this.activeSlot];
     if(!slot || (slot.kind && slot.kind !== 'shader')){ toast(I18n.t("シェーダスロットではありません")); return; }
     if(!slot.params || !slot.params.length){ toast(I18n.t("保存対象のパラメータがありません")); return; }
     const name = slot._presetName;
     if(!name){ toast(I18n.t("シェーダ名が不明です")); return; }
-    const d = {};
-    for(const p of slot.params){ p.value = ParamValues.shader(p); d[p.name] = Array.isArray(p.value) ? p.value.slice() : p.value; }
-    try{ localStorage.setItem('vj.def.sparam.' + name, JSON.stringify(d)); this.uploadDefs('sparam.' + name); toast(I18n.t("デフォルト保存: ") + name); }
+    let d = {};
+    if(group){ try{ const o = JSON.parse(localStorage.getItem('vj.def.sparam.' + name) || 'null'); if(o && typeof o === 'object') d = o; }catch(e){} }
+    const ps = group ? slot.params.filter(p=>p.group === group) : slot.params;
+    for(const p of ps){ p.value = ParamValues.shader(p); d[p.name] = Array.isArray(p.value) ? p.value.slice() : p.value; if(group) p.defaultValue = Array.isArray(p.value) ? p.value.slice() : p.value; }
+    if(this.isKdStyleSlot(slot)){
+      if(group){   // Style ごとの控えも、今の Style のこのブロックの値だけ書き換える
+        const style = this.kdStyleIndex(slot);
+        const bank = (d.kdStyleParams && typeof d.kdStyleParams === 'object') ? d.kdStyleParams : {};
+        bank[style] = Object.assign({}, bank[style], Object.fromEntries(ps.filter(p=>this.isKdStyleBanked(p)).map(p=>[p.name, Array.isArray(p.value) ? p.value.slice() : p.value])));
+        d.kdStyleParams = bank;
+      } else d.kdStyleParams = this.captureKdStyleParams(slot);
+    }
+    try{ localStorage.setItem('vj.def.sparam.' + name, JSON.stringify(d)); this.uploadDefs('sparam.' + name); toast(I18n.t("デフォルト保存: ") + name + (group ? ' / ' + group : '')); }
     catch(e){ toast(I18n.t("保存失敗")); }
   },
   applyShaderParamDefaults(slot){
+    if(slot) delete slot.kdStyleParams;
     if(!slot || !slot.params || !slot.params.length || !slot._presetName) return;
     for(const p of slot.params){
       if(p._factoryDefaultValue === undefined){
@@ -17339,12 +19515,26 @@ ${outBlock}
       p.value = Array.isArray(v) ? v.slice() : v;
       p.defaultValue = Array.isArray(v) ? v.slice() : v;   // ダブルクリックリセットも新デフォルトへ
     }
+    this.restoreKdStyleParams(slot, saved.kdStyleParams);
   },
   // ライブ調整を捨てて「デフォルト保存」した @param へ戻す (保存が無ければ工場出荷値)。保存自体は消さない。
-  clearShaderParamDefaults(slotKey){
+  clearShaderParamDefaults(slotKey, group){   // group = @group の見出しの Reset: そのブロックだけ戻す
     const slot = GL.slots[slotKey || this.activeSlot];
     const name = slot && slot._presetName;
     if(!name){ toast(I18n.t("シェーダ名が不明です")); return; }
+    if(group){
+      let saved = null; try{ saved = JSON.parse(localStorage.getItem('vj.def.sparam.' + name) || 'null'); }catch(e){}
+      for(const p of (slot.params || [])){
+        if(p.group !== group) continue;
+        const f = p._factoryDefaultValue !== undefined ? p._factoryDefaultValue : p.defaultValue;
+        const v = saved && saved[p.name] != null ? ParamValues.shader(p, saved[p.name]) : f;
+        p.value = Array.isArray(v) ? v.slice() : v;
+        p.defaultValue = Array.isArray(v) ? v.slice() : v;
+      }
+      if(typeof UI !== 'undefined' && UI.refreshParams) UI.refreshParams();
+      toast(I18n.t("保存値へ戻しました: ") + name + ' / ' + group);
+      return;
+    }
     for(const p of (slot.params || [])){
       const v = p._factoryDefaultValue !== undefined ? p._factoryDefaultValue : p.defaultValue;
       p.value = Array.isArray(v) ? v.slice() : v;
@@ -17360,16 +19550,48 @@ ${outBlock}
          return (d && typeof d === 'object') ? d : null; }catch(e){ return null; }
   },
   resetValueFor(kind, key, factory){
+    if(this.isSymVariant(kind) && this.symSharedKeys().includes(key)) kind = this.symRoot(kind);
     const d = this.savedEngineDefault(kind);
     return (d && d[key] !== undefined) ? d[key] : factory;
   },
+  // Movie は動画ごとに保存する (vj.def.video.<ファイル名>)。保存の無い動画は全体の保存値 vj.def.video (無ければ工場出荷値)
+  _videoDefKey(slotKey){
+    const name = typeof Movie !== 'undefined' && Movie._slots && Movie._slots[slotKey || this.activeSlot] && Movie._slots[slotKey || this.activeSlot].fileName;
+    return name ? 'video.' + name : '';
+  },
+  // 工場出荷値 → 全体の保存値 → その動画の保存値の順に重ねる (動画を替えたら前の動画の値を持ち越さない)
+  applyVideoDefaults(slotKey){
+    if(typeof Movie === 'undefined') return;
+    const P = Movie._slot(slotKey).P, key = this._videoDefKey(slotKey);
+    const read = k => { try{ const o = JSON.parse(localStorage.getItem('vj.def.' + k) || 'null'); return o && typeof o === 'object' ? o : null; }catch(e){ return null; } };
+    const fac = this._factoryDefaults && this._factoryDefaults.modes.video;
+    if(fac) Object.assign(P, JSON.parse(JSON.stringify(fac)));
+    const base = read('video'); if(base) Object.assign(P, this.paramValues('video', base));
+    const own = key && read(key); if(own) Object.assign(P, this.paramValues('video', own));
+  },
+  saveVideoDefault(){
+    const key = this._videoDefKey(), name = key.slice(6);
+    const P = this.paramValues('video', Movie.P);
+    try{ localStorage.setItem('vj.def.' + key, JSON.stringify(P)); this.uploadDefs(key); toast(I18n.t("設定を保存: ") + name); }
+    catch(e){ toast(I18n.t("保存失敗")); }
+  },
+  resetVideoDefault(){
+    const key = this._videoDefKey(), name = key.slice(6);
+    if(localStorage.getItem('vj.def.' + key) != null){ localStorage.removeItem('vj.def.' + key); this.uploadDefs(key); }
+    this.applyVideoDefaults(this.activeSlot);
+    if(typeof UI !== 'undefined' && UI.refreshAll) UI.refreshAll();
+    toast(I18n.t("保存設定を消して全体の値へ戻しました: ") + name);
+  },
   applyEngineDefault(kind){
+    if(kind === 'video' || kind.startsWith('video.')) return this.applyVideoDefaults(this.activeSlot);
     const P = this._engineP(kind);
     if(!P) return;
     let saved = null;
     try{ saved = JSON.parse(localStorage.getItem('vj.def.'+kind) || 'null'); }catch(e){}
     // Type Deformer は保存値が無くても組み直す (工場値の Look は空 → applyP が既定の Look を当てる)
     if(!saved || typeof saved !== 'object'){ if(kind === 'textdeform' && typeof TextDeform !== 'undefined') TextDeform.applyP(); return; }
+    if(this.isSymVariant(kind)) saved = this._symSplit(saved).rest;   // 色は共通: 切り替えで今の色を上書きしない
+    if(kind === 'imgconstruct' && typeof ImageConstruct !== 'undefined') Object.assign(P, ImageConstruct.IMAGE_DEFAULTS);
     if(kind === 'spacetype'){   // サイクル運転系はランタイム設定: どの復元経路でも上書きしない
       saved = Object.assign({}, saved);
       for(const k of ['sceneMode','autoCycle','cycleReload','sceneBeats','scene']) delete saved[k];
@@ -17379,24 +19601,6 @@ ${outBlock}
     if(kind === 'pen' && typeof Pen !== 'undefined' && Pen.strokes){   // count 増加ぶんのストロークを追加
       while(Pen.strokes.length < (Pen.P.count||0)) Pen.strokes.push(Pen.makeRandomStroke((Pen.clock||0) - Pen._rand(0,1.5)));
     }
-  },
-  applyInkBleedDefault(detailOnly){   // detailOnly = 起動時: 量 (inkBleed) は他の Post FX と同じく起動時は初期値のまま
-    const defaults = this.postDefaults();
-    for(const key of (detailOnly ? this.INK_BLEED_KEYS.slice(1) : this.INK_BLEED_KEYS)){
-      this.post[key] = defaults[key];
-      if(this._presetDefaults) this._presetDefaults.post[key] = defaults[key];
-    }
-  },
-  saveInkBleedDefault(){
-    const values = {};
-    const rounded = this.paramValues('post', this.post);
-    for(const key of this.INK_BLEED_KEYS) values[key] = this.post[key] = rounded[key];
-    try{
-      localStorage.setItem('vj.def.inkBleed', JSON.stringify(values));
-      Object.assign(this._presetDefaults.post, values);
-      this.uploadDefs('inkBleed');
-      toast(I18n.t("デフォルト保存: Ink Bleed"));
-    }catch(_){ toast(I18n.t("保存失敗")); }
   },
   // ─── Mix パネル(crossfade/blend/transition)のデフォルト値保存 ───────
   saveMixDefault(){
@@ -17410,22 +19614,59 @@ ${outBlock}
   // R キー = これ単体 / Esc = 両スロットなし + これ。
   _undoPushNow(){
     clearTimeout(this._undoTimer); this._undoTimer = null;
-    this._undoCommit(true);   // リセット直前の状態は (フェード中でも) 必ず積む
-    const preSnap = this._undoSnap();
-    if(preSnap !== null){
-      this._undoStack.push(preSnap);
-      if(this._undoStack.length > 60) this._undoStack.shift();
-      this._redoStack.length = 0;
-      this._undoLast = preSnap;
-    }
+    this._undoAdopt = false;
+    this._undoCommit(true);   // リセット直前の状態を (フェード中でも) 基準に確定する。リセット後の変化がこれを履歴に積む
   },
   resetParamsAll(){
+    this._flushPresetApply();
+    if(this.liveLocked('R')) return;
+    if(this.stageActive()) this.stageClear(true);
     this._undoPushNow();
+    const slot = this.slotBoth ? null : this.activeSlot;   // Slot A / B を選んでいる間は、そのスロットのものだけを戻す (A+B = 全部)
+    // A+B: 最後に読んだ保存プリセットがあれば、それを読み直す (プリセットを読んでいない・消したあとは、下の保存値へのリセット)
+    const li = (!slot && this._lastPresetId) ? this._loadPresetLib().findIndex(q => q && q.id === this._lastPresetId && q.state) : -1;
+    if(li >= 0){
+      this.presetApply(li);
+      toast(I18n.t("プリセット「") + (this._loadPresetLib()[li].name || '') + I18n.t("」を読み直し (") + this._undoHint() + I18n.t(" で戻せます)"));
+      return;
+    }
     // R はプリセット扱い: 視覚トランジション + Param Fade を効かせる (Esc は瞬時のまま)
     if(typeof GL !== 'undefined' && GL.startPresetTrans) GL.startPresetTrans(this.transBeats||0, this.transStyle||0);
-    this._resetParamsCore({faded:true});
-    this._undoLast = this._undoSnap();
-    toast(I18n.t("パラメータをリセット (") + this._undoHint() + I18n.t(" で戻せます)"));
+    if(slot) this._resetSlotCore(slot); else this._resetParamsCore({faded:true});
+    toast((slot ? 'Slot ' + slot + I18n.t(" をリセット (") : I18n.t("パラメータをリセット (")) + this._undoHint() + I18n.t(" で戻せます)"));
+  },
+  // Slot A / B を選んでいるときの R: そのスロットのものだけを戻す = スロット別の Color / Novel / Tone (colA / colB)・そのスロットの Visual のパラメータ・Pan / Zoom。
+  //   全体の FX・Mix・Transition・IMAGON と、もう一方のスロットには触れない (全部戻すのは A+B を選んで R、または Esc)
+  _resetSlotCore(k){
+    const clone = (v)=>{ try{ return JSON.parse(JSON.stringify(v)); }catch(e){ return v; } };
+    const F = this._factoryDefaults;
+    if(typeof MIDI !== 'undefined' && MIDI.armPickup) MIDI.armPickup();   // つまみ位置とズレるので取り込み待ちへ
+    // スロット別の Color / Novel / Tone: 保存値へ。効果の量は 0 (全体の R と同じ扱い)。中立と同じ値は持たない
+    const post0 = (this._presetDefaults && this._presetDefaults.post) || (F && F.post) || {};
+    const col = clone(post0['col' + k] || {}), neutral = this.slotNeutral();
+    for(const key of Object.keys(col)){
+      if(this.POST_AMOUNT_KEYS.has(key) && typeof col[key] === 'number') col[key] = 0;
+      if(JSON.stringify(col[key]) === JSON.stringify(neutral[key])) delete col[key];
+    }
+    this.post['col' + k] = col;
+    // そのスロットの Visual (エンジン) のパラメータ
+    const kind = (typeof GL !== 'undefined' && GL.slots && GL.slots[k]) ? GL.slots[k].kind : null;
+    if(kind && F && F.modes){
+      for(const kd of new Set([kind, this.symRoot(kind)])){
+        const P = F.modes[kd] ? this._engineP(kd) : null;
+        if(!P) continue;
+        Object.assign(P, clone(F.modes[kd]));
+        this.applyEngineDefault(kd);
+      }
+    }
+    if(this.resetUserPanZoom) this.resetUserPanZoom(k);
+    if(typeof MIDI !== 'undefined') (MIDI.syncLeds ? MIDI.syncLeds() : MIDI.refreshLeds());
+    if(typeof UI !== 'undefined' && UI.refreshAll) UI.refreshAll();
+  },
+  // 全体のリセット (A+B の R / 上部の Reset・Esc) で保存値でなく中立へ戻すキー: 量のつまみが無く、値がそのまま絵に掛かる FX
+  _resetNeutralKeys(){
+    const G = this.POST_GROUPS;
+    return [...G.color, ...G.quality.filter(k=>k !== 'fxaa'), 'scn', 'grn', 'texNoise', 'unsharp', 'sharpen', 'crisp', 'mir'];   // FXAA (アンチエイリアス) は FX でなく画質の設定なので保存値のまま
   },
   _resetParamsCore(opts){
     opts = opts || {};
@@ -17443,6 +19684,10 @@ ${outBlock}
     if(post0){
       const target = clone(post0);
       for(const k of this.POST_AMOUNT_KEYS) if(typeof target[k] === 'number') target[k] = 0;   // 効果の量は 0 (FX オフ)。保存値はサブパラメータ・調整値だけ戻す
+      // 量のつまみを持たず、値そのものが絵に掛かる FX (Color / Quality / Texture・Unsharp / Sharpen / Crisp・Mirror) は保存値でなく中立 (工場出荷値) へ
+      //   = 全体 (A+B) のリセットで全体に掛かっている FX が残らない (2026-12-01 永良さん指定。各欄の Reset は従来どおり保存値へ)
+      const fac = this.postFactoryDefaults ? this.postFactoryDefaults() : null;
+      if(fac) for(const k of this._resetNeutralKeys()) if(k in fac) target[k] = clone(fac[k]);
       if(opts.faded && this._fadeBeats() > 0) this.applyPostFaded(target);   // R: 拍数かけて戻す
       else Object.assign(this.post, target);                                 // Esc / Preset0: 瞬時
     }
@@ -17490,11 +19735,9 @@ ${outBlock}
   },
   escResetAll(fromButton){
     if(this.liveLocked(I18n.t("Esc 全リセット"))) return;
-    let escMode = Prefs.get('escReset', 'one');
-    if(fromButton){
-      if(escMode === 'off') escMode = 'one';
-      if(this._coarse() || Prefs.touch) escMode = 'double';
-    }
+    // Esc は誤射を防ぐため常に二度押し (Off = 無効)。All Off ボタンは Off でも効き、同じく二度押し
+    let escMode = Prefs.get('escReset', 'double') === 'off' ? 'off' : 'double';
+    if(fromButton) escMode = 'double';
     if(escMode === 'off') return;
     if(escMode === 'double'){
       const t = now();
@@ -17509,6 +19752,7 @@ ${outBlock}
   },
   // Esc の全リセットの本体 (両スロットなし + パラメータ初期化)。クラッシュからの自動復帰 (CrashGuard) も使う
   _blankResetCore(){
+    if(this.stageActive()) this.stageClear(true);
     // リセットは 3 秒後の autosave で vj.state に焼き付くため、直前状態を undo へ確定させる
     this._undoPushNow();
 
@@ -17523,7 +19767,6 @@ ${outBlock}
     }
 
     this._resetParamsCore();
-    this._undoLast = this._undoSnap();
     toast(I18n.t("両スロットなし / パラメータをリセット (") + this._undoHint() + I18n.t(" で戻せます)"));
   },
 
@@ -17690,6 +19933,7 @@ ${outBlock}
 
 	  // 現在の全状態をオブジェクトにまとめる(localStorage 保存 / バンク保存で共用)
 	  _collectState(){
+      this._flushPresetApply();   // 次フレームを待たずに保存された場合も、呼び出したプリセットを保存する
 	    const pn = (k)=>{ const i = UI.activePresetIdx[k]; return (i>=0 && PRESETS[i]) ? PRESETS[i].name : null; };
 	    // スロットに読み込まれている動画(URL/名前)を保存 → ロード時に同じ動画を復元
 	    const vidOf = (k)=>{
@@ -17718,8 +19962,8 @@ ${outBlock}
     });
     return {
       slots:{
-        A:{src:GL.slots.A.src, edited:!!GL.slots.A.edited, kind:GL.slots.A.kind, channels:chOf('A'), params:GL.slots.A.params, presetName: pn('A'), video: vidOf('A'), mouse: mouseOf('A'), renderScale:GL.slots.A.renderScale},
-        B:{src:GL.slots.B.src, edited:!!GL.slots.B.edited, kind:GL.slots.B.kind, channels:chOf('B'), params:GL.slots.B.params, presetName: pn('B'), video: vidOf('B'), mouse: mouseOf('B'), renderScale:GL.slots.B.renderScale}
+        A:{src:GL.slots.A.src, edited:!!GL.slots.A.edited, kind:GL.slots.A.kind, channels:chOf('A'), params:GL.slots.A.params, kdStyleParams:this.captureKdStyleParams(GL.slots.A), presetName: pn('A'), video: vidOf('A'), mouse: mouseOf('A'), renderScale:GL.slots.A.renderScale},
+        B:{src:GL.slots.B.src, edited:!!GL.slots.B.edited, kind:GL.slots.B.kind, channels:chOf('B'), params:GL.slots.B.params, kdStyleParams:this.captureKdStyleParams(GL.slots.B), presetName: pn('B'), video: vidOf('B'), mouse: mouseOf('B'), renderScale:GL.slots.B.renderScale}
       },
       beatMode: this.beatMode,
       audioTime: Object.assign({}, this.audioTime),
@@ -17728,7 +19972,10 @@ ${outBlock}
       slotBOffsetBeats: this.slotBOffsetBeats || 0,
       transBeats: this.transBeats,
       transStyle: this.transStyle,
-      post: this.post,
+      // Audio Detect (Target/Sensitivity/Band/Attack) は専用の保存口 (vj.def.audioDetect) を持つので、
+      //   state/Undo/Bank/Preset のスナップショットには載せない (載せると、履歴に残っていた古い値で
+      //   Undo や Bank 呼出のたびに Save した値が上書きされ「保存できない」ように見えていた)。
+      post: (()=>{ const p = Object.assign({}, this.post); for(const k of this.AUDIO_DETECT_KEYS) delete p[k]; return p; })(),
 	      overlay: ovState.overlay,
 	      overlayBrushParams: ovState.overlayBrushParams,
       manga: (typeof Manga !== 'undefined') ? Manga.P : null,
@@ -17759,12 +20006,47 @@ ${outBlock}
 	      chrometype: (typeof ChromeType !== 'undefined' && ChromeType.P) ? ChromeType.P : null,
 	      imgconstruct: (typeof ImageConstruct !== 'undefined') ? ImageConstruct.P : null,
 	      glitchtype: (typeof GlitchType !== 'undefined' && GlitchType.P) ? GlitchType.P : null,
+	      symtype: (typeof SymTypeKinds !== 'undefined' && SymTypeKinds.symtype) ? SymTypeKinds.symtype.P : null,
+	      symjed: (typeof SymTypeKinds !== 'undefined' && SymTypeKinds.symjed) ? SymTypeKinds.symjed.P : null,
+	      symdiag: (typeof SymTypeKinds !== 'undefined' && SymTypeKinds.symdiag) ? SymTypeKinds.symdiag.P : null,
+	      symposter: (typeof SymTypeKinds !== 'undefined' && SymTypeKinds.symposter) ? SymTypeKinds.symposter.P : null,
+	      symlaff: (typeof SymTypeKinds !== 'undefined' && SymTypeKinds.symlaff) ? SymTypeKinds.symlaff.P : null,
+	      symcosmo: (typeof SymTypeKinds !== 'undefined' && SymTypeKinds.symcosmo) ? SymTypeKinds.symcosmo.P : null,
+	      symacid: (typeof SymTypeKinds !== 'undefined' && SymTypeKinds.symacid) ? SymTypeKinds.symacid.P : null,
+	      symtile: (typeof SymTypeKinds !== 'undefined' && SymTypeKinds.symtile) ? SymTypeKinds.symtile.P : null,
+	      symcosmos: (typeof SymTypeKinds !== 'undefined' && SymTypeKinds.symcosmos) ? SymTypeKinds.symcosmos.P : null,
+	      symedit: (typeof SymTypeKinds !== 'undefined' && SymTypeKinds.symedit) ? SymTypeKinds.symedit.P : null,
+	      symatlas: (typeof SymTypeKinds !== 'undefined' && SymTypeKinds.symatlas) ? SymTypeKinds.symatlas.P : null,
+	      symscore: (typeof SymTypeKinds !== 'undefined' && SymTypeKinds.symscore) ? SymTypeKinds.symscore.P : null,
+	      symblue: (typeof SymTypeKinds !== 'undefined' && SymTypeKinds.symblue) ? SymTypeKinds.symblue.P : null,
+	      symflap: (typeof SymTypeKinds !== 'undefined' && SymTypeKinds.symflap) ? SymTypeKinds.symflap.P : null,
+	      symgenko: (typeof SymTypeKinds !== 'undefined' && SymTypeKinds.symgenko) ? SymTypeKinds.symgenko.P : null,
+	      symgeo: (typeof SymTypeKinds !== 'undefined' && SymTypeKinds.symgeo) ? SymTypeKinds.symgeo.P : null,
+	      symcircle: (typeof SymTypeKinds !== 'undefined' && SymTypeKinds.symcircle) ? SymTypeKinds.symcircle.P : null,
+	      symtate: (typeof SymTypeKinds !== 'undefined' && SymTypeKinds.symtate) ? SymTypeKinds.symtate.P : null,
+	      symscope: (typeof SymTypeKinds !== 'undefined' && SymTypeKinds.symscope) ? SymTypeKinds.symscope.P : null,
+	      symhud: (typeof SymTypeKinds !== 'undefined' && SymTypeKinds.symhud) ? SymTypeKinds.symhud.P : null,
+	      symlock: (typeof SymTypeKinds !== 'undefined' && SymTypeKinds.symlock) ? SymTypeKinds.symlock.P : null,
+	      symseal: (typeof SymTypeKinds !== 'undefined' && SymTypeKinds.symseal) ? SymTypeKinds.symseal.P : null,
+	      symradiant: (typeof SymTypeKinds !== 'undefined' && SymTypeKinds.symradiant) ? SymTypeKinds.symradiant.P : null,
+	      symtreat: (typeof SymTypeKinds !== 'undefined' && SymTypeKinds.symtreat) ? SymTypeKinds.symtreat.P : null,
+	      symjring: (typeof SymTypeKinds !== 'undefined' && SymTypeKinds.symjring) ? SymTypeKinds.symjring.P : null,
+	      symjpol: (typeof SymTypeKinds !== 'undefined' && SymTypeKinds.symjpol) ? SymTypeKinds.symjpol.P : null,
+	      symjstar: (typeof SymTypeKinds !== 'undefined' && SymTypeKinds.symjstar) ? SymTypeKinds.symjstar.P : null,
+	      symjency: (typeof SymTypeKinds !== 'undefined' && SymTypeKinds.symjency) ? SymTypeKinds.symjency.P : null,
+	      symjindex: (typeof SymTypeKinds !== 'undefined' && SymTypeKinds.symjindex) ? SymTypeKinds.symjindex.P : null,
+	      symjwall: (typeof SymTypeKinds !== 'undefined' && SymTypeKinds.symjwall) ? SymTypeKinds.symjwall.P : null,
+	      symvstack: (typeof SymTypeKinds !== 'undefined' && SymTypeKinds.symvstack) ? SymTypeKinds.symvstack.P : null,
+	      symvscroll: (typeof SymTypeKinds !== 'undefined' && SymTypeKinds.symvscroll) ? SymTypeKinds.symvscroll.P : null,
+	      symvrain: (typeof SymTypeKinds !== 'undefined' && SymTypeKinds.symvrain) ? SymTypeKinds.symvrain.P : null,
 	      tower4149: (typeof Tower4149 !== 'undefined' && Tower4149.P) ? Tower4149.P : null,
+	      svgvertex: (typeof SvgVertex !== 'undefined' && SvgVertex.P) ? SvgVertex.P : null,
+	      photoshards: (typeof PhotoShards !== 'undefined' && PhotoShards.P) ? PhotoShards.P : null,
 	      fude: (typeof Fude !== 'undefined' && Fude.P) ? Fude.P : null,
 	      textdeform: (typeof TextDeform !== 'undefined' && TextDeform.P) ? TextDeform.stateP() : null,   // Canvas の焼き付け中も本体の Look を保存する
 	      ugomeki: (typeof Ugomeki !== 'undefined' && Ugomeki.P) ? Ugomeki.P : null,
 	      spacetype: (typeof SpaceType !== 'undefined' && SpaceType.P) ? SpaceType.P : null,
-	      video: (typeof Movie !== 'undefined' && Movie.P) ? Movie.P : null,
+	      video: (typeof Movie !== 'undefined' && Movie._slot) ? { A: Movie._slot('A').P, B: Movie._slot('B').P } : null,   // スロット別 (image と同じ)
 	      image: (typeof ImageMode !== 'undefined' && ImageMode._slot) ? { A: ImageMode._slot('A').P, B: ImageMode._slot('B').P } : null
     };
   },
@@ -17780,45 +20062,120 @@ ${outBlock}
   _undoSnap(){
     try{
       const st = this._collectState(), cf = this.autoCF;
+      st.paramFadeBeats = this.paramFadeBeats; st.paramFadeScope = this.paramFadeScope;   // Transition 欄の値 (state には保存しないが Undo では戻す)
       if(cf && (cf.on || cf.tail)){   // Auto Crossfade の最中は動き続ける crossfade を履歴の差に数えない (数えると操作のたびに細切れに積まれる)。始まった時点の値で固定する
         if(this._undoCfHold == null) this._undoCfHold = st.crossfade;
         st.crossfade = this._undoCfHold;
       } else this._undoCfHold = null;
-      return JSON.stringify(st);
+      if(typeof BPM !== 'undefined' && BPM.auto) delete st.bpm;   // 自動検出の BPM は操作ではない (数えると、音に合わせて動くたびに段が積まれて Redo が消え、Undo が BPM を 1 つ戻すだけになる)
+      // Shader Params の行の部品 (p._uiRange など = DOM) は状態ではない。入れると、Undo のあとに欄が作り直されただけで「新しい操作」になり Redo が消える
+      return JSON.stringify(st, (k, v)=> (v instanceof Node) ? undefined : v);
     }catch(e){ return null; }
   },
   _undoCommit(force){
     if(this._undoBusy) return;
     // Param Fade 進行中は中間値を履歴に積まない (「個別の指示」だけを記録する)。
     // フェードが終わるまで再スケジュールし、落ち着いた結果を1回だけ積む。
-    if(!force && ((this._paramFades && this._paramFades.length) || this._gradFade)){ this._undoSchedule(); return; }
+    if(!force && (this._undoWaiting() || this._undoPointer)){ this._undoSchedule(); return; }   // ボタンを押している間・フェードの途中は待つ
     const cur = this._undoSnap();
     if(cur === null) return;
     if(this._undoLast === null){ this._undoLast = cur; return; }   // 初回=基準だけ設定
+    // Undo / Redo の直後は、スロットの読み直し (シェーダのコンパイル・エンジンの初期化) で状態が少し動く。
+    // それを新しい操作として積むと Redo が消え、次の Undo が同じ絵に戻るだけの空振りになるので、落ち着いた状態を基準へ取り込むだけにする
+    if(this._undoAdopt){ this._undoLast = cur; this._undoAdopt = false; return; }
     if(cur === this._undoLast) return;                              // 変化なし
+    // 同じ項目を手探りしている間 (直前の段と同じ項目だけが変わり、4 秒以内) は段を増やさず、前の段にまとめる。
+    //   戻すと手探りを始める前の値に 1 回で戻る (MIDI のつまみ・ホイールのズーム・キーでの微調整など)
+    const keys = this._undoChangedKeys(this._undoLast, cur), t = performance.now();
+    // マウスで離した操作 (_undoBoundary) は、同じ項目でも新しい段にする。まとめるのは区切りの無い操作 (MIDI のつまみ・ホイール・キー) だけ
+    const same = !this._undoBoundary && keys && this._undoPrevKeys && t - this._undoPrevAt < 4000 && keys === this._undoPrevKeys;
+    this._undoBoundary = false;
+    this._undoPrevKeys = keys; this._undoPrevAt = t;
+    if(same && this._undoStack.length){ this._redoStack.length = 0; this._undoLast = cur; return; }
     this._undoStack.push(this._undoLast);
     if(this._undoStack.length > 60) this._undoStack.shift();
     this._redoStack.length = 0;                                     // 新しい操作で redo を破棄
     this._undoLast = cur;
   },
-  _undoSchedule(){ clearTimeout(this._undoTimer); this._undoTimer = setTimeout(()=>{ this._undoTimer = null; this._undoCommit(); }, 350); },
+  // Param Fade の途中と、シェーダのコンパイル待ち (プリセット名だけ先に替わり、src と params はコンパイル後に替わる) は中間の状態なので積まない。
+  _undoWaiting(){
+    if(this._pendingPresetApply) return true;
+    if((this._paramFades && this._paramFades.length) || this._gradFade) return true;
+    return !!(typeof GL !== 'undefined' && GL._pendingCompiles && GL._pendingCompiles.length);
+  },
+  // 操作の始まり: ここまでに操作なしで動いた分 (Undo / Redo 直後の読み直し・自分で動いた値) を基準に取り込み、このあとの変化を新しい操作として積む。
+  //   前の操作がまだ確定していない間 (デバウンス中・ボタンを押している間・フェードやコンパイルの途中) は取り込まない
+  _undoOpStart(){
+    if(this._undoBusy || this._undoTimer || this._undoPointer || this._undoWaiting()) return;
+    const cur = this._undoSnap();
+    if(cur !== null) this._undoLast = cur;
+    this._undoAdopt = false;
+  },
+  // いまの状態。Undo / Redo 直後で読み直しが落ち着くまでは、戻した先のスナップショットそのもの (途中の値を履歴に入れない)
+  _undoCur(){
+    if(!this._undoAdopt) return this._undoSnap();
+    return this._undoLast = this._undoTarget;
+  },
+  // 2 つのスナップショットで変わった項目 (post などの中は 1 段下まで) を並べた文字列。読めなければ null
+  _undoChangedKeys(a, b){
+    try{
+      const A = JSON.parse(a), B = JSON.parse(b), out = [];
+      for(const k of new Set([...Object.keys(A), ...Object.keys(B)])){
+        const x = A[k], y = B[k];
+        if(JSON.stringify(x) === JSON.stringify(y)) continue;
+        if(x && y && typeof x === 'object' && typeof y === 'object' && !Array.isArray(x)){
+          for(const k2 of new Set([...Object.keys(x), ...Object.keys(y)])) if(JSON.stringify(x[k2]) !== JSON.stringify(y[k2])) out.push(k + '.' + k2);
+        } else out.push(k);
+      }
+      return out.sort().join(',');
+    }catch(e){ return null; }
+  },
+  _undoPrevKeys: null, _undoPrevAt: 0,
+  _undoPointer: false, _undoBoundary: false,
+  _undoSchedule(ms){ clearTimeout(this._undoTimer); this._undoTimer = setTimeout(()=>{ this._undoTimer = null; this._undoCommit(); }, ms == null ? 350 : ms); },
+  _undoAdopt: false, _undoTarget: null,
   _undoApply(snap){
     this._undoBusy = true;
-    try{ this._applyState(JSON.parse(snap), {instantPost:true}); if(UI && UI.refreshAll) UI.refreshAll(); }catch(e){}
-    this._undoLast = snap;
+    try{
+      const st = JSON.parse(snap);
+      this._applyState(st, {instantPost:true, keepSlots:true});
+      // Transition は _applyState が読まない (プリセットでは変えない設定) ので、Undo ではここで戻す
+      if(typeof st.transBeats === 'number') this.transBeats = st.transBeats;
+      if(typeof st.transStyle === 'number') this.transStyle = st.transStyle;
+      if(typeof st.paramFadeBeats === 'number') this.paramFadeBeats = st.paramFadeBeats;
+      if(st.paramFadeScope === 'all' || st.paramFadeScope === 'preset') this.paramFadeScope = st.paramFadeScope;
+      if(UI && UI.refreshAll) UI.refreshAll();
+    }catch(e){}
+    clearTimeout(this._undoTimer); this._undoTimer = null;   // 復元中の loadPreset が予約したスナップショットは捨てる
+    const cur = this._undoSnap();
+    this._undoLast = cur !== null ? cur : snap;   // 復元しきれない値 (エンジンの src など) があっても、実際の状態を基準にする
+    this._undoTarget = snap; this._undoAdopt = true;   // 読み直しが落ち着くまで (監視) か、次の操作 (_undoOpStart) まで
+    this._undoPrevKeys = null;   // 戻したあとの操作は新しい段から
     this._undoBusy = false;
   },
   undo(){
+    const pending = !!this._undoTimer || this._undoWaiting();   // まだ確定していない操作がある
     clearTimeout(this._undoTimer); this._undoTimer = null;
-    const cur = this._undoSnap();
+    const cur = this._undoCur();   // 直前の Undo の読み直しで動いた分は操作ではない
+    if(cur !== null && !pending) this._undoLast = cur;   // 自分で動いた値 (Look Auto など) も同じ。それだけを戻す空振りにしない
     if(this._undoLast !== null && cur !== null && cur !== this._undoLast){   // 未コミットの状態変化 → それを優先で巻き戻す
       this._redoStack.push(cur);
       this._undoApply(this._undoLast);
       toast(I18n.t("元に戻す")); return;
     }
-    if(this._delPresetStack.length){                       // 直近の削除プリセットを復元(undo履歴の有無に依らず)
-      const { item, index } = this._delPresetStack.pop();
+    if(this._delPresetStack.length){                       // 直近の削除 / 上書きプリセットを復元(undo履歴の有無に依らず)
+      const { item, index, over, id } = this._delPresetStack.pop();
       const lib = this._loadPresetLib();
+      if(over){                                             // 上書き前のプリセットへ戻す (上書き後に消していたら末尾へ)
+        const oi = lib.findIndex(q => q && q.id === id);
+        over.id = id;
+        if(oi >= 0) lib[oi] = over; else lib.push(over);
+        this._presetOverUndone = id;
+        this._savePresetLib();
+        if(UI && UI.refreshPresetLib) UI.refreshPresetLib();
+        toast(I18n.t("プリセットを上書き前に戻しました: ") + (over.name || ''));
+        return;
+      }
       const at = Math.min(Math.max(index, 0), lib.length);
       PresetIds.revive(item, PresetIds.deadSet(this._loadTombs()));   // 削除 id は減らさない → 戻すときは別の id
       lib.splice(at, 0, item);
@@ -17836,7 +20193,7 @@ ${outBlock}
   redo(){
     clearTimeout(this._undoTimer); this._undoTimer = null;
     if(!this._redoStack.length){ toast(I18n.t("やり直す操作がありません")); return; }
-    const cur = this._undoSnap();
+    const cur = this._undoCur();
     if(cur !== null) this._undoStack.push(cur);
     this._undoApply(this._redoStack.pop());
     toast(I18n.t("やり直す"));
@@ -17883,7 +20240,8 @@ ${outBlock}
       .then(arr => { lib.unshift(...arr); this._presetPurge(); }, e => { console.warn('[presets] 手元キャッシュを読めません', e); });
     this._presetReady
       .then(() => this._syncPresetsFromServer())
-      .then(() => { if(typeof UI !== 'undefined' && UI.refreshPresetLib) UI.refreshPresetLib(); });
+      .then(() => { if(typeof UI !== 'undefined' && UI.refreshPresetLib) UI.refreshPresetLib(); })
+      .then(() => this._presetWatch());
     return lib;
   },
   // github.io 配信では共有ストアは読み取り専用 (閲覧者がサーバーデータを上書きできない)。
@@ -17916,6 +20274,7 @@ ${outBlock}
     PresetIds.ensureIds(lib);
     const dead = PresetIds.deadSet(this._loadTombs());
     for(let i = lib.length - 1; i >= 0; i--) if(PresetIds.isDead(lib[i], dead)) lib.splice(i, 1);
+    this._queuePresetPrecompile();
   },
   _savePresetLib(){
     this._presetPurge();
@@ -17928,6 +20287,7 @@ ${outBlock}
   _mergeServerThumbs(remote){
     try{
       if(!Array.isArray(remote)) return;
+      this._presetNoteServerThumbs(remote);
       PresetIds.ensureIds(remote);
       const seenR = {}, map = {};
       remote.forEach(p => { const k = this._presetKey(p, seenR); if(p && p.thumb) map[k] = p.thumb; });
@@ -17957,10 +20317,12 @@ ${outBlock}
   _savePresetLibServerNow(json){
     if(this._storeWritable && !this._storeWritable()) return;
     json = json || JSON.stringify(this._presetLib||[]);
+    this._presetSaveBusy = true;   // 送信の準備中は、サーバーからの再取得 (_presetPull) を止める
     // 送信直前に削除 id で除外する。リロードしていない古いセッションがメモリ上の古い一覧を丸ごと POST すると
     // 削除済みが復活するため、保存の choke point で毎回濾す。ほかの端末の削除も効くよう、送る直前にサーバーの削除 id を取って統合する。
     // 削除 id 由来の縮小は「意図した削除」なので force=1 で store.php の縮小ガードを通す。
     const go = (tombs) => {
+      this._presetSaveBusy = false;
       let url = this._presetApiUrl();
       try{
         const dead = PresetIds.deadSet(tombs);
@@ -17986,22 +20348,90 @@ ${outBlock}
         const t = this._mergeTombs(this._loadTombs(), Array.isArray(a) ? a : []);
         this._saveTombsLocal(t);
         this._presetPurge();   // メモリ上の一覧からも、ほかの端末で消された分を除く
-        if(typeof UI !== 'undefined' && UI.refreshPresetLib) UI.refreshPresetLib({ifChanged:true});
-        go(t);
+        // 古いタブの一覧で上書きしないよう、サーバーにだけある (墓標に無い) プリセットを取り込んでから送る
+        return this._presetAbsorbRemote(t).then(n => { if(n) json = JSON.stringify(this._presetLib||[]); }, () => {}).then(() => {
+          if(typeof UI !== 'undefined' && UI.refreshPresetLib) UI.refreshPresetLib({ifChanged:true});
+          go(t);
+        });
       });
+  },
+  // サーバーの一覧を見て、この一覧に無く、墓標にも載っていないもの (= ほかの端末が足した分) を一覧の末尾へ足す。足した件数を返す
+  async _presetAbsorbRemote(tombs){
+    const st = await this._presetStat();
+    if(st && this._presetStatSame(st)) return 0;   // 控えと同じ = ほかの端末は足していない。全件は取らない
+    const res = await fetch(this._presetApiUrl(), {cache:'no-store'});
+    if(!res.ok) return 0;
+    const remote = await res.json();
+    const lib = this._presetLib;
+    if(!Array.isArray(remote) || !Array.isArray(lib)) return 0;
+    this._presetNoteServerThumbs(remote);
+    PresetIds.ensureIds(remote); PresetIds.ensureIds(lib);
+    const dead = PresetIds.deadSet(tombs);
+    const have = new Set(lib.map(p => PresetIds.key(p)));
+    const add = remote.filter(p => p && !have.has(PresetIds.key(p)) && !PresetIds.isDead(p, dead));
+    // ほかの画面で上書きされたプリセット: この画面で変えていない (サーバーと一致していた時点の中身のまま) なら、サーバーの新しい中身を取る。
+    //   取らずに送ると、古い中身でサーバーを上書きして、上書きしたプリセットが元へ戻る (2026-12-01 永良さん指摘のロールバック)
+    const syncedFp = this._presetSyncedFpMap();
+    const byId = new Map(lib.map((p, i) => [p && p.id, i]));
+    let upd = 0;
+    for(const r of remote){
+      if(!r || !r.id || !byId.has(r.id)) continue;
+      const i = byId.get(r.id), l = lib[i];
+      const fl = this._presetFp(l), fr = this._presetFp(r), fs = syncedFp[r.id];
+      if(fr === fl || fs === undefined || fl !== fs) continue;   // 同じ / 控えが無い / この画面で変えた → 手元のまま
+      lib[i] = Object.assign({}, r, { thumb: r.thumb || l.thumb });
+      syncedFp[r.id] = fr; upd++;
+    }
+    if(!add.length && !upd){ if(st) this._presetStatSeen = st; return 0; }
+    if(add.length) lib.push(...add);
+    this._savePresetLocal();
+    if(upd) console.info('[presets] ほかの画面で更新された ' + upd + ' 件をサーバーの中身に合わせました');
+    return add.length + upd;
+  },
+  // サーバーが持つ thumb の控え (キー → 指紋)。POST では、サーバーに同じ thumb がある分を送らない
+  //   (store.php が同じキーの既存 thumb を補う)。21MB の全件 POST がサーバーのメモリ上限で 500 になっていた。
+  _presetThumbFp(t){ return t.length + ':' + PresetIds.hash(t); },
+  _presetNoteServerThumbs(list){
+    try{
+      if(!Array.isArray(list)) return;
+      const seen = {}, map = {};
+      list.forEach(p => { const k = this._presetKey(p, seen); if(p && p.thumb) map[k] = this._presetThumbFp(p.thumb); });
+      this._presetServerThumbs = map;
+    }catch(e){}
+  },
+  // 送る本文: サーバーの控えと同じ thumb を外したコピー (this._presetLib は変えない)。{body, fps} を返す
+  _presetBuildBody(json){
+    const have = this._presetServerThumbs || {};
+    let arr;
+    try{ arr = JSON.parse(json); }catch(e){ return {body: json, fps: null}; }
+    if(!Array.isArray(arr)) return {body: json, fps: null};
+    const seen = {}, fps = {};
+    let omitted = 0;
+    arr.forEach(p => {
+      const k = this._presetKey(p, seen);
+      if(!p || typeof p.thumb !== 'string' || !p.thumb) return;
+      const fp = this._presetThumbFp(p.thumb);
+      fps[k] = fp;
+      if(have[k] === fp){ delete p.thumb; omitted++; }
+    });
+    return {body: omitted ? JSON.stringify(arr) : json, fps};
   },
   _presetPostJson(url, json){
     this._presetPendingJson = json;
     let f;
+    const built = this._presetBuildBody(json);
     try{
-      f = fetch(url, {method:'POST', headers:App._storeHeaders(), body:json, keepalive: json.length < 60000});
+      f = fetch(url, {method:'POST', headers:App._storeHeaders(), body:built.body, keepalive: built.body.length < 60000});
     }catch(e){ this._presetSaveFailed('例外: ' + e); return; }
     f.then(res => {
       if(res.status === 409 && !(this._presetResyncAt > Date.now() - 60000)){ this._presetResyncAt = Date.now(); this._presetShrinkRefused(json); return; }
       if(!res.ok){ this._presetSaveFailed('HTTP ' + res.status); return; }
       if(this._presetPendingJson === json) this._presetPendingJson = null;
       this._presetSaveWarned = false;
+      this._presetRetryMs = 15000;
+      if(built.fps) this._presetServerThumbs = built.fps;
       this._presetMarkSynced(json);
+      this._presetStatRefresh();
     }).catch(e => this._presetSaveFailed(String(e)));
   },
   // 409 = store.php の縮小ガード (3 件以上減る保存を拒否)。サーバーにあってこの一覧に無いものを見て決める:
@@ -18014,6 +20444,7 @@ ${outBlock}
       const ta = await fetch(this._presetApiUrl() + '?name=presetTombstones', {cache:'no-store'}).then(r => r.ok ? r.json() : []).catch(() => []);
       const sent = JSON.parse(json);
       if(!Array.isArray(remote) || !Array.isArray(sent)) throw new Error('一覧を読めません');
+      this._presetNoteServerThumbs(remote);
       const tombs = this._mergeTombs(this._loadTombs(), Array.isArray(ta) ? ta : []);
       this._saveTombsLocal(tombs);
       const dead = PresetIds.deadSet(tombs);
@@ -18022,10 +20453,14 @@ ${outBlock}
       const unknown = remote.filter(p => !sk.has(p.id) && !PresetIds.isDead(p, dead));
       if(this._presetPendingJson === json) this._presetPendingJson = null;
       if(!unknown.length){
-        const res = await fetch(this._presetApiUrl() + '?force=1', {method:'POST', headers:App._storeHeaders(), body:json});
+        const built = this._presetBuildBody(json);
+        const res = await fetch(this._presetApiUrl() + '?force=1', {method:'POST', headers:App._storeHeaders(), body:built.body});
         if(!res.ok) throw new Error('HTTP ' + res.status);
         this._presetSaveWarned = false;
+        this._presetRetryMs = 15000;
+        if(built.fps) this._presetServerThumbs = built.fps;
         this._presetMarkSynced(json);
+        this._presetStatRefresh();
         return;
       }
       this._presetSynced = false;
@@ -18069,10 +20504,12 @@ ${outBlock}
       toast(I18n.t("プリセットのサーバー保存に失敗 (") + why + I18n.t(") — ローカルには保存済み。再試行します"));
     }
     if(this._presetRetryT) return;
+    const wait = this._presetRetryMs || 15000;
+    this._presetRetryMs = Math.min(wait * 2, 300000);   // 失敗が続くあいだは 15 秒 → 30 秒 → … 最長 5 分
     this._presetRetryT = setTimeout(()=>{
       this._presetRetryT = null;
       if(this._presetPendingJson) this._savePresetLibServer(this._presetPendingJson);
-    }, 15000);
+    }, wait);
   },
   // プリセットの同一性キー。id があれば id、無ければ名前 + 同名の出現順。
   //   state の内容は比較に使わない (同じプリセットでもローカルで再保存すると中身が変わり、
@@ -18120,20 +20557,59 @@ ${outBlock}
   },
   _tombAdd(p){
     PresetIds.ensureIds([p]);
+    this._saveTombsLocal(this._mergeTombs(this._loadTombs(), [{ k: PresetIds.key(p), t: Date.now() }]));   // サーバーへ届く前の再取得でも復活しないよう、手元の墓標を先に書く
     this._syncTombsServer(t => this._mergeTombs(t, [{ k: PresetIds.key(p), t: Date.now() }]));
   },
 
   // サーバーとローカルを初回だけ同期。サーバーを基準にしつつ、ローカルにしか無いものは足して
   // 押し戻す (POST 取りこぼし・オフラインで追加した分が消えないようにするため)。
   // 墓標に載っているものは「オフライン追加」ではなく「削除済み」なので復元しない。
-  async _syncPresetsFromServer(){
-    if(this._presetSynced) return; this._presetSynced = true;
-    if(Net.offline()) return;   // ローカルのまま
-    let remote = null, offline = false;
+  async _syncPresetsFromServer(force){
+    if(this._presetSynced && !force) return; this._presetSynced = true;
+    if(this._presetPulling) return;
+    this._presetPulling = true;
+    try{ await this._presetSyncBody(force); }
+    finally{ this._presetPulling = false; }
+  },
+  // 同じ同期を、フォーカス復帰・タブ表示・60 秒ごとに繰り返す (ほかの端末が足したプリセットを開きっぱなしのタブへ反映)。
+  //   保存の準備中・送信中、非表示、オフラインのときは何もしない
+  //   11MB 級の一覧を毎回取らないよう、store.php の ?stat=1 (更新時刻とサイズ) が控えと変わったときだけ取り直す
+  async _presetPull(){
+    if(!this._presetSynced || this._presetPulling || this._presetPendingJson || this._presetSaveBusy) return;
+    if(document.visibilityState !== 'visible' || Net.offline()) return;
+    const st = await this._presetStat();
+    if(!st || this._presetStatSame(st)) return;   // 読めない (古い store.php・通信失敗) / 変わっていない
+    if(this._presetPulling || this._presetPendingJson || this._presetSaveBusy) return;
+    try{ await this._syncPresetsFromServer(true); }catch(e){ console.warn('[presets] 再取得に失敗', e); }
+  },
+  // サーバーの一覧の更新時刻とサイズ。読めなければ null
+  async _presetStat(){
     try{
+      const res = await fetch(this._presetApiUrl() + '?name=presets&stat=1', {cache:'no-store'});
+      if(!res.ok) return null;
+      const j = await res.json();
+      return (j && typeof j.mtime === 'number' && typeof j.size === 'number') ? {mtime:j.mtime, size:j.size} : null;
+    }catch(e){ return null; }
+  },
+  _presetStatSame(st){ const o = this._presetStatSeen; return !!o && o.mtime === st.mtime && o.size === st.size; },
+  _presetStatRefresh(){ this._presetStat().then(st => { if(st) this._presetStatSeen = st; }); },
+  _presetWatch(){
+    if(this._presetWatching) return;
+    this._presetWatching = true;
+    const pull = () => this._presetPull();
+    window.addEventListener('focus', pull);
+    document.addEventListener('visibilitychange', pull);
+    setInterval(pull, 60000);
+  },
+  async _presetSyncBody(force){
+    if(Net.offline()) return;   // ローカルのまま
+    let remote = null, offline = false, stat = null;
+    try{
+      stat = await this._presetStat();   // 一覧より先に取る (間に更新があっても次の確認で拾える)
       const res = await Net.fetch(this._presetApiUrl(), {cache:'no-store'});
       if(res.ok) remote = await res.json();
     }catch(e){
+      if(force) return;   // 再取得で届かないだけなら、いまの一覧のまま
       // サーバー到達不可 → 同梱の静的スナップショット (presets/presets.json) へフォールバック。
       // ローカル配信 (http.server 等) でのオフライン運用向け。読むだけでサーバーへは押し戻さない。
       remote = await this._loadPresetSnapshot();
@@ -18142,6 +20618,8 @@ ${outBlock}
       toast(I18n.t("オフライン: 同梱プリセット ") + remote.length + I18n.t(" 件を読み込みました"));
     }
     if(!Array.isArray(remote)) return;
+    if(stat && !offline){ this._presetStatSeen = stat; this._presetNoteServerThumbs(remote); }
+    if(!offline){ PresetIds.ensureIds(remote); this._presetNoteSyncedFp(remote); }
     const local = this._presetLib || [];
     if(remote.length === 0 && local.length){
       if(!offline) this._savePresetLibServer();   // サーバー空 & ローカルに既存 → 移行アップロード
@@ -18162,6 +20640,7 @@ ${outBlock}
     const localOnly = m.localOnly, remoteHadDead = m.remoteHadDead || m.assigned > 0;   // id を付けた分もサーバーへ反映する
     remote = localOnly.length ? m.lib.filter(p => !localOnly.includes(p)) : m.lib;   // サーバーと一致している分 (控えへ記録)
     this._presetLib = m.lib;
+    this._queuePresetPrecompile();
     // ローカル (このセッションで撮った thumb) がサーバー側に無ければ残す
     {
       const seenL2 = {}, lmap = {};
@@ -18176,7 +20655,7 @@ ${outBlock}
       this._savePresetLibServer();   // ローカルにしか無い分の復元 / 墓標ぶんの削除を反映
       if(localOnly.length) toast(I18n.t("サーバーに無いプリセット ") + localOnly.length + I18n.t(" 件を復元してアップロードしました"));
     }
-    if(typeof UI !== 'undefined' && UI.refreshPresetLib) UI.refreshPresetLib();
+    if(typeof UI !== 'undefined' && UI.refreshPresetLib) UI.refreshPresetLib(force ? {ifChanged:true} : undefined);
   },
   // 最後にサーバーと一致した一覧の id の控え (localStorage)。同期で「ほかの端末で消されたもの」と「この端末で足したもの」を見分ける
   _presetSyncedLSKey: 'vj.presetSyncedIds',
@@ -18186,8 +20665,26 @@ ${outBlock}
   _presetMarkSynced(list){
     try{
       const arr = typeof list === 'string' ? JSON.parse(list) : list;
-      if(Array.isArray(arr)) { PresetIds.ensureIds(arr); localStorage.setItem(this._presetSyncedLSKey, JSON.stringify(arr.map(p => p.id))); }
+      if(Array.isArray(arr)) { PresetIds.ensureIds(arr); localStorage.setItem(this._presetSyncedLSKey, JSON.stringify(arr.map(p => p.id))); this._presetNoteSyncedFp(arr); }
     }catch(e){}
+  },
+  // プリセットの中身の指紋 (名前 + state。thumb は含めない)
+  _presetFp(p){ try{ return PresetIds.hash(JSON.stringify([p && p.name, p && p.state || null])); }catch(e){ return ''; } },
+  // サーバーと一致していた時点の中身の指紋 (id → 指紋)。古い一覧を持った画面が丸ごと送って、ほかの画面で上書きしたプリセットを古い中身へ戻す (ロールバック) のを防ぐ
+  _presetNoteSyncedFp(list){
+    try{
+      if(!Array.isArray(list)) return;
+      const m = this._presetSyncedFpMap();
+      for(const p of list) if(p && p.id) m[p.id] = this._presetFp(p);
+      try{ localStorage.setItem(this._presetSyncedLSKey + '.fp', JSON.stringify(m)); }catch(e){}   // 起動直後 (同期の前) の保存も守れるよう端末に残す
+    }catch(e){}
+  },
+  _presetSyncedFpMap(){
+    if(!this._presetSyncedFp){
+      try{ const d = JSON.parse(localStorage.getItem(this._presetSyncedLSKey + '.fp') || 'null'); this._presetSyncedFp = (d && typeof d === 'object') ? d : {}; }
+      catch(e){ this._presetSyncedFp = {}; }
+    }
+    return this._presetSyncedFp;
   },
   // store.php 不通時の読み取り専用フォールバック。deploy.sh が毎回サーバー全件を
   // presets/presets.json にバックアップしているので、ローカル配信でもそれを読める。
@@ -18197,6 +20694,10 @@ ${outBlock}
       if(res.ok){ const a = await res.json(); if(Array.isArray(a)) return a; }
     }catch(e){}
     return null;
+  },
+  // プリセットと独立させる Audio の値 (FX タブの Audio 欄の全キー + 音の検出の設定)。プリセットに保存せず、読み込みでも変えない (2026-12-01 永良さん指定)
+  presetAudioKeys(){
+    return [...new Set(['audioTarget','audioGain','audioBand','audioAttack', ...(this.POST_GROUPS.audioFx || [])])];
   },
   _capturePresetState(){
     // 各モード(inkelly 等)の設定や post は App の生オブジェクト参照なので、JSON で深いコピーを取り
@@ -18215,7 +20716,7 @@ ${outBlock}
     delete data.beatMode;                    // beat / drone は演奏中に手で決めるライブ設定
     delete data.transBeats; delete data.transStyle;
     if(data.post){
-      const AUDIO_FX = ['audioTarget','audioGain','audioBand','audioAttack','aScan','aRgb','aStrobe','aShock','aExplode'];
+      const AUDIO_FX = this.presetAudioKeys();
       AUDIO_FX.forEach(k => delete data.post[k]);   // Post FX は保存 / Audio FX のみ除外
     }
     return data;
@@ -18439,16 +20940,18 @@ ${outBlock}
       await fetch(this._storeBase() + '?name=modegifs', {method:'POST', headers:App._storeHeaders(), body:JSON.stringify(cur)});
     }catch(e){}
   },
-  // Visual の Mode タイル用 GIF サムネ。Mode はオフスクリーン描画不可のため、一時的にその
-  // モードをロードして実出力を GIF 化し、終わったら元の状態へ自動復元する。
+  // Visual の Mode タイル用 GIF サムネ。Mode はオフスクリーン描画不可のため、アクティブスロットに
+  // その Visual を表示して (表示中ならそのまま) 実出力を GIF 化する。
   captureVisualGif(i){
     const p = PRESETS[i]; if(!p) return;
     if(this._capturingGif){ toast(I18n.t("別のGIF生成中です")); return; }
-    this._confirm(p.name + I18n.t(" のGIFサムネを現在の表示で更新しますか？"), ()=>{
+    this._confirm(p.name + I18n.t(" のGIFサムネを撮り直しますか？ (この Visual を表示して撮ります)"), ()=>{
       this._capturingGif = true;
+      const k = this.activeSlot;
+      const shown = typeof UI !== 'undefined' && UI.activePresetIdx && UI.activePresetIdx[k] === i;
+      if(!shown) this.loadPreset(i, k);   // トランジションを挟まず切り替える (混ざった絵を撮らない)
       toast(p.name + I18n.t(" のGIFサムネを生成中…(現在の表示から)"));
-      // Visual は切り替えず、現在の出力をそのまま GIF 化 (そのモードを表示中に押す運用)
-      this._captureGifThumb({ maxW:128, frames:16, delay:70 }).then(gif=>{
+      new Promise(r=>setTimeout(r, shown ? 0 : 2000)).then(()=>this._captureGifThumb({ maxW:128, frames:16, delay:70 })).then(gif=>{
         this._capturingGif = false;
         if(!gif){ toast(I18n.t("GIF生成に失敗")); return; }
         this._saveModeGif(UI._gifKey(p.name), gif);   // サーバー(全端末共通)に保存・固定
@@ -18467,7 +20970,8 @@ ${outBlock}
       this._captureGifThumb({ maxW:128, frames:16, delay:70 }).then(gif=>{
         this._capturingGif = false;
         if(!gif){ toast(I18n.t("GIF生成に失敗")); return; }
-        this._saveModeGif('movie_' + UI._gifKey(name), gif);
+        if(MediaStore.isDropVideo(url)) MediaImport.setVideoGif(url, gif);
+        else this._saveModeGif('movie_' + UI._gifKey(name), gif);
         if(UI && UI.populatePresets) UI.populatePresets();
         toast((name||I18n.t("動画")) + I18n.t(" GIFサムネ更新完了"));
       });
@@ -18486,17 +20990,35 @@ ${outBlock}
     const p = lib[i];
     if(!p || !p.state){ toast(I18n.t("プリセット ")+(i+1)+I18n.t(" は空です")); return; }
     if(typeof GL !== 'undefined' && GL.startPresetTrans) GL.startPresetTrans(this.transBeats||0, this.transStyle||0);  // 現出力を退避→Beat拍で転換
-    // beat×A (beatScale) は演奏中に手で決める設定なので、プリセット呼出では復元しない
-    this._applyState(p.state, {restoreOverlayEnabled:true, restoreBeatScale:false, restoreBeatMode:false, restoreMixControls:true, resetMissingDefaults:true, freshShaders:true});   // 保存時のコードでなく、いまのシェーダで読む (値は同名の param へ戻す。エディタで編集したものは保存時のコード)
-    if(typeof GL !== 'undefined' && GL.forceRenderOnce) GL.forceRenderOnce();   // Draw フリーズ / Pause 中でも呼出結果を即反映
+    const seq = this._presetApplySeq = (this._presetApplySeq || 0) + 1;
+    this._lastPresetId = p.id || null;   // A+B の R / Reset が読み直すプリセット
+    this._pendingPresetApply = {p, seq};
+    for(const k of ['A', 'B']) if(p.state.slots && p.state.slots[k]) GL._cancelPendingCompile(k);
+    this.precompileState(p.state);
+    // 旧出力の退避とシェーダの準備を先に済ませ、エンジン・値の復元は次フレームにまとめる。
+    // 連打した場合は、まだ適用していない呼び出しを最新のものへ置き換える。
+    requestAnimationFrame(()=>{ if(this._pendingPresetApply && this._pendingPresetApply.seq === seq) this._flushPresetApply(); });
+  },
+  _flushPresetApply(){
+    const pending = this._pendingPresetApply;
+    if(!pending) return;
+    this._pendingPresetApply = null;
+    const {p, seq} = pending;
+    this._applyingPreset = true;
+    try{
+      // beat×A (beatScale) は演奏中に手で決める設定なので、プリセット呼出では復元しない
+      this._applyState(p.state, {restoreOverlayEnabled:true, restoreBeatScale:false, restoreBeatMode:false, restoreMixControls:true, resetMissingDefaults:true, freshShaders:true, freshEdited:true});   // 保存時のコードでなく、いまのシェーダで読む (値は同名の param へ戻す。エディタで編集したものも、いまのコード)
+      if(!this.slotBoth) this.selectSlot('AB');   // プリセットは両スロットを入れ替えるので A+B へ (_applyingPreset の間に済ませ、tick の外の同期描画を避ける)
+      UI.refreshAll();   // シェーダだけの組み合わせでも、一覧の更新は描画フレームの外へまとめる
+    }finally{ this._applyingPreset = false; }
+    if(GL.paused || this._drawFrozen) GL.forceRenderOnce();   // 通常再生は次の描画へ。Pause / Draw Freeze 中だけ強制する
     // 実値が入れ替わり MIDI つまみの物理位置とズレるので、基準点を通すまで取り込み待ちにする
     if(typeof MIDI !== 'undefined' && MIDI.armPickup) MIDI.armPickup();
-    if(UI && UI.refreshAll) UI.refreshAll();
     toast(I18n.t("プリセット: ")+p.name);
     this._undoSchedule();
     if(!p.thumb){   // 未取得プリセットは描画後にスナップショットを保存 (移行バンク等を順次補完)。転換完了を待つ。
       const cap = ()=>{
-        if(p.thumb) return;
+        if(p.thumb || seq !== this._presetApplySeq) return;
         if(typeof GL !== 'undefined' && GL._presetTr && GL._presetTr.on){ setTimeout(cap, 300); return; }
         const t = this._grabPresetThumb();
         if(t){ p.thumb = t; this._savePresetLib(); if(UI && UI.refreshPresetLib) UI.refreshPresetLib(); }
@@ -18540,17 +21062,81 @@ ${outBlock}
   //   輝度ごとの平均色 (= 元の絵に掛けても色がほぼ変わらない写像) を土台に、色相・彩度・明度で
   //   最も印象的な色 (2 色以上) をその色の平均輝度の位置へ置き、間をグレー寄りの平均色で埋める。
   //   px を渡すとその画素 (rgb を詰めた Float32Array) から作る (Visual タブのタイルの Option+クリック)。
-  gradFromVisual(px, label){
+  // いまの Grad Map の量 (Slot A / B 選択中はそのスロットの量。全体はフェード中なら行き先)
+  _curGradMix(){
+    const view = this.slotView();
+    return view ? (view.gradMix || 0) : this._gradFade ? this._gradFade.targetMix : (this.post.gradMix || 0);
+  },
+  // Grad (色列 + 量) を当てる。Slot A / B 選択中は色列は全体のまま、gradMix だけそのスロットへ (フェードなし。全体のフェードは先に確定)
+  setGradStops(stops, mix, dur){
+    if(!this.slotView()){ this.fadeGradTo(stops, mix, dur); return; }
+    if(this._gradFade){ this.post.gradMix = this._gradFade.targetMix; this._gradFade = null; }
+    this._gradPreview = null;
+    if(UI._gradEditor) UI._gradEditor.set(stops, 0, true);
+    this.slotFx(()=>{ this.post.gradMix = mix; });
+  },
+  // key = true (Visual / Preset のタイルの Option + クリック): 平均せず、キーカラーを原色寄りに強めてグレーでつなぐ (_gradStopsKeyGray)
+  gradFromVisual(px, label, key){
     if(!px) px = GL.compositeSample();
     if(!px || px.length < 300){ toast(I18n.t("Visual の絵がまだ来ていません")); return; }
-    const stops = this._gradStopsFromPixels(px);
-    const curMix = this._gradFade ? this._gradFade.targetMix : (this.post.gradMix || 0);
-    // 反転 (負値) だと元の絵の色を保てないので正の向きで掛ける
-    this.fadeGradTo(stops, Math.abs(curMix) > 0.0001 ? Math.abs(curMix) : 1.0);
+    const stops = key ? this._gradStopsKeyGray(px) : this._gradStopsFromPixels(px);
+    const curMix = this._curGradMix();
+    // タイルの Option + クリック (key) も FX の「Visual から Grad」も、編集中のスロットの Grad Map として掛ける (2026-12-01 永良さん指定: 編集中のスロットに掛ける。A+B は全体)
+    //   量はいまの量 (0 なら 1。反転 (負値) だと元の絵の色を保てないので正の向きで)
+    this.setGradStops(stops, Math.abs(curMix) > 0.0001 ? Math.abs(curMix) : 1.0);
     this._activeGradPreset = -1;
     if(UI.refreshPost) UI.refreshPost();
     if(UI._refreshGradList) UI._refreshGradList();
-    toast((label ? label + I18n.t(" から") : I18n.t("Visual から")) + I18n.t(" Grad を生成 (")+stops.length+' stops)');
+    toast((label ? label + I18n.t(" から") : I18n.t("Visual から")) + I18n.t(" Grad を生成 (")+stops.length+' stops)' + (this.slotBoth ? '' : ' → Slot ' + this.activeSlot));
+  },
+  // タイルの Option + クリックの Grad (2026-12-01 永良さん指定): 絵の印象を決めるキーカラーを 2〜3 色拾い、
+  //   原色調 (彩度・明度とも最大、色相は最寄りの原色 R / Y / G / C / B / M へ 6 割寄せる) にして、その間と両端をグレーでつなぐ。
+  //   キーカラーは輝度の順に等間隔 (グラデの暗い側に暗い原色)、間のグレーはその位置の輝度の無彩色。停止点は最大 8 (= キー 3 色まで)。
+  //   色相は HSV の彩度 × 明度 (= 鮮やかさ) で重みを付けた 10° 刻みのヒストグラムの山を、±20° ずつ取りながら上から選ぶ。
+  //   色が 1 色しか無い絵は、次に多い色相 (無ければ補色) を足して必ず 2 色にする。無彩色だけの絵は赤と青。
+  _gradStopsKeyGray(px){
+    const HB = 36, hw = new Float64Array(HB), hx = new Float64Array(HB), hy = new Float64Array(HB);
+    const N = px.length / 3;
+    for(let i = 0; i < px.length; i += 3){
+      const r = Math.min(1, Math.max(0, px[i])), g = Math.min(1, Math.max(0, px[i+1])), b = Math.min(1, Math.max(0, px[i+2]));
+      const mx = Math.max(r, g, b), mn = Math.min(r, g, b), c = mx - mn;
+      if(mx < 0.12 || c < 0.12) continue;          // 暗すぎる所・ほぼ灰色は色相に数えない
+      let h = mx === r ? ((g - b) / c) % 6 : mx === g ? (b - r) / c + 2 : (r - g) / c + 4;
+      h = ((h * 60) + 360) % 360;
+      const k = Math.floor(h / 10) % HB, w = c * c;   // 鮮やかな画素ほど重く (印象に残る色)
+      hw[k] += w; hx[k] += w * Math.cos(h * Math.PI / 180); hy[k] += w * Math.sin(h * Math.PI / 180);
+    }
+    const claimed = new Array(HB).fill(false), hues = [];
+    const pick = (minW)=>{
+      let pk = -1, pv = 0;
+      for(let k = 0; k < HB; k++){
+        if(claimed[k]) continue;
+        const v = (claimed[(k + HB - 1) % HB] ? 0 : hw[(k + HB - 1) % HB]) + hw[k] * 2 + (claimed[(k + 1) % HB] ? 0 : hw[(k + 1) % HB]);
+        if(v > pv){ pv = v; pk = k; }
+      }
+      if(pk < 0 || pv <= minW) return false;
+      let sx = 0, sy = 0;
+      for(let d = -2; d <= 2; d++){ const k = (pk + d + HB) % HB; if(claimed[k]) continue; claimed[k] = true; sx += hx[k]; sy += hy[k]; }
+      hues.push((Math.atan2(sy, sx) * 180 / Math.PI + 360) % 360);
+      return true;
+    };
+    while(hues.length < 3 && pick(N * 0.004)){}   // 画面の色として目に付く量の色相
+    while(hues.length < 2 && pick(0)){}           // 足りなければ少しでもある色相
+    if(!hues.length) hues.push(0, 240);
+    if(hues.length < 2) hues.push((hues[0] + 180) % 360);
+    const hsv = (h)=>{ const f = (n)=>{ const k = (n + h / 60) % 6; return 1 - Math.max(0, Math.min(k, 4 - k, 1)); }; return [f(5), f(3), f(1)]; };
+    const lum = (c)=> c[0]*0.299 + c[1]*0.587 + c[2]*0.114;
+    const keys = hues.map(h => { const p = Math.round(h / 60) * 60; let d = ((p - h + 540) % 360) - 180; return hsv((h + d * 0.6 + 360) % 360); })
+      .sort((a, b)=> lum(a) - lum(b));
+    const n = keys.length, stops = [], gray = (t)=> [t, t, t];
+    stops.push({ t: 0, rgb: gray(0.06) });
+    keys.forEach((rgb, i)=>{
+      const t = (i + 1) / (n + 1);
+      if(i > 0){ const m = (i + 0.5) / (n + 1); stops.push({ t: m, rgb: gray(Math.min(0.85, Math.max(0.15, m))) }); }
+      stops.push({ t, rgb });
+    });
+    stops.push({ t: 1, rgb: gray(0.94) });
+    return stops;
   },
   // 色は「数」より「印象」で拾う: 知覚的な色空間 (Oklab / OKLCH) で色相ごとにまとめ、
   //   代表色はその色相で彩度の高い上位 15% の画素 (平均はくすむので使わない = 記憶に残る色)。
@@ -18717,9 +21303,13 @@ ${outBlock}
     const ge = (typeof UI !== 'undefined') ? UI._gradEditor : null;
     if(!ge) return;
     if(n === 9 && !fromList){                        // 通常色: Grad Map を切るだけ (Hue Shift はライブのまま = 色は確定しない)
-      this._gradFade = null;            // 移行中の Grad が終わったときに gradMix を戻さないように
-      this._gradPreview = null;
-      this.fadePostNum('gradMix', 0, dur);
+      if(this.slotView()) this.slotFx(()=>{ this.post.gradMix = 0; });   // Slot A / B 選択中はそのスロットだけ (全体のフェードと色列は触らない)
+      else {
+        this._gradFade = null;            // 移行中の Grad が終わったときに gradMix を戻さないように
+        this._gradPreview = null;
+        this.fadePostNum('gradMix', 0, dur);
+        for(const k of ['colA', 'colB']){ const o = this.post[k]; if(o && 'gradMix' in o) delete o.gradMix; }   // A+B の 0 = スロット別に掛けた Grad Map も切る (Grad Map なしの状態。2026-12-01 永良さん指定)
+      }
       this._activeGradPreset = 9;
       if(UI.refreshPost) UI.refreshPost();
       if(UI._refreshGradList) UI._refreshGradList();
@@ -18731,15 +21321,31 @@ ${outBlock}
     if(!item || !item.stops){ toast('Grad '+(n+1)+I18n.t(" は空")); return; }
     // 同じ数字を 2 回押しても解除しない。Grad Map を切るのは 0 (通常色)。
     // Param Fade: gradMix を一度 0 へ落として色を差し替え、目標値まで戻す(即時なら従来どおり)
-    const curMix = this._gradFade ? this._gradFade.targetMix : (this.post.gradMix || 0);   // フェード中は途中の値でなく行き先を引き継ぐ
+    const curMix = this._curGradMix();   // フェード中は途中の値でなく行き先を引き継ぐ
     const targetMix = (Math.abs(curMix) > 0.0001) ? curMix : 1.0;
     // ストップは保存色のまま適用する (焼き込みなし)。Hue Shift はシェーダで Grad 出力の
     // 後段にライブで掛かるので、見た目は従来 (回したパレット) と同一で、かつ可逆。
-    this.fadeGradTo(item.stops.map(s=>({t:s.t, rgb:s.rgb.slice()})), targetMix, dur);
+    this.setGradStops(item.stops.map(s=>({t:s.t, rgb:s.rgb.slice()})), targetMix, dur);
     this._activeGradPreset = (fromList && n >= 9) ? -1 : n;   // 9 は「通常色」の印なので、一覧の 10 番目以降はクイックバーを光らせない
     if(UI.refreshPost) UI.refreshPost();
     if(UI._refreshGradList) UI._refreshGradList();
     if(!quiet) toast('Grad: '+item.name);
+  },
+  // クイックバーの 0 の右 (◆) = 編集中のグラデ: 色列はそのまま、Grad Map の量が 0 なら 1 にして掛ける (量があればその量のまま)
+  applyCurrentGrad(instant){
+    const ge = (typeof UI !== 'undefined') ? UI._gradEditor : null;
+    if(!ge) return;
+    const curMix = this._curGradMix();
+    const stops = ge.get().map(s=>({t:s.t, rgb:s.rgb.slice()}));
+    this.setGradStops(stops, (Math.abs(curMix) > 0.0001) ? curMix : 1.0, instant ? 0.001 : undefined);
+    this._activeGradPreset = -1;
+    if(UI.refreshPost) UI.refreshPost();
+    if(UI._refreshGradList) UI._refreshGradList();
+  },
+  // クイックバーのタイル n が「いま掛かっているもの」か (0〜8 = パレット / 9 = 通常色 / 10 = 編集中のグラデ = どのパレットでもない Grad が掛かっている)
+  _gradQuickOn(n){
+    if(n === 10) return this._activeGradPreset < 0 && Math.abs(this._curGradMix()) > 0.0001;
+    return n === this._activeGradPreset;
   },
   presetOverwrite(i, name){
     const lib0 = this._loadPresetLib();
@@ -18748,13 +21354,17 @@ ${outBlock}
       const lib = this._loadPresetLib();
       while(lib.length <= i) lib.push({ name:'Preset '+(lib.length+1), state:null });
       const id = (lib[i] && lib[i].id) || PresetIds.randomId();   // id を保つ (サムネの照合キー)
+      // 上書きは戻る (Cmd+Z) の対象にしない: 値を戻すつもりの Undo が、書き込んだプリセットまで上書き前に戻していた (2026-12-01 永良さん指示)。
+      //   古い中身はサーバーの保存履歴 (Preset タブの History) に残る
+      this._presetOverUndone = null;
       lib[i] = { id, name: name || (lib[i] && lib[i].name) || ('Preset '+(i+1)), state: this._capturePresetState(), thumb: this._grabPresetThumb() };
       this._savePresetLib();
       if(UI && UI.refreshPresetLib) UI.refreshPresetLib();
-      toast(I18n.t("プリセット ")+(i+1)+I18n.t(" を上書き — GIF生成中…"));
+      toast(I18n.t("プリセット ")+(i+1)+I18n.t(" を上書き (")+this._undoHint()+I18n.t(" で戻せます) — GIF生成中…"));
       // 更新のたびに GIF アニメサムネを生成して差し替え。生成中に一覧が同期・並べ替えされても、番号でなく id で同じプリセットへ入れる
       this._captureGifThumb({ maxW:128, frames:16, delay:70 }).then(gif=>{
         if(!gif){ toast(I18n.t("GIF生成に失敗 (静止画のまま)")); return; }
+        if(this._presetOverUndone === id) return;   // 上書きを戻したあと: 元のプリセットのサムネを差し替えない
         const tgt = this._loadPresetLib().find(q => q && q.id === id);
         if(tgt){ tgt.thumb = gif; this._savePresetLib(); if(UI && UI.refreshPresetLib) UI.refreshPresetLib(); toast(I18n.t("プリセット「")+tgt.name+I18n.t("」GIF更新完了")); }
       });
@@ -18792,7 +21402,7 @@ ${outBlock}
   // ─── シェーダ(PRESETS カタログ)のドラッグ並べ替え ────────────────────
   _isShaderPreset(p){
     if(!p || p.kind === 'none' || p.kind === 'video') return false;
-    const MODE_KINDS = ['none','layer','manga','video','aratanagara','slicer','cyberui','novel','inkelly','boltzmann','grayscott','pen','caverns','shelf','ribbon','photoplane','image','textdeform','ugomeki','spacetype','shredder','transflock','liquidpeel','windflock','rhizome','rzfan','rzpacks','rzstack','rztube','surrealfloat','tower4149','fude','chrometype','glitchtype','imgconstruct'];
+    const MODE_KINDS = ['none','layer','manga','video','aratanagara','slicer','cyberui','novel','inkelly','boltzmann','grayscott','pen','caverns','shelf','ribbon','photoplane','image','textdeform','ugomeki','spacetype','shredder','transflock','liquidpeel','windflock','rhizome','rzfan','rzpacks','rzstack','rztube','surrealfloat','tower4149','fude','chrometype','glitchtype','imgconstruct','svgvertex','photoshards','symtype','symjed','symdiag','symposter','symlaff','symcosmo','symacid','symtile','symcosmos','symedit','symatlas','symscore','symblue','symflap','symgenko','symgeo','symcircle','symtate','symscope','symhud','symlock','symseal','symradiant','symtreat','symjring','symjpol','symjstar','symjency','symjindex','symjwall','symvstack','symvscroll','symvrain'];
     const SHADER_ENGINES = ['caverns','boltzmann','grayscott','inkelly','ribbon','tower4149'];
     return !(MODE_KINDS.includes(p.kind) && !SHADER_ENGINES.includes(p.kind));
   },
@@ -18845,6 +21455,67 @@ ${outBlock}
     if(!cat || cat !== this._presetCat(PRESETS[toIdx])) return;
     this._reorderNames(cat, PRESETS.filter(p => this._presetCat(p) === cat).map(p => p.name), PRESETS[fromIdx].name, PRESETS[toIdx].name, before);
   },
+  // ─── Preset / Visual のフォルダ ────────────────────
+  //   区分ごとに保存デフォルト vj.def.<key> (defs = 人ごと・全端末で共通) へ [{id, name, items:[鍵], pos}] を持つ。
+  //   鍵 = Shader / Code は p.name、Movie は動画の名前、Preset は p.id。フォルダの中の並びは区分の並び順 (shaderOrder など) のまま。
+  //   pos = フォルダの表示位置: 通常タイルの鍵の手前に置く (未設定 = 先頭の未収納タイルの手前、'' = 末尾)。
+  _folderKeys:{ shader:'shaderFolders', mode:'codeFolders', movie:'movieFolders', preset:'presetFolders' },
+  folders(cat){
+    try{
+      const a = JSON.parse(localStorage.getItem('vj.def.' + this._folderKeys[cat]) || '[]');
+      return Array.isArray(a) ? a.filter(f => f && f.id && Array.isArray(f.items)) : [];
+    }catch(e){ return []; }
+  },
+  // silent = 一覧を作り直さない (並べ替えの drop が続けて作り直すとき)
+  _setFolders(cat, list, silent){
+    const key = this._folderKeys[cat];
+    try{ localStorage.setItem('vj.def.' + key, JSON.stringify(list)); }catch(e){}
+    this.uploadDefs(key);
+    if(silent || typeof UI === 'undefined') return;
+    if(cat === 'preset'){ if(UI.refreshPresetLib) UI.refreshPresetLib(); }
+    else if(UI.populatePresets) UI.populatePresets();
+  },
+  folderOf(cat, item){ const f = this.folders(cat).find(f => f.items.includes(item)); return f ? f.id : null; },
+  // 新しいフォルダ (item があればそれを入れる)
+  folderAdd(cat, name, item){
+    name = (name || '').trim(); if(!name) return;
+    const list = this.folders(cat);
+    if(item != null) list.forEach(f => { f.items = f.items.filter(x => x !== item); });
+    const id = 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    list.push({ id, name, items: item != null ? [item] : [] });
+    this._setFolders(cat, list);
+  },
+  folderRename(cat, id, name){
+    name = (name || '').trim(); if(!name) return;
+    const list = this.folders(cat), f = list.find(f => f.id === id);
+    if(f && f.name !== name){ f.name = name; this._setFolders(cat, list); }
+  },
+  // フォルダを消す (中身はフォルダの外へ戻るだけ)
+  folderDelete(cat, id){ this._setFolders(cat, this.folders(cat).filter(f => f.id !== id)); },
+  // item を id のフォルダへ (id = null でフォルダの外へ)。変わらなければ何もしない
+  folderMove(cat, item, id, silent){
+    if(item == null || this.folderOf(cat, item) === id) return;
+    const list = this.folders(cat);
+    list.forEach(f => { f.items = f.items.filter(x => x !== item); if(f.id === id) f.items.push(item); });
+    this._setFolders(cat, list, silent);
+  },
+  // フォルダの並べ替え (fromId を toId の手前 / 後ろへ)
+  folderReorder(cat, fromId, toId, before){
+    const list = this.folders(cat), fi = list.findIndex(f => f.id === fromId);
+    if(fi < 0 || fromId === toId) return;
+    const [f] = list.splice(fi, 1);
+    const ti = list.findIndex(x => x.id === toId);
+    if(ti < 0) return;
+    list.splice(before ? ti : ti + 1, 0, f);
+    this._setFolders(cat, list);
+  },
+  // フォルダの表示位置を他のタイルとの相対位置で保存 (beforeKey = その鍵のタイルの手前に置く。'' = 末尾。null/undefined = 既定の先頭)
+  folderSetPos(cat, id, beforeKey){
+    const list = this.folders(cat), f = list.find(f => f.id === id);
+    if(!f) return;
+    if(beforeKey == null) delete f.pos; else f.pos = beforeKey;
+    this._setFolders(cat, list);
+  },
   // ─── プリセットバンク (数字キー 1〜0 に全状態を保存/呼出) ───────────────
   saveBank(n){
     let exists = false;
@@ -18892,6 +21563,28 @@ ${outBlock}
     ok.focus();
     this._confirmClose = close;
   },
+  // エラー文のポップアップ (赤地に白文字。OK / Enter / Esc / 背景クリックで閉じる)
+  _errorPopup(message){
+    if(this._confirmClose) this._confirmClose();
+    const ov = document.createElement('div');
+    ov.style.cssText = 'position:fixed;inset:0;z-index:1000000;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.55)';
+    const box = document.createElement('div');
+    box.setAttribute('role', 'alert');
+    box.style.cssText = 'background:#d4001c;border-radius:var(--radius);padding:18px 20px;max-width:360px;color:#fff;font:13px/1.5 var(--sans);box-shadow:0 8px 30px rgba(0,0,0,.6)';
+    const p = document.createElement('div'); p.textContent = message; p.style.marginBottom = '14px';
+    const row = document.createElement('div'); row.style.cssText = 'display:flex;justify-content:flex-end';
+    const ok = document.createElement('button'); ok.textContent = this._coarse() ? 'OK' : 'OK (Enter)';
+    ok.style.cssText = 'padding:6px 12px;border-radius:var(--radius);border:1px solid #fff;background:transparent;color:#fff;cursor:pointer';
+    row.appendChild(ok); box.appendChild(p); box.appendChild(row); ov.appendChild(box);
+    document.body.appendChild(ov);
+    const close = ()=>{ try{ ov.remove(); }catch(e){} window.removeEventListener('keydown', onKey, true); this._confirmClose = null; };
+    const onKey = (e)=>{ if(e.key === 'Enter' || e.key === 'Escape'){ e.preventDefault(); e.stopImmediatePropagation(); close(); } };
+    window.addEventListener('keydown', onKey, true);
+    ok.addEventListener('click', close);
+    ov.addEventListener('click', e=>{ if(e.target === ov) close(); });
+    ok.focus();
+    this._confirmClose = close;
+  },
   // window.prompt の代替 (Electron では prompt() が使えず、リネーム系が無反応になる)。
   // _confirm と同じ DOM モーダル + テキスト入力。onOk(value) はキャンセル時は呼ばれない。
   _prompt(message, defValue, onOk){
@@ -18926,6 +21619,29 @@ ${outBlock}
     input.focus(); input.select();
     this._confirmClose = close;
   },
+  // User を選ぶモーダル (初回起動)。選ぶまで起動を止める。候補は Settings の User 欄と同じ
+  _askUser(){
+    return new Promise(resolve => {
+      const ov = document.createElement('div');
+      ov.style.cssText = 'position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.75)';
+      const box = document.createElement('div');
+      box.style.cssText = 'background:var(--panel,#222);border:1px solid var(--line2,#444);border-radius:var(--radius,6px);padding:18px 20px;min-width:280px;max-width:400px;color:var(--fg,#eee);font:13px/1.5 var(--sans,sans-serif);box-shadow:0 8px 30px rgba(0,0,0,.6)';
+      const p = document.createElement('div');
+      p.textContent = I18n.t("誰が使いますか？ 保存デフォルトと MIDI マップの保存先になります (あとで Settings の User で変えられます)");
+      p.style.marginBottom = '14px';
+      const row = document.createElement('div'); row.style.cssText = 'display:flex;gap:var(--btn-gap,8px);justify-content:flex-end;align-items:center';
+      const sel = document.getElementById('setUser');
+      const pick = document.createElement('select');
+      pick.style.cssText = 'flex:1;padding:6px 8px;border-radius:var(--radius,6px);border:1px solid var(--line2,#444);background:var(--surface,#111);color:var(--fg,#eee);font:13px var(--sans,sans-serif)';
+      (sel ? [...sel.options].map(o => [o.value, o.textContent]) : [['', 'aratanagara']]).forEach(([v, label]) => pick.add(new Option(label, v)));
+      const ok = document.createElement('button'); ok.type = 'button'; ok.textContent = 'OK';
+      ok.style.cssText = 'padding:6px 14px;border-radius:var(--radius,6px);border:1px solid var(--acc,#888);background:var(--acc,#666);color:#fff;cursor:pointer';
+      ok.addEventListener('click', () => { Prefs.switchUser(pick.value); Prefs.set('user', Prefs.user()); if(sel) sel.value = Prefs.user(); ov.remove(); resolve(); });
+      row.appendChild(pick); row.appendChild(ok);
+      box.appendChild(p); box.appendChild(row); ov.appendChild(box);
+      document.body.appendChild(ov);
+    });
+  },
   loadBank(n){
     let s = null;
     try{ s = JSON.parse(localStorage.getItem('vj.bank.'+n)||'null'); }catch(e){}
@@ -18942,19 +21658,20 @@ ${outBlock}
     window.addEventListener('beforeunload', ()=>{ try{ this.saveLocal(); }catch(e){} });
   },
   // ─── 保存デフォルト (vj.def.*) のサーバー同期 ─────────────────────
-  //   各端末 (ブラウザ版・GARA.app) の Save はサーバー store (?name=defs) で共有し、Reset はその値を読む。
+  //   各端末 (ブラウザ版・GARA.app / GARA.exe) の Save はサーバー store (?name=defs、User ごと = _personalStore) で共有し、Reset はその値を読む。
   //   - 起動時: サーバーの値を localStorage へ流し込む (サーバーが正)。この端末にしか無いキーはサーバーへ足す
   //   - Save: この端末で変えたキーだけを、送る直前に読んだサーバーの一式へ差し込んで送る (キーごとに後から Save した方が勝つ。
   //     前は端末の一式でサーバー全体を置き換えていて、ほかの端末が後から Save した値を消していた)
   //   - Reset: 読み直しを待たずに使えるよう、画面に戻ったとき・60 秒ごとにサーバーの値を取り込んでおく
   //     (この端末で Save してまだ送っていないキーは上書きしない)
   //   MIDI まわり (midiRelative / ctlDefaults) は端末依存の設定なので同期しない。
-  _defsSyncSkip: ['midiRelative', 'ctlDefaults'],
-  _defsUrl(){ return this._storeBase() + '?name=defs'; },
+  _defsSyncSkip: Prefs.DEFS_SKIP,
+  _defsUrl(){ return this._storeBase() + '?name=' + this._personalStore('defs'); },
+  _personalStore(name){ const u = Prefs.user(); return u ? name + '_' + u : name; },
   _defsBase: null,   // 最後にサーバーと揃えたときの値 (キー → JSON 文字列)。この端末で変えたキーの見分けに使う
   _defsQ: null,      // 送受信を 1 本ずつ順に
   // 共有の ON / OFF は起動時の値で固定する (設定ペインの表示どおり次回起動から効く。途中で ON にすると、サーバーと揃えていない一式を送ってしまう)
-  _defsOn(){ if(this._defsOnBoot === undefined) this._defsOnBoot = !Net.offline() && Prefs.on('shareDefaults', '1'); return this._defsOnBoot; },
+  _defsOn(){ if(this._defsOnBoot === undefined) this._defsOnBoot = Prefs.shareDefaults(); return this._defsOnBoot; },
   _localDefs(){
     const out = {};
     for(let i = 0; i < localStorage.length; i++){
@@ -19049,6 +21766,16 @@ ${outBlock}
       setInterval(pull, 60000);
     }
   },
+  // User を切り替える前に、まだ送っていない保存デフォルトを送り切る。true = 切り替えてよい (送れなかったら false で、知らせる)
+  async settleDefs(){
+    if(this._defsOn()){
+      if(!this._defsBase){ try{ const b = JSON.parse(localStorage.getItem('vj.defsBase') || 'null'); if(b && typeof b === 'object' && !Array.isArray(b)) this._defsBase = b; }catch(e){} }   // 起動時の取得に失敗していても、控えとの差分だけ送る
+      const res = await this._defsRun(()=>this._pushDefs());
+      if(res === false || res === undefined){ toast(I18n.t("まだ送っていない保存を送れなかったので、User を切り替えませんでした")); return false; }
+    }
+    const left = Prefs.unsentDefs();
+    return !left.length || confirm(I18n.t("この端末だけに残っている保存が {0} 件あります。切り替えると消えます。切り替えますか？", {0: left.length}));
+  },
   // この端末で変えたキー (と消したキー) だけを、今のサーバーの一式へ差し込んで送る
   async _pushDefs(){
     if(this._storeWritable && !this._storeWritable()) return;   // github.io の公開版は、書き込み鍵のない端末からは共有ストアへ書かない
@@ -19097,26 +21824,33 @@ ${outBlock}
   _isDefaultsFileKey(k){
     if(this._defsSyncSkip.includes(k) || k === 'image' || k.startsWith('image.') || k === 'slicerImg' || k === 'video' || (/Md$/.test(k) && !k.startsWith('sparam.'))) return false;
     return (this._isVisualDefKey(k) && k !== 'sparam.')
-        || (k.startsWith('post.') && Object.prototype.hasOwnProperty.call(this.POST_GROUPS, k.slice(5)))
+        || (k.startsWith('post.') && (Object.prototype.hasOwnProperty.call(this.POST_GROUPS, k.slice(5)) || this.POST_LEGACY_GROUPS.includes(k.slice(5))))
         || (k.startsWith('overlay.') && k.length > 8)
         || ['mix', 'transition', 'motion', 'audioDetect', 'audioTransport', 'inkBleed'].includes(k);
   },
   _currentDefaultKey(){
     const slot = GL.slots[this.activeSlot];
     if(!slot) return null;
-    const k = (!slot.kind || slot.kind === 'shader') ? (slot._presetName ? 'sparam.' + slot._presetName : null) : slot.kind;
+    const k = (!slot.kind || slot.kind === 'shader') ? (slot._presetName ? 'sparam.' + slot._presetName : null) : slot.kind === 'video' ? (this._videoDefKey() || 'video') : slot.kind;
     return k && this._isDefaultsFileKey(k) ? k : null;
   },
-  _validateDefaultsFile(data){
+  // defs の中身を検査して [キー, 値] の一覧にする。lenient = 対象外のキー・オブジェクトでない値はエラーにせず飛ばして数える
+  _checkDefsObject(defs, lenient){
     const object = v => v && typeof v === 'object' && !Array.isArray(v);
-    if(!object(data) || data.format !== 'gara-defaults' || data.version !== 1 || !object(data.defs)) throw new Error(I18n.t("Defaults JSON の形式またはバージョンが不正です"));
-    const entries = Object.entries(data.defs);
-    for(const [k, v] of entries){
-      if(!this._isDefaultsFileKey(k)) throw new Error(I18n.t("対象外のキーです: ") + k);
-      if(!object(v)) throw new Error(I18n.t("保存値はオブジェクトで指定してください: ") + k);
+    const kept = []; let skipped = 0;
+    for(const [k, v] of Object.entries(defs)){
+      if(!this._isDefaultsFileKey(k)){
+        if(!lenient) throw new Error(I18n.t("対象外のキーです: ") + k);
+        skipped++; continue;
+      }
+      if(!object(v)){
+        if(!lenient) throw new Error(I18n.t("保存値はオブジェクトで指定してください: ") + k);
+        skipped++; continue;
+      }
+      kept.push([k, v]);
     }
     // エンジンの P に代入する前に、入れ子も含めて不正なキー・数値を弾く。
-    const pending = entries.map(([, v]) => v);
+    const pending = kept.map(([, v]) => v);
     while(pending.length){
       const v = pending.pop();
       if(typeof v === 'number' && !Number.isFinite(v)) throw new Error(I18n.t("保存値に不正な数値があります"));
@@ -19126,81 +21860,232 @@ ${outBlock}
         pending.push(value);
       }
     }
-    return entries.map(([k, v]) => [k, k.startsWith('post.') ? this.migratePollockPost(Object.assign({}, v)) : v]);
+    return {entries: kept.map(([k, v]) => [k, k.startsWith('post.') ? this.migratePollockPost(Object.assign({}, v)) : v]), skipped};
   },
-  exportDefaults(currentOnly){
+  _validateDefaultsFile(data){
+    const object = v => v && typeof v === 'object' && !Array.isArray(v);
+    if(!object(data) || data.format !== 'gara-defaults' || data.version !== 1 || !object(data.defs)) throw new Error(I18n.t("Defaults JSON の形式またはバージョンが不正です"));
+    return this._checkDefsObject(data.defs, false).entries;
+  },
+  // 新形式 (gara-backup)。対象外のキーは飛ばして数える
+  _validateBackupFile(data){
+    const object = v => v && typeof v === 'object' && !Array.isArray(v);
+    if(!object(data) || data.format !== 'gara-backup' || data.version !== 1 || (data.defs !== undefined && !object(data.defs)) || (data.presets !== undefined && !Array.isArray(data.presets))) throw new Error(I18n.t("バックアップ JSON の形式またはバージョンが不正です"));
+    const d = this._checkDefsObject(data.defs || {}, true);
+    return {entries: d.entries, skippedKeys: d.skipped, presets: data.presets || []};
+  },
+  _downloadJson(data, prefix, date){
+    const pad = n => String(n).padStart(2, '0');
+    const stamp = date.getFullYear() + pad(date.getMonth() + 1) + pad(date.getDate()) + '-' + pad(date.getHours()) + pad(date.getMinutes());
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], {type:'application/json'}));
+    const a = document.createElement('a');
+    a.href = url; a.download = prefix + '-' + stamp + '.json';
+    document.body.appendChild(a); a.click();
+    setTimeout(()=>{ URL.revokeObjectURL(url); a.remove(); }, 1000);
+  },
+  // アクティブスロットのビジュアルの Save 値だけ
+  exportCurrentDefaults(){
     try{
       const local = this._localDefs(), defs = Object.create(null);
-      const keys = currentOnly ? [this._currentDefaultKey()] : Object.keys(local);
-      for(const k of keys) if(k && this._isDefaultsFileKey(k) && Object.prototype.hasOwnProperty.call(local, k)) defs[k] = this.defaultValues(k, JSON.parse(local[k]));
+      const k = this._currentDefaultKey();
+      if(k && Object.prototype.hasOwnProperty.call(local, k)) defs[k] = this.defaultValues(k, JSON.parse(local[k]));
       const date = new Date(), data = {format:'gara-defaults', version:1, exportedAt:date.toISOString(), defs};
       const count = this._validateDefaultsFile(data).length;
-      if(!count){ toast(currentOnly ? I18n.t("このビジュアルの Save 値がありません") : I18n.t("書き出せる Save 値がありません")); return; }
-      const pad = n => String(n).padStart(2, '0');
-      const stamp = date.getFullYear() + pad(date.getMonth() + 1) + pad(date.getDate()) + '-' + pad(date.getHours()) + pad(date.getMinutes());
-      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], {type:'application/json'}));
-      const a = document.createElement('a');
-      a.href = url; a.download = 'gara-defaults-' + stamp + '.json';
-      document.body.appendChild(a); a.click();
-      setTimeout(()=>{ URL.revokeObjectURL(url); a.remove(); }, 1000);
+      if(!count){ toast(I18n.t("このビジュアルの Save 値がありません")); return; }
+      this._downloadJson(data, 'gara-defaults', date);
       toast(I18n.t("Save 値を書き出しました (") + count + I18n.t(" 件)"));
     }catch(e){ toast(I18n.t("書き出し失敗: ") + e.message); }
   },
+  // 手元キャッシュの読み込みが終わった一覧
+  async _presetLibReady(){
+    const lib = this._loadPresetLib();
+    await this._presetReady;
+    return lib;
+  },
+  // プリセットが動画を使うか: スロットが video / 動画ファイル (movies/ ・拡張子) / blob: を参照する。
+  //   スロットのシェーダソース (src) と Shader Params は読まない (GLSL の文字列を拾わないため)
+  _presetUsesVideo(p){
+    const st = p && p.state;
+    if(!st || typeof st !== 'object') return false;
+    const slots = st.slots || {};
+    // 実際に使っているスロットだけを見る。slot.video は前に使った動画の記録で、kind が video でなければ使っていない
+    const isVid = v => typeof v === 'string' && v.length < 1000
+      && (/^blob:/i.test(v) || /(^|[\/\\])movies[\/\\]/i.test(v) || /\.(mp4|webm|mov|m4v|ogv|ogg)([?#].*)?$/i.test(v));
+    for(const k of ['A', 'B']){
+      const sl = slots[k];
+      if(!sl || sl.kind === 'none') continue;
+      if(sl.kind === 'video') return true;
+      const pending = Object.keys(sl).filter(key => key !== 'src' && key !== 'params' && key !== 'video').map(key => sl[key]);
+      while(pending.length){
+        const v = pending.pop();
+        if(isVid(v)) return true;
+        if(v && typeof v === 'object') for(const key of Object.keys(v)) pending.push(v[key]);
+      }
+    }
+    return false;
+  },
+  // 全プリセット (動画を使うものを除く) と全 Save 値 (サーバーの defs store + この端末。同じキーはこの端末が優先) を 1 ファイルへ
+  async exportBackup(){
+    try{
+      const object = v => v && typeof v === 'object' && !Array.isArray(v);
+      const defs = Object.create(null);
+      let serverOk = false;
+      if(!Net.offline()){
+        try{
+          const server = await this._fetchServerDefs();
+          if(server){
+            serverOk = true;
+            for(const k of Object.keys(server)) if(this._isDefaultsFileKey(k) && object(server[k])) defs[k] = this.defaultValues(k, server[k]);
+          }
+        }catch(e){}
+      }
+      const local = this._localDefs();
+      for(const k of Object.keys(local)){
+        if(!this._isDefaultsFileKey(k)) continue;
+        let v; try{ v = JSON.parse(local[k]); }catch(e){ continue; }
+        if(object(v)) defs[k] = this.defaultValues(k, v);
+      }
+      const dcount = this._checkDefsObject(defs, false).entries.length;
+      const presets = [], skipped = {video: 0};
+      for(const p of await this._presetLibReady()){
+        if(!p || typeof p !== 'object' || !object(p.state)) continue;
+        if(this._presetUsesVideo(p)){ skipped.video++; continue; }
+        presets.push(JSON.parse(JSON.stringify(p)));
+      }
+      if(!dcount && !presets.length){ toast(I18n.t("書き出せるものがありません")); return; }
+      const date = new Date(), data = {format:'gara-backup', version:1, exportedAt:date.toISOString(), defs, presets, skipped};
+      this._downloadJson(data, 'gara-backup', date);
+      toast(I18n.t("書き出しました (Save 値 {d} 件・プリセット {p} 件)", {d: dcount, p: presets.length})
+        + (skipped.video ? ' ' + I18n.t("動画のプリセット {v} 件は除きました", {v: skipped.video}) : '')
+        + (serverOk ? '' : ' ' + I18n.t("サーバーの値は読めず、この端末の Save 値だけです")));
+    }catch(e){ toast(I18n.t("書き出し失敗: ") + e.message); }
+  },
+  // 取り込むプリセットの仕分け。安定 id で突き合わせ、同じ id は上書き。
+  //   飛ばす: 削除済み (墓標) の id / 動画を使う / この配信に無い kind・シェーダを使う / 形が不正
+  _planPresetImport(list){
+    const object = v => v && typeof v === 'object' && !Array.isArray(v);
+    const incoming = JSON.parse(JSON.stringify(list));
+    PresetIds.ensureIds(incoming.filter(object));
+    const lib = this._loadPresetLib();
+    PresetIds.ensureIds(lib);
+    const dead = PresetIds.deadSet(this._loadTombs());
+    const idx = new Map(lib.map((p, i) => [p.id, i]));
+    const names = new Set(PRESETS.map(p => p.name)), kinds = new Set(PRESETS.map(p => p.kind).filter(Boolean));
+    const skip = {dead: 0, video: 0, unsupported: 0, invalid: 0};
+    const picked = new Map();
+    for(const p of incoming){
+      if(!object(p) || typeof p.name !== 'string' || !object(p.state)){ skip.invalid++; continue; }
+      if(PresetIds.isDead(p, dead)){ skip.dead++; continue; }
+      if(this._presetUsesVideo(p)){ skip.video++; continue; }
+      const slots = p.state.slots || {};
+      const unsupported = sl => {
+        if(!sl) return false;
+        if(!sl.kind || sl.kind === 'shader') return !!(sl.presetName && !sl.edited && !names.has(sl.presetName));
+        return sl.kind !== 'none' && !kinds.has(sl.kind);
+      };
+      const bad = unsupported(slots.A) || unsupported(slots.B);
+      if(bad){ skip.unsupported++; continue; }
+      picked.set(p.id, p);   // ファイル内で同じ id が重なれば後のもの
+    }
+    const add = [], over = [];
+    for(const [id, p] of picked){
+      if(idx.has(id)) over.push({i: idx.get(id), p}); else add.push(p);
+    }
+    return {add, over, skip};
+  },
+  // 追加・上書きだけで、一覧は減らさない。書き込めない配信 (公開版 gara) ではこの端末の一覧 (IndexedDB) にだけ入れる
+  _applyPresetImport(plan){
+    const lib = this._loadPresetLib();
+    for(const {i, p} of plan.over){ if(!p.thumb && lib[i] && lib[i].thumb) p.thumb = lib[i].thumb; lib[i] = p; }
+    for(const p of plan.add) lib.push(p);
+    if(typeof this._storeWritable === 'function' && !this._storeWritable()){
+      this._presetPurge();
+      this._savePresetLocal();
+    }else this._savePresetLib();
+    if(typeof UI !== 'undefined' && UI.refreshPresetLib) UI.refreshPresetLib();
+  },
   async importDefaults(file){
     if(!file) return;
+    let data;
+    try{ data = JSON.parse(await file.text()); }
+    catch(e){ toast(I18n.t("読み込み失敗: ") + e.message); return; }
+    if(data && data.format === 'gara-backup') return this._importBackup(data);
     let entries;
-    try{ entries = this._validateDefaultsFile(JSON.parse(await file.text())); }
+    try{ entries = this._validateDefaultsFile(data); }
     catch(e){ toast(I18n.t("読み込み失敗: ") + e.message); return; }
     if(!entries.length){ toast(I18n.t("読み込める Save 値がありません")); return; }
-    this._confirm(I18n.t("Save 値 ") + entries.length + I18n.t(" 件をこの端末へ上書きしますか？ ファイルにないキーは残ります。"), ()=>{
-      const previous = new Map(), written = [];
-      try{
-        for(const [k] of entries) previous.set(k, localStorage.getItem('vj.def.' + k));
-        for(const [k, v] of entries){ localStorage.setItem('vj.def.' + k, JSON.stringify(v)); written.push(k); }
-      }catch(e){
-        let restored = true;
-        for(const k of written){
-          try{ const v = previous.get(k); if(v === null) localStorage.removeItem('vj.def.' + k); else localStorage.setItem('vj.def.' + k, v); }
-          catch(_){ restored = false; }
-        }
-        toast(restored ? I18n.t("読み込み失敗: 保存できませんでした (変更は戻しました)") : I18n.t("読み込み失敗: 一部の Save 値だけ更新されています"));
-        return;
+    this._confirm(I18n.t("Save 値 ") + entries.length + I18n.t(" 件をこの端末へ上書きしますか？ ファイルにないキーは残ります。"), ()=>this._writeDefaultEntries(entries));
+  },
+  async _importBackup(data){
+    let parsed, plan;
+    try{
+      parsed = this._validateBackupFile(data);
+      await this._presetLibReady();
+      plan = this._planPresetImport(parsed.presets);
+    }catch(e){ toast(I18n.t("読み込み失敗: ") + e.message); return; }
+    const entries = parsed.entries, sk = plan.skip;
+    const skipN = sk.dead + sk.video + sk.unsupported + sk.invalid;
+    if(!entries.length && !plan.add.length && !plan.over.length){ toast(I18n.t("読み込めるものがありません")); return; }
+    this._confirm(I18n.t("バックアップを読み込みますか？ Save 値 {d} 件 (この端末へ上書き。対象外のキー {k} 件は飛ばします) / プリセット 追加 {a} 件・上書き {o} 件・飛ばす {s} 件 (削除済み {x}・動画 {v}・この版に無い Visual {u}・不正 {i})。プリセットの一覧は減らしません。",
+      {d: entries.length, k: parsed.skippedKeys, a: plan.add.length, o: plan.over.length, s: skipN, x: sk.dead, v: sk.video, u: sk.unsupported, i: sk.invalid}), ()=>{
+      const okDefs = entries.length ? this._writeDefaultEntries(entries, true) : true;
+      let okPresets = true;
+      if(plan.add.length || plan.over.length){
+        try{ this._applyPresetImport(plan); }catch(e){ okPresets = false; toast(I18n.t("読み込み失敗: ") + e.message); }
       }
-      try{
-        // Save と同じく、プリセットや R が使う控えの値も読み込み内容へ揃える。
-        for(const [k, v] of entries){
-          const pd = this._presetDefaults && this._presetDefaults.modes && this._presetDefaults.modes[k];
-          if(pd) Object.assign(pd, JSON.parse(JSON.stringify(v)));
-        }
-        if(this._presetDefaults && this._presetDefaults.post && entries.some(([k]) => k.startsWith('post.') || k === 'inkBleed')){
-          const defaults = this.postDefaults();
-          for(const [k] of entries){
-            const keys = k === 'inkBleed' ? this.INK_BLEED_KEYS : (k.startsWith('post.') ? this.POST_GROUPS[k.slice(5)] : []);
-            for(const key of keys) this._presetDefaults.post[key] = defaults[key];
-          }
-        }
-        const current = this._currentDefaultKey();
-        if(entries.some(([k]) => k === current)){
-          if(current.startsWith('sparam.')) this.applyShaderParamDefaults(GL.slots[this.activeSlot]);
-          else this.applyEngineDefault(current);
-        }
-        if(typeof UI !== 'undefined' && UI.refreshAll) UI.refreshAll();
-        toast(I18n.t("この端末へ Save 値を読み込みました (") + entries.length + I18n.t(" 件)"));
-      }catch(e){ toast(I18n.t("Save 値は保存しましたが、画面への反映に失敗しました。再読み込みしてください")); }
-      // 他の端末へ送るのは、その都度尋ねてから。共有 OFF / オフラインなら控えて、共有 ON になったときに尋ねる
-      const keys = entries.map(([k]) => k);
-      this._holdDefs(keys, 'ask');   // 答えずに閉じたら、次の起動 (共有 ON) で尋ねる
-      if(!this._defsOn()) return;
-      this._confirm(I18n.t("読み込んだ ") + keys.length + I18n.t(" 件を他の端末へ同期していいですか？ (Cancel ならこの端末だけに残します)"), ()=>{
-        this._releaseDefs(keys);
-        this._pushDefsReport();
-      }, ()=>this._holdDefs(keys, 'local'));
+      if(okDefs && okPresets) toast(I18n.t("読み込みました (Save 値 {d} 件・プリセット 追加 {a} 件・上書き {o} 件・飛ばす {s} 件)", {d: entries.length, a: plan.add.length, o: plan.over.length, s: skipN}));
     });
+  },
+  // Save 値を localStorage へ書き、控え・画面・他の端末への同期まで揃える。書けたら true
+  _writeDefaultEntries(entries, quiet){
+    const previous = new Map(), written = [];
+    try{
+      for(const [k] of entries) previous.set(k, localStorage.getItem('vj.def.' + k));
+      for(const [k, v] of entries){ localStorage.setItem('vj.def.' + k, JSON.stringify(v)); written.push(k); }
+    }catch(e){
+      let restored = true;
+      for(const k of written){
+        try{ const v = previous.get(k); if(v === null) localStorage.removeItem('vj.def.' + k); else localStorage.setItem('vj.def.' + k, v); }
+        catch(_){ restored = false; }
+      }
+      toast(restored ? I18n.t("読み込み失敗: 保存できませんでした (変更は戻しました)") : I18n.t("読み込み失敗: 一部の Save 値だけ更新されています"));
+      return false;
+    }
+    try{
+      // Save と同じく、プリセットや R が使う控えの値も読み込み内容へ揃える。
+      for(const [k, v] of entries){
+        const pd = this._presetDefaults && this._presetDefaults.modes && this._presetDefaults.modes[k];
+        if(pd) Object.assign(pd, JSON.parse(JSON.stringify(v)));
+      }
+      if(this._presetDefaults && this._presetDefaults.post && entries.some(([k]) => k.startsWith('post.') || k === 'inkBleed')){
+        const defaults = this.postDefaults();
+        for(const [k] of entries){
+          const keys = k === 'inkBleed' ? this.POST_GROUPS.blur : (k.startsWith('post.') ? (this.POST_GROUPS[k.slice(5)] || Object.values(this.POST_GROUPS).flat()) : []);
+          for(const key of keys) this._presetDefaults.post[key] = defaults[key];
+        }
+      }
+      const current = this._currentDefaultKey();
+      if(entries.some(([k]) => k === current)){
+        if(current.startsWith('sparam.')) this.applyShaderParamDefaults(GL.slots[this.activeSlot]);
+        else this.applyEngineDefault(current);
+      }
+      if(typeof UI !== 'undefined' && UI.refreshAll) UI.refreshAll();
+      if(!quiet) toast(I18n.t("この端末へ Save 値を読み込みました (") + entries.length + I18n.t(" 件)"));
+    }catch(e){ toast(I18n.t("Save 値は保存しましたが、画面への反映に失敗しました。再読み込みしてください")); }
+    // 他の端末へ送るのは、その都度尋ねてから。共有 OFF / オフラインなら控えて、共有 ON になったときに尋ねる
+    const keys = entries.map(([k]) => k);
+    this._holdDefs(keys, 'ask');   // 答えずに閉じたら、次の起動 (共有 ON) で尋ねる
+    if(!this._defsOn()) return true;
+    this._confirm(I18n.t("読み込んだ ") + keys.length + I18n.t(" 件を他の端末へ同期していいですか？ (Cancel ならこの端末だけに残します)"), ()=>{
+      this._releaseDefs(keys);
+      this._pushDefsReport();
+    }, ()=>this._holdDefs(keys, 'local'));
+    return true;
   },
   // Visual ごとのデフォルト (Params のエンジン別パラメータ・Shader Params) を defaults_visual.json の基準値へ戻す。
   //   基準に無い Visual キーは削除 (= 工場出荷値)。Mix / Transition / Post / Audio / 並び順などは触らない。
   _isVisualDefKey(k){
-    return k.indexOf('sparam.') === 0 || k === 'image' || k.indexOf('image.') === 0 || /Md$/.test(k) || k === 'slicerImg'
+    return k.indexOf('sparam.') === 0 || k === 'image' || k.indexOf('image.') === 0 || k.indexOf('video.') === 0 || /Md$/.test(k) || k === 'slicerImg'
         || this.modeStateKinds.includes(k);
   },
   resetVisualDefaults(){
@@ -19215,7 +22100,7 @@ ${outBlock}
         for(const k of keys) if(this._isVisualDefKey(k)) localStorage.removeItem('vj.def.' + k);
         for(const k in base) localStorage.setItem('vj.def.' + k, JSON.stringify(base[k]));
       };
-      if(!Net.offline() && Prefs.on('shareDefaults', '1')){
+      if(Prefs.shareDefaults()){
         // 先にサーバーへ送り、通ったときだけ端末を書き換える (端末だけ戻すと、再読み込みで基準値と元の値が混ざって広がる)。
         // 送受信の列に入れて、直前の Save や 60 秒ごとの取り込みと追い越し合わないようにする
         let ok = false;
@@ -19295,22 +22180,17 @@ ${outBlock}
     }
     return PRESETS.findIndex(p => p && p.name === name);
   },
-  // 保存スロットのシェーダのコード: エディタで編集していなければ、いまのプリセットのコード (旧版なら新版) を使う
-  _freshSlotSrc(sk){
-    if(!sk || !sk.src || sk.edited || !sk.presetName) return sk && sk.src;
-    const fi = this._presetIndexByName(sk.presetName);
-    return (fi >= 0 && PRESETS[fi].src) ? PRESETS[fi].src : sk.src;
-  },
-  // 旧版を指す保存スロット: 新版の名前とコードで復元する (編集したシェーダは保存時のコードのまま)
-  _replacedSlotState(sk){
-    if(!sk || sk.edited || !sk.presetName || !PRESETS.some(p => p && p.name === sk.presetName && p.replacedBy)) return null;
+  // 旧版を指す保存スロット: 新版の名前とコードで復元する (all = エディタで編集したものも。保存プリセット。ほかは編集したシェーダを保存時のコードのまま)
+  _replacedSlotState(sk, all){
+    if(!sk || (sk.edited && !all) || !sk.presetName || !PRESETS.some(p => p && p.name === sk.presetName && p.replacedBy)) return null;
     const p = PRESETS[this._presetIndexByName(sk.presetName)];
     if(!p || !p.src) return null;
     return { sk: p.name === sk.presetName ? sk : Object.assign({}, sk, { presetName: p.name }), src: p.src };
   },
-  // 保存したスロット (sk) を読むときのシェーダのコード: fresh なら、エディタで編集していないものはいまのプリセットのコード
-  _freshSlotSrc(sk, fresh){
-    const fi = fresh && !sk.edited && sk.presetName ? this._presetIndexByName(sk.presetName) : -1;
+  // 保存したスロット (sk) を読むときのシェーダのコード: fresh なら、エディタで編集していないものはいまのプリセットのコード。
+  //   all (保存プリセット) なら、エディタで編集したものもいまのコード (落ちた後の復元 loadLocal は編集を守るので all にしない)
+  _freshSlotSrc(sk, fresh, all){
+    const fi = fresh && (all || !sk.edited) && sk.presetName ? this._presetIndexByName(sk.presetName) : -1;
     return fi >= 0 && PRESETS[fi].src ? PRESETS[fi].src : sk.src;
   },
   // 先読みコンパイル (GL.precompile) の入口: Visual タイル / 保存プリセットのタイルにホバーしたとき
@@ -19319,18 +22199,118 @@ ${outBlock}
     const p = PRESETS[idx];
     if(p && p.src && !this.modeKinds.includes(p.kind)) GL.precompile(p.src);
   },
-  precompileState(state){   // presetApply と同じ解決 (freshShaders)
+  _presetShaderSources(state){   // presetApply と同じ解決 (freshShaders)
+    const sources = [];
     for(const k of ['A', 'B']){
       const sk = state && state.slots && state.slots[k];
       if(!sk || (sk.kind && sk.kind !== 'shader')) continue;
-      if(!sk.src){ if(sk.presetName) this.precompilePreset(this._presetIndexByName(sk.presetName)); continue; }
-      const rep = this._replacedSlotState(sk);
-      GL.precompile(rep ? rep.src : this._freshSlotSrc(sk, true));
+      const p = sk.presetName ? PRESETS[this._presetIndexByName(sk.presetName)] : null;
+      if(p && this.modeKinds.includes(p.kind)) continue;
+      const rep = this._replacedSlotState(sk, true);
+      const src = rep ? rep.src : this._freshSlotSrc(sk, true, true);
+      if(src) sources.push(src);
     }
+    return sources;
+  },
+  precompileState(state){
+    if(!GL._parallelCompileExt) return;
+    for(const src of this._presetShaderSources(state)) GL.precompile(src);
+  },
+  // 起動直後は避け、保存一覧のシェーダを 1 フレームに 1 個だけ先読みする。
+  // キャッシュはホバーと共用の LRU。上限を超える一覧を巡回して入れ替え続けない。
+  _queuePresetPrecompile(){
+    if(!this._presetPrecompileReady || !this._extShadersLoaded || !GL._parallelCompileExt || !window.requestIdleCallback) return;
+    const sources = new Set();
+    for(const p of this._loadPresetLib()){
+      for(const src of this._presetShaderSources(p && p.state)){
+        if(sources.size < GL.PRE_MAX) sources.add(src);
+      }
+      if(sources.size >= GL.PRE_MAX) break;
+    }
+    const have = new Set(GL._pre.keys());
+    for(const k of ['A', 'B']) if(GL.slots[k]?._shaderProgram) have.add(GL.slots[k]._shaderProgram.src);
+    for(const p of GL._pendingCompiles) have.add(p.entry.src);
+    this._presetPrecompileQueue = [...sources].filter(src=>!have.has(src)).slice(0, Math.max(0, GL.PRE_MAX - GL._pre.size));
+    const pl = this._preload;
+    pl.shTotal = pl.shDone + this._presetPrecompileQueue.length;
+    this._preloadShow();
+    this._schedulePresetPrecompile();
+  },
+  // 先読みの進捗 (上部バーの Preload。先読みが残っている間だけ出す): Code = 初期化した数 / 先読みする数、Shader = コンパイルを始めた数 / 並べた数
+  _preload: { codeDone:0, codeTotal:0, shDone:0, shTotal:0 },
+  _preloadShow(){
+    const el = document.getElementById('statPreload'); if(!el) return;
+    const pl = this._preload, codeLeft = pl.codeTotal - pl.codeDone, shLeft = pl.shTotal - pl.shDone;
+    el.hidden = codeLeft <= 0 && shLeft <= 0;
+    if(el.hidden) return;
+    const b = el.querySelector('b'), parts = [];
+    if(pl.codeTotal) parts.push('Code ' + pl.codeDone + '/' + pl.codeTotal);
+    if(shLeft > 0) parts.push('Shader ' + pl.shDone + '/' + pl.shTotal);
+    if(b) b.textContent = parts.join(' · ');
+  },
+  // Code の先読み: 保存プリセットで使う Code (kind エンジン) を、起動して少し経ってから空き時間に 1 つずつ初期化しておく。
+  //   初期化 (エンジンのシェーダのコンパイルなど) はプリセットを初めて呼んだときに 100〜170ms 止まっていた (2026-11-30 にアプリで計測)。
+  //   初期化だけで、値 (P) はいつもどおり読み込み時に当てる。プリセットの切替中は待つ
+  _queueCodePreinit(){
+    if(this._codePreinitQueued || !window.requestIdleCallback || typeof BShift === 'undefined') return;
+    this._codePreinitQueued = true;
+    const kinds = new Set();
+    for(const p of this._loadPresetLib()){
+      const sl = p && p.state && p.state.slots;
+      if(sl) for(const k of ['A', 'B']){ const kd = sl[k] && sl[k].kind; if(kd && !['shader', 'none', 'video', 'image'].includes(kd)){
+        kinds.add(kd);
+        // SYM / JED のルートは、保存された Style (Style Auto なら全部) のインスタンスが描く。その init は描画で初めて走るのでここで先読みする
+        const R = typeof SymTypeKinds !== 'undefined' && SymTypeKinds[kd];
+        if(R && R.isRoot && R.FRAMES){
+          const sv = p.state[kd], auto = sv && +sv.styleAuto > 0;
+          for(const [fk] of R.FRAMES) if(auto || (sv && sv.style === fk)) kinds.add(fk);
+        }
+      } }
+    }
+    const q = [...kinds].filter(k=>{ const e = BShift.bases[k]; return e && typeof e.init === 'function' && !e.initialized; });
+    this._preload.codeTotal = q.length; this._preload.codeDone = 0;
+    this._preloadShow();
+    let waits = 0;
+    const step = ()=>requestAnimationFrame(()=>window.requestIdleCallback(dl=>{
+      if(!q.length) return;
+      // 空き時間が 8ms 取れるまで待つが、10 回待っても取れなければ進める (描画が続くと 1 回 5ms 前後しか空かず、止まったままになる)
+      const roomy = dl.didTimeout || dl.timeRemaining() >= 8 || ++waits >= 10;
+      if(roomy && !this._pendingPresetApply && !this._applyingPreset && GL.gl && !GL.gl.isContextLost()){
+        waits = 0;
+        const k = q.shift(), e = BShift.bases[k];
+        if(e && !e.initialized){ try{ e.init(GL.gl); }catch(err){ console.warn('code preinit:', k, err); } }
+        this._preload.codeDone++;
+        this._preloadShow();
+      }
+      step();
+    }, { timeout:3000 }));
+    setTimeout(step, 8000);
+  },
+  _schedulePresetPrecompile(){
+    if(this._presetPrecompileScheduled || !this._presetPrecompileQueue.length) return;
+    this._presetPrecompileScheduled = true;
+    requestAnimationFrame(()=>window.requestIdleCallback(deadline=>{
+      this._presetPrecompileScheduled = false;
+      if(!GL.gl || GL.gl.isContextLost() || !GL._parallelCompileExt){ this._presetPrecompileQueue = []; this._preload.shTotal = this._preload.shDone; this._preloadShow(); return; }
+      if(deadline.timeRemaining() >= 4 && !this._pendingPresetApply && !this._applyingPreset && !GL._compileHoldsUI()){
+        // 自動の先読みで、演奏中に実際に使ったプログラムを追い出さない。
+        if(GL._pre.size >= GL.PRE_MAX){
+          this._presetPrecompileQueue.length = 0;
+          this._preload.shTotal = this._preload.shDone;
+          this._preloadShow();
+          return;
+        }
+        const src = this._presetPrecompileQueue.shift();
+        if(src){ GL.precompile(src); this._preload.shDone++; this._preloadShow(); }
+      }
+      this._schedulePresetPrecompile();
+    }));
   },
   _flushPendingSlotRestores(){
     this._extShadersLoaded = true;
     this._markReplacedShaders();
+    this._queuePresetPrecompile();
+    this._queueCodePreinit();
     const pend = this._pendingSlotRestores;
     this._pendingSlotRestores = {};
     const keys = Object.keys(pend);
@@ -19354,15 +22334,16 @@ ${outBlock}
       : Number(renderPreset && renderPreset.renderScale);
     GL.slots[k].renderScale = Math.max(0.25,Math.min(1,restoredScale||1));
     if(GL._resizeSlotBuffers) GL._resizeSlotBuffers(GL.slots[k],false);
-    GL.compileSlot(k, src, {params: sk.params});   // 保存したパラメータ値はコンパイル完了時に戻る
+    GL.compileSlot(k, src, {params: sk.params, kdStyleParams: sk.kdStyleParams});   // 値と Style ごとの控えをコンパイル完了時に戻す
     GL.slots[k].channels = (sk.channels || [null,null,null,null]).slice();
     // パス保存された画像チャンネルを再束縛 (Inputs の ID はセッション限りのため)
+    const presetSeq = this._presetApplySeq;
     (sk.channels || []).forEach((c, ci) => {
       if(typeof c === 'string' && /\.(png|jpe?g|webp|gif)$/i.test(c)){
         const slotKey2 = k;
         GL.slots[slotKey2].channels[ci] = null;
         Inputs.addImageURL(c, c).then(id => {
-          if(id){ GL.slots[slotKey2].channels[ci] = id; if(typeof UI !== 'undefined' && UI.refreshChannels) UI.refreshChannels(); }
+          if(id && presetSeq === this._presetApplySeq){ GL.slots[slotKey2].channels[ci] = id; if(typeof UI !== 'undefined' && UI.refreshChannels) UI.refreshChannels(); }
         });
       }
     });
@@ -19411,8 +22392,10 @@ ${outBlock}
   },
   // 状態オブジェクトを現在のアプリへ適用 (localStorage 復元 / バンク呼出 / プリセット呼出で共用)
   _applyState(s, opts){
+    this._flushPresetApply();
     opts = opts || {};
     try{
+      if(this.stageActive()) this.stageClear(true);   // FX の仮置きは読んだ値の上に残さない (欄に仮置きの値が出続け、Enter で読んだ値を上書きする)
       const presetDefaults = opts.resetMissingDefaults
         ? (this._presetDefaults || this._capturePresetDefaults())
         : null;
@@ -19451,12 +22434,13 @@ ${outBlock}
         const sp = this.sanitizePost(this.migrateFeedbackPost(Object.assign({},s.post)));
         sp.fx3dAmount = s.post.fx3dAmount == null ? 1 : sp.fx3dAmount;   // 旧プリセットは欄の保存倍率に左右されない
         sp.fx3dStack = s.post.fx3dStack === 'build' ? 'build' : 'chain';   // キーの無い旧プリセット / state は旧描画を維持
+        for(const ck of ['colA', 'colB']) sp[ck] = (s.post[ck] && typeof s.post[ck] === 'object') ? Object.assign({}, s.post[ck]) : {};   // スロット別の Color が無い旧プリセット / state は「なし」(保存値を使わない)
         if(presetDefaults){
           const target = Object.assign({}, presetDefaults.post || {});
           for(const k of this.POST_AMOUNT_KEYS) if(typeof target[k] === 'number') target[k] = 0;   // プリセットに無い FX は掛けない (効果の量の保存値は使わない)
           // Audio FX はプリセット保存対象外なので、切替前の値を維持する。
-          const AUDIO_FX = ['audioTarget','audioGain','audioBand','audioAttack','aScan','aRgb','aStrobe','aShock','aExplode'];
-          for(const k of AUDIO_FX) if(this.post[k] !== undefined) target[k] = this.post[k];
+          const AUDIO_FX = this.presetAudioKeys();
+          for(const k of AUDIO_FX){ delete sp[k]; if(this.post[k] !== undefined) target[k] = this.post[k]; }   // 古いプリセットに残っている Audio の値も読まない
           Object.assign(target, sp);
           if(_fadeB > 0) this.applyPostFaded(target);  // 欠落項目もデフォルトへフェード
           else Object.assign(this.post, target);
@@ -19467,8 +22451,9 @@ ${outBlock}
         const target = Object.assign({}, presetDefaults.post || {});
         target.fx3dAmount = 1;
         target.fx3dStack = 'chain';   // post ごと無い旧プリセットも同じ扱い
+        target.colA = {}; target.colB = {};   // スロット別の Color はなし
         for(const k of this.POST_AMOUNT_KEYS) if(typeof target[k] === 'number') target[k] = 0;
-        const AUDIO_FX = ['audioTarget','audioGain','audioBand','audioAttack','aScan','aRgb','aStrobe','aShock','aExplode'];
+        const AUDIO_FX = this.presetAudioKeys();
         for(const k of AUDIO_FX) if(this.post[k] !== undefined) target[k] = this.post[k];
         if(_fadeB > 0) this.applyPostFaded(target);
         else Object.assign(this.post, target);
@@ -19516,16 +22501,20 @@ ${outBlock}
       // 各 mode の state 復元。Preset復元時は、この保存値が loadPreset のデフォルト適用で潰れないようにする。
       this._restoreModeStates(s, opts);
       // 復元後に UI を同期
-      if(typeof UI !== 'undefined' && UI.refreshPost) UI.refreshPost();
+      // A/B 選択からのプリセット適用では、直後の selectSlot('AB') が最終値を反映する。
+      if((!this._applyingPreset || this.slotBoth) && typeof UI !== 'undefined' && UI.refreshPost) UI.refreshPost();
       if(typeof UI !== 'undefined' && UI.refreshOverlay) UI.refreshOverlay();
-      if(typeof UI !== 'undefined' && UI.refreshManga) UI.refreshManga();
+      if(!this._applyingPreset && typeof UI !== 'undefined' && UI.refreshManga) UI.refreshManga();
       // MIDI マッピングは state に含めない (midimap.json + localStorage 専用。state 復元で上書きしないことで「初期化」を防ぐ)
       if(opts.restoreBeatMode !== false && (s.beatMode === 'beat' || s.beatMode === 'drone')) this.beatMode = s.beatMode;
       if(s.audioTime && typeof s.audioTime === 'object'){
         Object.assign(this.audioTime, s.audioTime);
         if(typeof UI !== 'undefined' && UI.refreshAudioTransport) UI.refreshAudioTransport();
       }
-      const ENGINE_KINDS = this.modeKinds || ['none','layer','manga','video','aratanagara','slicer','cyberui','novel','inkelly','boltzmann','grayscott','pen','caverns','shelf','ribbon','photoplane','image','textdeform','ugomeki','shredder','transflock','liquidpeel','windflock','rhizome','rzfan','rzpacks','rzstack','rztube','surrealfloat','tower4149','fude','chrometype','glitchtype','imgconstruct'];
+      const ENGINE_KINDS = this.modeKinds || ['none','layer','manga','video','aratanagara','slicer','cyberui','novel','inkelly','boltzmann','grayscott','pen','caverns','shelf','ribbon','photoplane','image','textdeform','ugomeki','shredder','transflock','liquidpeel','windflock','rhizome','rzfan','rzpacks','rzstack','rztube','surrealfloat','tower4149','fude','chrometype','glitchtype','imgconstruct','svgvertex','photoshards','symtype','symjed','symdiag','symposter','symlaff','symcosmo','symacid','symtile','symcosmos','symedit','symatlas','symscore','symblue','symflap','symgenko','symgeo','symcircle','symtate','symscope','symhud','symlock','symseal','symradiant','symtreat','symjring','symjpol','symjstar','symjency','symjindex','symjwall','symvstack','symvscroll','symvrain'];
+      const curSlots = opts.keepSlots ? this._collectState().slots : null;
+      const slotId = o=>JSON.stringify([o.src, !!o.edited, o.kind, o.channels, o.presetName, o.video, o.renderScale]);
+      const slotSame = (k, sk)=> GL.slots[k].kind === 'shader' && GL.slots[k].ready && !GL._pendingCompiles.some(r=>r.slotKey===k) && slotId(curSlots[k]) === slotId(sk);
       for(const k of ['A','B']){
         const sk = s.slots && s.slots[k];
         if(sk) delete this._pendingSlotRestores[k];   // 保存プリセット・Undo でこのスロットを書き換えるなら、起動時の復元待ちは捨てる (loadLocal はこの下で入れ直す)
@@ -19537,10 +22526,21 @@ ${outBlock}
           const mm = sk.mouse;
           GL.slots[k]._mouse = { x:(mm.x||0)*w, y:(mm.y||0)*h, dx:(mm.dx||0)*w, dy:(mm.dy||0)*h };
         }
+        // Undo / Redo: シェーダもチャンネルも同じスロットは読み直さず、値だけその場で戻す
+        //   (読み直すとコンパイルが終わるまで値が戻らず、その間に戻る / 進むを重ねると途中の状態が履歴に入る)
+        if(opts.keepSlots && sk && sk.src && slotSame(k, sk)){
+          const sl = GL.slots[k];
+          for(const p of sl.params){
+            const m = (sk.params || []).find(x=>x.name===p.name);
+            if(m && (typeof m.value==='number' || Array.isArray(m.value))) p.value = ParamValues.shader(p, m.value);
+          }
+          this.restoreKdStyleParams(sl, sk.kdStyleParams);
+          continue;
+        }
         if(sk && sk.kind === 'aratanagara' && sk.presetName === 'aratanagara BG'){
           const idx = PRESETS.findIndex(p => p && p.name === 'aratanagara BG');
           if(idx >= 0){
-            this.loadPreset(idx, k);
+            this.loadPreset(idx, k, {skipEngineDefault: this._hasSavedModeState(s, sk.kind)});   // 保存した P を保存デフォルトで上書きしない
             continue;
           }
         }
@@ -19551,6 +22551,7 @@ ${outBlock}
             const vurl = (sk.video && (sk.video.src || sk.video.url)) || sk._vidUrl || '';
             if(vurl && typeof Movie !== 'undefined'){
               const sl = GL.slots[k];
+              GL._cancelPendingCompile(k);
               sl.kind='video'; sl.ready=true; sl.errors=''; sl.src=''; sl.params=[]; sl.format='video'; sl._vidUrl=vurl;
               if(!Movie.initialized) Movie.init(GL.gl);
               try{ Movie.loadUrl(vurl, (sk.video && sk.video.name) || vurl, k); }catch(e){}
@@ -19587,14 +22588,16 @@ ${outBlock}
           // いまのプリセットのコードを読み直す。フォルダシェーダ (shaders/*.frag) がまだ PRESETS に無いときは、
           // 古いコードを先に描かないよう、外部シェーダの読み込み後 (_flushPendingSlotRestores) まで復元を待つ
           // 旧版シェーダ (新版がある) の判定はフォルダシェーダの読み込み後にしかできないので、それまで復元を待つ
-          if(opts.freshShaders && !sk.edited && sk.presetName && !this._extShadersLoaded){
-            this._pendingSlotRestores[k] = sk;
+          if(opts.freshShaders && (opts.freshEdited || !sk.edited) && sk.presetName && !this._extShadersLoaded){
+            this._pendingSlotRestores[k] = opts.freshEdited ? Object.assign({}, sk, { edited:false }) : sk;   // 保存プリセットは編集したものもいまのコードで
             continue;
           }
           // 旧版を指していれば、保存プリセット・Undo でも新版に差し替える
-          const rep = this._replacedSlotState(sk);
+          const all = !!opts.freshEdited;
+          const skN = (all && sk.edited && sk.presetName && this._presetIndexByName(sk.presetName) >= 0) ? Object.assign({}, sk, { edited:false }) : sk;   // いまのコードで読むので編集済みの印は外す
+          const rep = this._replacedSlotState(skN, all);
           if(rep){ this._restoreShaderSlot(k, rep.sk, rep.src); continue; }
-          this._restoreShaderSlot(k, sk, this._freshSlotSrc(sk, opts.freshShaders));
+          this._restoreShaderSlot(k, skN, this._freshSlotSrc(skN, opts.freshShaders, all));
         }
       }
       // スロット表示/サムネのハイライトを同期
@@ -19620,6 +22623,54 @@ const UI = {
   },
   activePresetIdx: {A:-1, B:-1},
 
+  // プリセットの切り替えの最中だけ、パネルの再生成を表示中のものに絞って idle にまとめる。隠れた欄はタブを開くまで保留する。
+  //   ふだんの操作 (Visual の読み込みなど) は従来どおりその場で作り直す
+  _panelVisible(pane){
+    if(!pane) return true;
+    const el = document.querySelector('.pane[data-pane="' + pane + '"]');
+    return !!(el && el.classList.contains('on') && el.offsetParent);
+  },
+  _deferPanelRefresh(name, pane = ''){
+    if(!this._panelRefreshing && !(App._applyingPreset || App._pendingPresetApply) && !(this._panelDirty && this._panelDirty.has(name))) return false;
+    if(!this._panelDirty) this._panelDirty = new Map();
+    if(this._panelRefreshing && this._panelVisible(pane)){
+      this._panelDirty.delete(name);
+      if(this._panelRefreshed.has(name)) return true;
+      this._panelRefreshed.add(name);
+      return false;
+    }
+    this._panelDirty.set(name, pane);
+    if(!this._panelRefreshing) this._schedulePanelRefresh();
+    return true;
+  },
+  _schedulePanelRefresh(){
+    if(this._panelScheduled || !this._panelDirty || ![...this._panelDirty.values()].some(p=>this._panelVisible(p))) return;
+    this._panelScheduled = true;
+    requestAnimationFrame(()=>{
+      const refresh = ()=>{
+        this._panelScheduled = false;
+        if(App._pendingPresetApply || App._applyingPreset){ this._schedulePanelRefresh(); return; }
+        if(GL._compileHoldsUI()){ this._refreshAllPending = true; return; }
+        this._panelRefreshing = true;
+        this._panelRefreshed = new Set();
+        try{
+          if(this._panelDirty.has('refreshAll')) this.refreshAll();
+          if(this._panelDirty.has('_refreshSlotParams')) this._refreshSlotParams();
+          for(const [name, pane] of [...this._panelDirty]){
+            if(name !== 'refreshEngPins' && this._panelVisible(pane)) this[name]();
+          }
+          // 欄を組み直した変化はここで消費し、同じ更新のピンをもう一度作らない。
+          const pane = document.querySelector('.pane[data-pane="mix"]');
+          const changed = pane && pane._engPinObs && pane._engPinObs.takeRecords().length;
+          if((changed || this._panelDirty.has('refreshEngPins')) && this._panelVisible('mix')) this.refreshEngPins();
+        }finally{ this._panelRefreshing = false; this._panelRefreshed = null; }
+        this._schedulePanelRefresh();
+      };
+      if(window.requestIdleCallback) window.requestIdleCallback(refresh, {timeout:200});
+      else setTimeout(refresh, 0);
+    });
+  },
+
   init(){
     // tabs
     $$('.tab').forEach(t=>t.addEventListener('click', ()=>this.openTab(t.dataset.tab)));
@@ -19627,32 +22678,24 @@ const UI = {
     this.initColorBars();
     this._initParamFold();
 
-    // Visual タブ: 検索 + カテゴリ(タグ)フィルタ
+    // Visual タブ: 検索
     { const si = $('#visualSearch');
       if(si){ si.addEventListener('input', ()=>this.applyVisualFilter()); si.addEventListener('focus', ()=>{ si._focusVal = si.value; }); }
-      $$('.visFilter').forEach(b=>b.addEventListener('click', ()=>{
-        $$('.visFilter').forEach(x=>x.classList.remove('on'));
-        b.classList.add('on');
-        this.applyVisualFilter();
-      }));
+      const rl = $('#visReload');
+      if(rl) rl.addEventListener('click', ()=>this.reloadMedia());
+      $$('.folderAdd').forEach(b => b.addEventListener('click', e=>{ e.stopPropagation(); this._newFolder(b.dataset.cat); }));
     }
 
-    // Preset タブ: 検索 + カテゴリ(タグ)フィルタ (Visual と同仕様)
+    // Preset タブ: 検索
     { const ps = $('#presetSearch');
       if(ps){ ps.addEventListener('input', ()=>this.applyPresetFilter()); ps.addEventListener('focus', ()=>{ ps._focusVal = ps.value; }); }
-      $$('.preFilter').forEach(b=>b.addEventListener('click', ()=>{
-        $$('.preFilter').forEach(x=>x.classList.remove('on'));
-        b.classList.add('on');
-        this.applyPresetFilter();
-      }));
     }
 
     // slot select (global)
-    $$('#slotSel button').forEach(b=>b.addEventListener('click',()=>{
-      App.activeSlot = b.dataset.slot;
-      this.refreshSlot();
-      if(typeof MIDI !== 'undefined') MIDI.refreshLeds();
-    }));
+    $$('#slotSel button').forEach(b=>b.addEventListener('click',()=>App.selectSlot(b.dataset.slot)));
+    this._bindStage();
+    this._bindSlotColor();
+    this._bindSlotAutoBoth();
     // クイック行 (#quickRow) と Mix 欄の Show / Zoom 行: キーボードしか入口が無い操作のボタン。各キーと同じ関数を呼ぶ
     { const on = (id, fn)=>{ const b = document.getElementById(id); if(b) b.addEventListener('click', ()=>{ fn(); b.blur(); }); };
       on('qFreeze', ()=>App.toggleDrawFreeze());
@@ -19665,18 +22708,22 @@ const UI = {
       on('mixShowB', ()=>{ App.toggleSlotVisible('B'); App._undoSchedule(); });
       on('mixSwap',  ()=>{ App.swapSlots(); App._undoSchedule(); });
       on('mixFlip',  ()=>{ App.flipCrossfade(); App._undoSchedule(); });
-      on('mixZoomOut',   ()=>App.zoomSlot(App.activeSlot, 1/1.25));
-      on('mixZoomIn',    ()=>App.zoomSlot(App.activeSlot, 1.25));
+      on('mixZoomOut',   ()=>{ if(!App.slotBothBlocked()) App.zoomSlot(App.activeSlot, 1/1.25); });
+      on('mixZoomIn',    ()=>{ if(!App.slotBothBlocked()) App.zoomSlot(App.activeSlot, 1.25); });
       on('mixZoomReset', ()=>App.resetUserPanZoom());
       on('tmReverse', ()=>{ App.timeDir = -1; toast('◀ Reverse'); this.refreshTimeDir(); });
       on('tmForward', ()=>{ App.timeDir = 1;  toast('▶ Forward'); this.refreshTimeDir(); });
       on('tmBeatDown', ()=>App.stepBeatScale(-1));
       on('tmBeatUp',   ()=>App.stepBeatScale(1));
     }
-    // メインプレビューのクリックではアクティブスロットを変えない。
-    // (以前は Slot A へ切り替えていたが、パン操作 / iMouse / フォーカスクリックのたびに
-    //  気づかず切り替わり「選択が正しくない」事故になるため撤去。
-    //  切替は上部 Slot A/B ボタン・下段タイル・X キー・ドラッグ投入の明示操作のみ)
+    // メインプレビュー (合成) のクリック = A+B を選択。動かさずに離した素の左クリックだけ (ドラッグ・修飾キー付きは iMouse / パン / 描画に任せる)
+    { const cv = GL.canvas; let down = null;
+      cv.addEventListener('pointerdown', e=>{ down = (e.button === 0 && !e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey) ? { x:e.clientX, y:e.clientY } : null; });
+      cv.addEventListener('click', e=>{
+        if(!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4){ down = null; return; }
+        down = null;
+        if(!App.slotBoth){ App.selectSlot('AB'); toast('Slot A+B'); }
+      }); }
 
     // 下段 Slot A/B プレビュー: クリック=操作対象に / ダブル=表示切替(Mix 0↔1) /
     // ホイール=ズーム / もう一方へドラッグ&ドロップ= Slot A ⇄ B 交換
@@ -19688,11 +22735,7 @@ const UI = {
         // スロット選択は即時に行う。ダブルクリック判定 (280ms) の完了を待つ実装だと、
         // タイルをクリックした直後に Visual をクリックすると旧アクティブスロットへ
         // 入ってしまい「Slot B の Visual が変えられない」ように見える。
-        if(App.activeSlot !== slot){
-          App.activeSlot = slot;
-          this.refreshSlot();
-          if(typeof MIDI !== 'undefined') MIDI.refreshLeds();
-        }
+        if(App.activeSlot !== slot || App.slotBoth) App.selectSlot(slot);
         if(clickTimer){
           clearTimeout(clickTimer); clickTimer = null;
           // ダブルクリック: 表示切替
@@ -19706,6 +22749,7 @@ const UI = {
       });
       // ホイール = このタイルのスロットだけをズーム (A+B 両方はメインステージのホイール)
       tile.addEventListener('wheel', (e)=>{
+        App._undoSchedule();   // ホイールのズームも履歴へ (回し続けた分は 1 段にまとまる)
         e.preventDefault();
         App._camTween = null;
         const factor = Math.exp(-e.deltaY * 0.0015);
@@ -19783,7 +22827,7 @@ void mainImage(out vec4 o, in vec2 f){
     });
 
     // mix
-    $('#cf').dataset.midiKey = '*:__crossfade__';   // 右クリック MIDI Learn 対象
+    $('#cf').dataset.midiKey = '*:__crossfade__';   // 長押し MIDI Learn 対象
     $('#cf').addEventListener('input', e=>{
       // 手動で Mix を動かしたら Auto は即停止 (尾引きもキャンセル)
       if(App.autoCF.on || App.autoCF.tail){
@@ -19843,7 +22887,7 @@ void mainImage(out vec4 o, in vec2 f){
     // Slot A の背景色 (出力の下地)
     const bgA = $('#slotABg');
     if(bgA){
-      bgA.addEventListener('input', ()=>{ App.setSlotABg(bgA.value); App._undoSchedule(); });
+      bgA.addEventListener('input', ()=>{ App.setSlotABg(bgA.value); });   // 履歴はピッカーを閉じたとき (change) に 1 段
       const bgR = $('#slotABgReset');
       if(bgR) bgR.addEventListener('click', ()=>{ App.setSlotABg('#000000'); App._undoSchedule(); });
       const bgC = $('#slotABgClear');
@@ -19856,6 +22900,14 @@ void mainImage(out vec4 o, in vec2 f){
     if(tdTop){
       this._tdSplitBlocks(tdTop);
       const tdSecs = [...document.querySelectorAll('.section.textdeform-mode')];
+      // 追加の書体 (mode/localfonts.js = 端末の書体 (アプリ版) と Adobe Fonts) を Font (共通フォント) と Typeface の選択肢に足す
+      if(typeof TD_LOCAL_FONTS !== 'undefined') for(const x of TD_LOCAL_FONTS){
+        tdSecs.forEach(sec=>{
+          const add = (sel, v)=>{ if(sel && ![...sel.options].some(o=>o.textContent === x.name)) sel.add(new Option(x.name, v)); };   // 同じ名前の書体がある選択肢には足さない
+          add(sec.querySelector('select[data-tdp="fontOver"]'), x.key);
+          add(sec.querySelector('select[data-tdp="fontFamily"]'), x.f);
+        });
+      }
       const tdSec = { querySelectorAll: sel=>tdSecs.flatMap(s=>[...s.querySelectorAll(sel)]), addEventListener: (t, f)=>tdSecs.forEach(s=>s.addEventListener(t, f)) };   // 全ブロックをまとめて扱う
       const tdVal = (el)=>{
         const k = el.dataset.tdkind;
@@ -20164,7 +23216,11 @@ void mainImage(out vec4 o, in vec2 f){
       rsel.value = GL.FIXED_W + 'x' + GL.FIXED_H;
       const si0 = document.getElementById('stageInner');
       if(si0) si0.style.aspectRatio = GL.FIXED_W + ' / ' + GL.FIXED_H;
-      rsel.addEventListener('change', ()=>{ const a = rsel.value.split('x'); GL.setResolution(+a[0], +a[1]); });
+      rsel.addEventListener('change', ()=>{
+        // 録画は開始時の大きさでエンコーダを作るので、録画中は変えない
+        if(typeof Record !== 'undefined' && Record.active){ rsel.value = GL.FIXED_W + 'x' + GL.FIXED_H; toast(I18n.t('録画中は解像度を変えられません')); return; }
+        const a = rsel.value.split('x'); GL.setResolution(+a[0], +a[1]);
+      });
       // PC 版はトップバーの右上へ (スマホ = Settings の Output のまま)。ブレークポイントは style.css のスマホ判定と同じ
       const home = rsel.closest('.row'), top = $('#topRes');
       if(home && top){
@@ -20260,8 +23316,8 @@ void mainImage(out vec4 o, in vec2 f){
     { const b = $('#btnDiagDownload'); if(b) b.addEventListener('click',()=>{ Diag.download(); toast(I18n.t("診断ログを保存しました")); }); }
     { const b = $('#btnDiagShow');     if(b) b.addEventListener('click',()=>{ Diag.dump(); toast(I18n.t("コンソールに表示 (F12)")); }); }
     { const b = $('#btnDiagClear');    if(b) b.addEventListener('click',()=>{ Diag.clear(); toast(I18n.t("診断ログをクリア")); }); }
-    { const b = $('#btnDefaultsExport');  if(b) b.addEventListener('click',()=>App.exportDefaults(false)); }
-    { const b = $('#btnDefaultsCurrent'); if(b) b.addEventListener('click',()=>App.exportDefaults(true)); }
+    { const b = $('#btnDefaultsExport');  if(b) b.addEventListener('click',()=>App.exportBackup()); }
+    { const b = $('#btnDefaultsCurrent'); if(b) b.addEventListener('click',()=>App.exportCurrentDefaults()); }
     { const input = $('#defaultsFile'), b = $('#btnDefaultsImport');
       if(b && input){
         b.addEventListener('click',()=>input.click());
@@ -20277,6 +23333,7 @@ void mainImage(out vec4 o, in vec2 f){
     $('#btnAudioNone').addEventListener('click', async ()=>{ await Audio.stop(); UI.refreshAudioButtons(); });
     $('#btnAudioMic').addEventListener('click', async ()=>{ if(Audio.mode==='mic'){ await Audio.stop(); } else { await Audio.start('mic'); } UI.refreshAudioButtons(); });
     $('#btnAudioDisp').addEventListener('click', async ()=>{ if(Audio.mode==='display'){ await Audio.stop(); } else { await Audio.start('display'); } UI.refreshAudioButtons(); });
+    $('#btnAudioFile').addEventListener('click', async ()=>{ if(Audio.mode==='file'){ await Audio.stop(); } else { await Audio.start('file'); } UI.refreshAudioButtons(); });
     this.refreshAudioButtons();
 
     // channels
@@ -20305,7 +23362,7 @@ void mainImage(out vec4 o, in vec2 f){
       this.refreshPresetLib();
     }
 
-    // 本番用フルキャッシュ。ON 中は素材の永続キャッシュと動画の全区間バッファを保持する。
+    // 本番用フルキャッシュ。ON 中は素材の永続キャッシュと、デコード済みの動画要素を保持する。
     { const lb=$('#btnLoadAll');
       if(lb){
         const loadLabel=lb.querySelector('.lb');
@@ -20328,58 +23385,21 @@ void mainImage(out vec4 o, in vec2 f){
             if(App.cacheStaticLibraries){
               await App.cacheStaticLibraries((done,total)=>{ setLoadLabel(`Assets ${done}/${total}`); });
             }
-            // 3) 動画一式をダウンロード + 逆再生用フレームバッファを事前構築
-            //   (Movie._prefillToCache が seek ベースでフル復号 → Movie._cache に格納。
-            //    選択時に即座に _bufferComplete=true となり、逆再生が最初から待ち時間ゼロで使える)
+            // 3) 動画一式をダウンロードし、先頭フレームまでデコードした要素を待機させる (選択で即再生)
             if(typeof Movie !== 'undefined'){
               if(Movie.setFullCacheEnabled) Movie.setFullCacheEnabled(true);
               if(!Movie.initialized && typeof GL !== 'undefined' && GL.gl) Movie.init(GL.gl);
               const movies = await Movie.scanFolder();
               const total = movies ? movies.length : 0;
-              let done = 0, failed = 0;
               if(total > 0){
-                if(Movie.cacheLibrary){
-                  setLoadLabel(`Cache 0/${total}`);
-                  await Movie.cacheLibrary(movies, (_item, cacheDone, cacheTotal)=>{
-                    setLoadLabel(`Cache ${cacheDone}/${cacheTotal}`);
-                  });
-                }
-                if(Movie.prewarmLibrary){
-                  setLoadLabel(`Decode 0/${total}`);
-                  await Movie.prewarmLibrary(movies, (_item, warmDone, warmTotal)=>{
-                    setLoadLabel(`Decode ${warmDone}/${warmTotal}`);
-                  });
-                }
-                const CONCURRENCY = 2;   // フル復号(180 seek/本)は重いので並列数は控えめ
-                let idx = 0;
-                const worker = async ()=>{
-                  while(idx < movies.length){
-                    const item = movies[idx++];
-                    setLoadLabel(`Load ${done}/${total}`);
-                    try{
-                      const memory = Movie._cache[item.url];
-                      const onDisk = Movie.hasPersistentBuffer ? await Movie.hasPersistentBuffer(item.url) : false;
-                      if(onDisk){
-                        if(!memory || !memory.frames) Movie._cache[item.url] = {frames:null, complete:true, persistent:true};
-                      } else {
-                        const frames = memory && memory.frames ? memory.frames : await Movie._prefillToCache(item.url);
-                        if(frames && frames.length){
-                          Movie._cache[item.url] = {frames, complete:true, persistent:false};
-                          setLoadLabel(`Save ${done}/${total}`);
-                          if(Movie.savePersistentBuffer){
-                            const saved = await Movie.savePersistentBuffer(item.url, frames);
-                            if(!saved) throw new Error(`buffer save failed: ${item.url}`);
-                            Movie._cache[item.url].persistent = true;
-                          }
-                        }
-                      }
-                    }catch(e){ failed++; console.warn('preload failed:', item.url, e); }
-                    done++;
-                    setLoadLabel(`Load ${done}/${total}`);
-                  }
-                };
-                await Promise.all(Array.from({length:Math.min(CONCURRENCY, total)}, worker));
-                if(failed) throw new Error(`${failed} video buffers failed to persist`);
+                setLoadLabel(`Cache 0/${total}`);
+                await Movie.cacheLibrary(movies, (_item, cacheDone, cacheTotal)=>{
+                  setLoadLabel(`Cache ${cacheDone}/${cacheTotal}`);
+                });
+                setLoadLabel(`Decode 0/${total}`);
+                await Movie.prewarmLibrary(movies, (_item, warmDone, warmTotal)=>{
+                  setLoadLabel(`Decode ${warmDone}/${warmTotal}`);
+                });
               }
             }
             idleLabel();
@@ -20414,6 +23434,7 @@ void mainImage(out vec4 o, in vec2 f){
 
     this.bindPostFx();
     this.bindCollapse();
+    this._bindLabelMarquee();
     this.bindOverlay();
     this.bindLayer();
     this.bindManga();
@@ -20430,6 +23451,8 @@ void mainImage(out vec4 o, in vec2 f){
     this.refreshPost();
     this._bindSliderResetOnDblclick();
     this._bindSliderMidiLearn();
+    this.refreshFxMidi();
+    this._bindEngPins();
     this._applyCapabilities();
 
     this.refreshSlot();
@@ -20461,25 +23484,296 @@ void mainImage(out vec4 o, in vec2 f){
     el.hidden = !empty;
   },
 
-  // 右クリック MIDI Learn: data-midi-key 付きスライダーを右クリック → 直後に動かした CC/Note を割当。
-  //   もう一度右クリックで解除。割当済みでも右クリック→つまみ操作で上書きできる。
+  // 長押し MIDI Learn: data-midi-key 付きのバー (スライダー) / ボタン (チェック・セレクト) を押したまま (350ms〜) つまみを回すと、その CC/Note を割り当てる。
+  //   離すと待ちを解除 (割り当てずに離せば何も変わらない)。割当済みでも上書きできる。押し始めに 6px 以上動かしたら通常のドラッグ
+  // 種類のボタン → その種類の量のつまみの MIDI キー (ボタンを長押ししながらつまみを回して Learn。MIDI._modeKnob)
+  _MODE_KNOB_BTN: { pxPollockType: t=>'*:__post__pollock~' + t, pxFbMode: t=>'*:__post__fb' + t[0].toUpperCase() + t.slice(1), pxGlitchTrailTypes: t=>'*:__post__glitchTrail~' + t },
   _bindSliderMidiLearn(){
     // #side 内のスライダー / チェックボックスを自動的に MIDI 割当可能にする (data-midi-key 付与)。
     this._midiAutoTag();
-    document.addEventListener('contextmenu', (e)=>{
-      if(!navigator.requestMIDIAccess) return;
-      const el = (e.target && e.target.closest) ? e.target.closest('input[data-midi-key]') : null;
-      if(!el || (el.type !== 'range' && el.type !== 'checkbox')) return;
-      e.preventDefault();
-      const key = el.dataset.midiKey;
-      if(MIDI.learn === key){ MIDI.learn = null; toast(I18n.t("MIDI Learn 解除")); return; }
-      MIDI.learn = key;
-      // ラベル: 近傍 <label> → 無ければキーから推定
-      const row = el.closest('.row');
-      const lb = row ? row.querySelector('label') : null;
-      const label = (lb ? lb.textContent.trim() : '') || MIDI._paramLabel(key.split(':')[1] || key);
-      toast('MIDI Learn → ' + label + (el.type === 'checkbox' ? I18n.t(": スイッチ/ボタンを操作") : I18n.t(": つまみを動かして")));
+    const HOLD_MS = 350;
+    let hold = null;   // { el, key, x, y, timer, armed }
+    const end = ()=>{
+      if(!hold) return;
+      clearTimeout(hold.timer);
+      const row = hold.el.closest('.row'); if(row) row.classList.remove('midi-learn');
+      if(MIDI.learn === hold.key) MIDI.learn = null;
+      // 長押しの後の click を止める見張りは、click が来なくても (要素の外で離した) 次のクリックを握りつぶさないよう、離した直後に外す
+      if(hold.clickBlock){ const f = hold.clickBlock; setTimeout(()=>document.removeEventListener('click', f, true), 0); }
+      hold = null;
+    };
+    document.addEventListener('pointerdown', (e)=>{
+      if(!navigator.requestMIDIAccess || e.button !== 0 || e.altKey) return;
+      let el = (e.target && e.target.closest) ? e.target.closest('[data-midi-key]') : null;
+      if(el && !(/^(range|checkbox|select-one)$/.test(el.type) || el.classList.contains('toggle-btns'))) el = null;
+      let btnKey = null;
+      if(el && el.classList.contains('toggle-btns') && !this._MODE_KNOB_BTN[el.id]){   // 種類のボタン列: 押したボタンだけを割り当てる (ブラシなど。押すとそのボタンを押す = 点灯中はもう一度でオフ)
+        const ib = e.target.closest('button[data-type]');
+        const k = ib && el.contains(ib) ? MIDI.buttonKey(ib) : null;
+        if(k){ btnKey = k; el = ib; }
+      }
+      if(!el){   // ふつうのボタン (data-midi-key の無い <button>): MIDI のボタンを押すとそのボタンを押す (2026-12-01 永良さん指定)
+        const b = (e.target && e.target.closest) ? e.target.closest('button') : null;
+        btnKey = b ? MIDI.buttonKey(b) : null;
+        if(!btnKey) return;
+        el = b;
+      }
+      end();
+      const pkBtn = (!btnKey && this._MODE_KNOB_BTN[el.id]) ? e.target.closest('button[data-type]') : null;   // 種類のボタン = その種類の量のつまみ
+      const key = btnKey || (pkBtn ? this._MODE_KNOB_BTN[el.id](pkBtn.dataset.type) : el.dataset.midiKey);
+      hold = { el, key, x:e.clientX, y:e.clientY, armed:false };
+      hold.timer = setTimeout(()=>{
+        if(!hold || hold.el !== el) return;
+        hold.armed = true;
+        MIDI.learn = key;
+        const row = el.closest('.row'); if(row) row.classList.add('midi-learn');
+        const lb = row ? row.querySelector('label') : null;
+        const label = btnKey ? ((el.textContent || '').trim() || el.title || el.id) : pkBtn ? MIDI._paramLabel(key.split(':')[1]) : (lb ? lb.textContent.trim() : '') || MIDI._paramLabel(key.split(':')[1] || key);
+        toast('MIDI Learn → ' + label + ((el.type === 'checkbox' || btnKey) ? I18n.t(": 押したままスイッチ/ボタンを操作") : I18n.t(": 押したままつまみを回して")));
+        // 長押しの後の click でチェックが切り替わらないように / 種類のボタンが選ばれないように
+        if(btnKey){
+          hold.clickBlock = ev=>{ if(el.contains(ev.target)){ ev.preventDefault(); ev.stopImmediatePropagation(); } };
+          document.addEventListener('click', hold.clickBlock, true);
+        }else if(el.type === 'checkbox'){
+          hold.clickBlock = ev=>{ if(ev.target === el) ev.preventDefault(); };
+          document.addEventListener('click', hold.clickBlock, true);
+        }else if(el.classList.contains('toggle-btns')){
+          hold.clickBlock = ev=>{ if(el.contains(ev.target)){ ev.preventDefault(); ev.stopPropagation(); } };
+          document.addEventListener('click', hold.clickBlock, true);
+        }
+      }, HOLD_MS);
+    }, true);
+    document.addEventListener('pointermove', (e)=>{
+      if(hold && !hold.armed && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 6) end();   // 押し始めに動かした = 通常のドラッグ
+    }, true);
+    document.addEventListener('pointerup', end, true);
+    document.addEventListener('pointercancel', end, true);
+    window.addEventListener('blur', end);
+  },
+
+  // FX の各行の右端に MIDI ボタン (Shader Params と同じ)。割り当て済みは CC / Note の番号、クリックで解除 / 未割り当てはクリックで Learn。
+  //   行の主役 = data-midi-key 付きのスライダー (無ければチェック / セレクト)。キーの無い行には空きを置いて右端を揃える
+  refreshFxMidi(){
+    if(this._deferPanelRefresh('refreshFxMidi', 'post')) return;
+    const pane = document.querySelector('.pane[data-pane="post"]');
+    if(!pane || typeof MIDI === 'undefined') return;
+    pane.querySelectorAll('.section .row').forEach(row=>{
+      const el = row.querySelector('input[type=range][data-midi-key]') || row.querySelector('[data-midi-key]');
+      let b = row.lastElementChild && row.lastElementChild.classList.contains('midi') ? row.lastElementChild : null;
+      if(!b){
+        b = document.createElement('div'); b.className = 'midi';
+        b.addEventListener('click', ()=>{
+          const key = b.dataset.key; if(!key) return;
+          if(MIDI.map[key]){ delete MIDI.map[key]; MIDI.saveMap(); this.refreshFxMidi(); return; }
+          MIDI.learn = key; this.refreshFxMidi();
+          const lb = row.querySelector('label');
+          toast(I18n.t("MIDI Learn → {0}: CCを動かして", {0: lb ? lb.textContent.trim() : key}));
+        });
+        row.appendChild(b);
+      }
+      const key = el ? el.dataset.midiKey : '';
+      b.dataset.key = key;
+      b.classList.toggle('sp', !key);
+      if(!key){ b.textContent = ''; return; }
+      const m = MIDI.map[key], learning = MIDI.learn === key;
+      b.classList.toggle('learn', learning);
+      b.classList.toggle('on', !!m && !learning);
+      b.textContent = learning ? '…' : m ? ((m.type === 'note' ? 'N' : 'CC') + m.cc) : 'MIDI';
+      b.title = m ? `${m.type === 'note' ? 'Note' : 'CC'} ${m.cc}${m.ch != null ? ' (ch' + (m.ch + 1) + ')' : ''}: ` + I18n.t("クリックで解除") : 'MIDI Learn';
     });
+    for(const id in this._MODE_KNOB_BTN) pane.querySelectorAll('#' + id + ' button[data-type]').forEach(b=>{   // 種類ごとのつまみの番号
+      const m = MIDI.map[this._MODE_KNOB_BTN[id](b.dataset.type)];
+      b.title = m ? (m.type === 'note' ? 'Note ' : 'CC ') + m.cc : '';
+    });
+  },
+
+  // 行の最初の部品の id (Params のエンジンの欄のピンのキーにも使う)
+  _fxRowKey(row){
+    const el = row.querySelector('input[id]:not(.par-pin), select[id], .toggle-btns[id]');
+    return el ? el.id : '';
+  },
+  // 1 行に収まらない行のラベルは、ホバーの間だけ字を横に流して全文を見せる (マーキー)。
+  //   ラベルの字 (テキストノード) を初回のホバーで .lab-mq に包み、流す距離を --mq に入れる。ピン・› はラベルの左右の余白にあるので流れない
+  _bindLabelMarquee(){
+    const side = document.getElementById('side');
+    if(!side) return;
+    let cur = null;
+    const stop = ()=>{ if(cur){ cur.classList.remove('mq-on'); cur = null; } };
+    side.addEventListener('mouseover', e=>{
+      const l = e.target.closest && e.target.closest('.row > label, .par > label');
+      let span = l && l.querySelector(':scope > .lab-mq');
+      if(span && span === cur) return;
+      stop();
+      if(!l || getComputedStyle(l).overflow !== 'hidden') return;
+      if(!span){
+        if(l.scrollWidth <= l.clientWidth + 1) return;
+        const texts = [...l.childNodes].filter(n => n.nodeType === 3 && n.textContent.trim());
+        if(!texts.length || [...l.children].some(c => !c.matches('.par-pin, .fold-tog'))) return;   // 字のほかに中身のあるラベルは包まない
+        span = document.createElement('span'); span.className = 'lab-mq';
+        texts.forEach(n => span.appendChild(n));
+        l.appendChild(span); l.classList.add('has-mq');
+        if(!l.title) l.title = span.textContent.trim();
+      }
+      const d = span.scrollWidth - span.clientWidth;
+      if(d <= 1) return;
+      span.style.setProperty('--mq', -d + 'px');
+      span.style.setProperty('--mq-t', Math.max(1.6, d / 30 + 1.2).toFixed(2) + 's');
+      span.classList.add('mq-on'); cur = span;
+    });
+    side.addEventListener('mouseleave', stop);
+  },
+  // 行のラベルの左にピンのチェックボックスを置く (あれば状態だけ直す)
+  _pinBox(row, checked, title, onChange){
+    const lab = row.querySelector(':scope > label');
+    if(!lab) return;
+    let pin = lab.querySelector(':scope > .par-pin');
+    if(!pin){
+      pin = document.createElement('input'); pin.type = 'checkbox'; pin.className = 'par-pin';
+      pin.dataset.norand = '1'; pin.dataset.noMidi = '1';
+      for(const ev of ['click', 'input', 'change']) pin.addEventListener(ev, e=>e.stopPropagation());   // 欄の振り分け・仮置きに流さない
+      pin.addEventListener('change', ()=>pin._onPin(pin.checked));
+      lab.prepend(pin);
+      if(!lab.htmlFor) lab.addEventListener('click', e=>{ if(e.target !== pin) e.preventDefault(); });   // ラベルの文字のクリックではピンを切り替えない
+      row.classList.add('has-pin');
+    }
+    pin._onPin = onChange;
+    pin.checked = checked;
+    I18n.bind(pin, checked ? "ピンを外す" : title, "title");
+  },
+  // 写しを作って root に置く。写しの操作は元の部品へ流し、[元, 写し] を pairs に積む
+  _pinClone(row, root, pairs, unpin, sync){
+    const clone = row.cloneNode(true);
+    const os = [row, ...row.querySelectorAll('*')], cs = [clone, ...clone.querySelectorAll('*')];
+    cs.forEach((c, i)=>{
+      const o = os[i];
+      c.removeAttribute('id'); c.removeAttribute('for');
+      c._pinOrigin = o;   // 直入力・ダブルクリックのリセットは元の部品で行う (換算・刻み・保存デフォルトは元が持つ)
+      if(c.dataset){ delete c.dataset.midiKey; delete c.dataset.subOf; delete c.dataset.toneType; c.dataset.noMidi = '1'; }
+      if(c.classList.contains('par-pin')){
+        c.checked = true;
+        c.addEventListener('change', unpin);
+        return;
+      }
+      if(c.classList.contains('fold-tog')) return;
+      if(c.classList.contains('midi') && c.parentNode === clone){   // MIDI ボタンは写さず、列の幅だけ空けてバーの右端を元の行と揃える
+        c.className = 'midi sp'; c.textContent = ''; c.removeAttribute('title'); c.removeAttribute('data-key');
+        return;
+      }
+      if(c.tagName === 'LABEL'){
+        c.addEventListener('click', e=>{ if(!e.target.classList.contains('par-pin')) e.preventDefault(); });
+      }
+      if(c.tagName === 'INPUT' || c.tagName === 'SELECT'){
+        const fwd = (type)=>{
+          if(c.type === 'checkbox') o.checked = c.checked; else o.value = c.value;
+          o.dispatchEvent(new Event(type, { bubbles:true }));
+          sync();
+        };
+        c.addEventListener('input', ()=>fwd('input'));
+        c.addEventListener('change', ()=>fwd('change'));
+        c.addEventListener('pointerdown', ()=>{ c._drag = true; });
+        c.addEventListener('pointerup', ()=>{ c._drag = false; });
+        c.addEventListener('blur', ()=>{ c._drag = false; });
+      } else if(c.tagName === 'BUTTON'){
+        c.addEventListener('click', e=>{ e.preventDefault(); o.click(); sync(); });
+      }
+      pairs.push([o, c]);
+    });
+    clone.querySelectorAll('.fold-tog').forEach(el => el.remove());   // 写しに › は出さない (詳細行は写しに無い)
+    root.appendChild(clone);
+  },
+  // 写しの値・表示を元の行から写し直す。元の行が作り直されていたら rebuild
+  _syncPinPairs(pairs, rebuild){
+    for(const [o, c] of pairs || []){
+      if(!o.isConnected){ rebuild(); return; }
+      const cn = o.className.replace(/\bfold-hidden\b/, '').trim();   // 元の行が畳まれていても写しは出す
+      if(c.className !== cn) c.className = cn;
+      if(c.style.cssText !== o.style.cssText) c.style.cssText = o.style.cssText;
+      const ap = o.getAttribute('aria-pressed');
+      if(ap !== c.getAttribute('aria-pressed')){ if(ap == null) c.removeAttribute('aria-pressed'); else c.setAttribute('aria-pressed', ap); }
+      if(c.tagName === 'INPUT' || c.tagName === 'SELECT'){
+        if(c.disabled !== o.disabled) c.disabled = o.disabled;
+        if(c.type === 'range'){ for(const k of ['min', 'max', 'step']) if(c[k] !== o[k]) c[k] = o[k]; c._vjStepTidy = c.step; }   // 刻みは元と同じ (写しで整え直さない)
+        if(c._drag) continue;
+        if(c.type === 'checkbox'){ if(c.checked !== o.checked) c.checked = o.checked; }
+        else if(c.value !== o.value) c.value = o.value;
+      } else if(!c.firstElementChild && c.textContent !== o.textContent) c.textContent = o.textContent;
+    }
+  },
+  // 写しが全部隠れている (Tone の種類別の行など) ときは Pinned 欄ごと隠す
+  _pinSecShow(sec, root){
+    if(!sec || !root) return;
+    const show = [...root.children].some(c => c.style.display !== 'none');
+    sec.style.display = show ? '' : 'none';
+  },
+  // Params のエンジンの欄 (IMAGE / SYM TYPE など .section.<kind>-mode) のピン: 入れた行を Params の Pinned 欄 (#pinnedEng) へ写す。
+  //   保存 = App.paramPins() の 'mode:<欄の class>' (欄ごと、全端末共通)。欄はエンジンの UI が作り直すので、Params の中の行の増減を見て付け直す
+  _engPinKey(sec){ const c = [...sec.classList].find(c => /-mode$/.test(c)); return c ? 'mode:' + c : ''; },
+  _engRowKey(row){
+    if(row.dataset.pkey) return row.dataset.pkey;
+    const id = this._fxRowKey(row);
+    if(id) return id;
+    if(!row.querySelector('input:not(.par-pin), select, .toggle-btns')) return '';   // 値を持たない行 (ボタンだけ) にはピンを付けない
+    const lab = row.querySelector(':scope > label');
+    const t = lab ? [...lab.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim() : '';
+    return t ? 'label:' + t : '';   // id も data-pkey も無い行 (3D Mode など) はラベルの名前で
+  },
+  _engRows(sec){ return [...sec.querySelectorAll('.row')].filter(r => r.closest('.section') === sec); },
+  refreshEngPins(){
+    if(this._deferPanelRefresh('refreshEngPins', 'mix')) return;
+    const pane = document.querySelector('.pane[data-pane="mix"]');
+    if(!pane) return;
+    const all = App.paramPins();
+    pane.querySelectorAll('.section[class*="-mode"]').forEach(sec=>{
+      const sk = this._engPinKey(sec);
+      if(!sk) return;
+      const pins = new Set(all[sk] || []);
+      for(const row of this._engRows(sec)){
+        const key = this._engRowKey(row);
+        if(key) this._pinBox(row, pins.has(key), "ピン留め (Pinned 欄に表示)", on=>this._setEngPin(sk, key, on));
+      }
+    });
+    this._buildEngPins();
+  },
+  _setEngPin(sk, key, on){
+    const list = (App.paramPins()[sk] || []).filter(k => k !== key);
+    if(on) list.push(key);
+    App.setParamPins(sk, list);
+    this.refreshEngPins();
+  },
+  _buildEngPins(){
+    const root = $('#pinnedEng'), sec = $('#pinnedEngSec'), pane = document.querySelector('.pane[data-pane="mix"]');
+    if(!root || !sec || !pane) return;
+    root.innerHTML = '';
+    this._engPinPairs = [];
+    const all = App.paramPins();
+    pane.querySelectorAll('.section[class*="-mode"]').forEach(s=>{
+      if(s.style.display === 'none') return;   // いま出ているエンジンの欄だけ
+      const pins = new Set(all[this._engPinKey(s)] || []);
+      if(!pins.size) return;
+      for(const row of this._engRows(s)){
+        const key = this._engRowKey(row);
+        if(key && pins.has(key)) this._pinClone(row, root, this._engPinPairs, ()=>this._setEngPin(this._engPinKey(s), key, false), ()=>this._syncEngPins());
+      }
+    });
+    this._syncEngPins();
+    if(!this._engPinTimer) this._engPinTimer = setInterval(()=>{ if(this._engPinPairs.length && pane.offsetParent) this._syncEngPins(); }, 200);
+  },
+  _syncEngPins(){ this._syncPinPairs(this._engPinPairs, ()=>this._buildEngPins()); this._pinSecShow($('#pinnedEngSec'), $('#pinnedEng')); },
+  // エンジンの欄の作り直し・表示の切り替えを見てピンを付け直す (値の表示の書き換えでは動かない)
+  _bindEngPins(){
+    const pane = document.querySelector('.pane[data-pane="mix"]'), psec = $('#pinnedEngSec');
+    if(!pane || pane._engPinObs) return;
+    let t = 0;
+    const kick = ()=>{ if(!t) t = setTimeout(()=>{ t = 0; this.refreshEngPins(); }, 60); };
+    pane._engPinObs = new MutationObserver(ms=>{
+      for(const m of ms){
+        if(psec && psec.contains(m.target)) continue;
+        if(m.type === 'attributes'){ if(m.target.classList && m.target.classList.contains('section')){ kick(); return; } continue; }
+        if([...m.addedNodes, ...m.removedNodes].some(n => n.nodeType === 1 && !n.classList.contains('par-pin'))){ kick(); return; }
+      }
+    });
+    pane._engPinObs.observe(pane, { childList:true, subtree:true, attributes:true, attributeFilter:['style'] });
+    this.refreshEngPins();
   },
 
   // #side 配下の range / checkbox に data-midi-key を自動付与する (mode エンジン param・トグルを一括対応)。
@@ -20489,16 +23783,19 @@ void mainImage(out vec4 o, in vec2 f){
     const side = document.getElementById('side');
     if(!side || side._midiTagObs) return;
     const tag = (el)=>{
-      if(!el || el.dataset.midiKey || el.dataset.noMidi) return;
-      if(el.type !== 'range' && el.type !== 'checkbox') return;
+      if(!el || el.dataset.midiKey || el.dataset.noMidi || el.classList.contains('par-pin')) return;
+      const choice = el.tagName === 'SELECT' || (el.classList.contains('toggle-btns') && el.querySelectorAll(':scope > button').length > 1);
+      if(el.type !== 'range' && el.type !== 'checkbox' && !choice) return;
       if(el.closest('#settingsPane')) return;   // 設定パネル (UI 設定 / 他パネルのミラー) は MIDI 割当の対象外
       // 左のラベル文字列をキーに使う (dom~id~pxAGain のような機械的表記を避ける)。
       const row = el.closest('.row') || el.parentElement;
       const lb = row ? row.querySelector('label') : null;
-      let label = (lb ? lb.textContent.trim() : '').replace(/^[·・\s]+/, '').trim();
+      let label = ((choice && el.getAttribute('aria-label')) || (lb ? lb.textContent.trim() : '')).replace(/^[·・\s]+/, '').trim();
       if(!label){ const ti = el.getAttribute('title'); if(ti) label = ti.split(/[。\n(（]/)[0].trim(); }
       let key;
-      if(el.id){
+      if(choice && el.id){
+        key = '*:dom~' + el.id + '~' + (label || el.id).replace(/\s+/g, '_');   // Type / Mode など同じラベルの欄があるので id を含める
+      } else if(el.id){
         // 静的要素(id あり)は一意なのでラベルのみ。ラベルが無ければ id。
         key = '*:dom~' + (label || el.id).replace(/\s+/g, '_');
       } else {
@@ -20509,11 +23806,29 @@ void mainImage(out vec4 o, in vec2 f){
       }
       el.dataset.midiKey = key;
     };
-    const scan = ()=>{ side.querySelectorAll('input[type=range], input[type=checkbox]').forEach(tag); };
-    const obs = new MutationObserver(()=>scan());
+    const controls = 'input[type=range], input[type=checkbox], select, .toggle-btns';
+    const scan = root=>{
+      if(root.matches(controls)) tag(root);
+      if(root.childElementCount) root.querySelectorAll(controls).forEach(tag);
+    };
+    const obs = new MutationObserver(records=>{
+      for(const m of records){
+        // ボタンやラベルを後から足して完成する行も拾う。数値表示の更新では一覧を走査しない。
+        if(m.target.matches('.toggle-btns')) tag(m.target);
+        if(m.target.closest('label')){
+          const row = m.target.closest('.row');
+          if(row) row.querySelectorAll(controls).forEach(tag);
+        }
+        for(const n of m.addedNodes){
+          if(n.nodeType !== 1 || !side.contains(n)) continue;
+          const row = n.matches('label') && n.closest('.row');
+          scan(row || n);
+        }
+      }
+    });
     obs.observe(side, {childList:true, subtree:true});
     side._midiTagObs = obs;
-    scan();
+    side.querySelectorAll(controls).forEach(tag);
   },
 
   // 全 range/number 入力で「ダブルクリック → デフォルト値復帰」
@@ -20567,10 +23882,33 @@ void mainImage(out vec4 o, in vec2 f){
       }, true);
       document.addEventListener('pointerup', e=>{ if(e.target && downVal.has(e.target)) downVal.delete(e.target); }, true);
     }
+    // スライダーの刻みを 0.05 / 0.5 / 5 にそろえる (端数を出さない)。触った時点で決める = 動的に作る欄 (Shader Params・各エンジン・IMAGON) にも効く。
+    //   範囲が 20 刻み以上になるいちばん粗い刻み (0..1 = 0.05、0..10 = 0.5、0..100 = 5 (表示 0.05 刻み))。
+    //   整数の刻み (個数・拍の番号など)・拍の 1/4 刻み・data-step-fixed を付けた欄 (Hue Shift = 9° 刻みになるため)・非線形の換算を持つ欄・範囲の狭い細かい欄 (0.05 で 10 刻み未満) は元の刻みのまま
+    { const tidy = el=>{
+        if(!el || el.tagName !== 'INPUT' || el.type !== 'range' || el._vjStepTidy === el.step) return;
+        const s0 = el.step === 'any' ? 0 : +el.step || 1, mn = el.min === '' ? 0 : +el.min, mx = el.max === '' ? 100 : +el.max, span = mx - mn;
+        const fixed = (s0 >= 1 && Number.isInteger(s0)) || s0 === 0.25 || el.hasAttribute('data-step-fixed') || el._paramFromSlider || (el._paramToSlider && !el._paramNorm);
+        const on = c=>Math.abs(mn / c - Math.round(mn / c)) < 1e-6;
+        const pick = fixed ? 0 : [5, 0.5, 0.05].find(c=>span / c >= 20 && on(c)) || (span / 0.05 >= 10 && on(0.05) ? 0.05 : 0);
+        if(pick) el.step = String(pick);
+        el._vjStepTidy = el.step;
+      };
+      // 触った瞬間 (pointerdown) に step を書き換えると、スマホではスライダーのドラッグが切れる。パネルに出た時点で先にそろえる
+      const side = document.getElementById('side');
+      if(side){
+        const scan = ()=>side.querySelectorAll('input[type=range]').forEach(tidy);
+        new MutationObserver(ms=>{ if(ms.some(m=>[...m.addedNodes].some(n=>n.nodeType === 1))) scan(); }).observe(side, {childList:true, subtree:true});   // 値の表示の書き換え (文字だけ) では回さない
+        scan();
+      }
+      for(const ev of ['focusin', 'wheel', 'keydown']) document.addEventListener(ev, e=>tidy(e.target), {capture:true, passive:true});
+      document.addEventListener('pointerdown', e=>{ if(e.pointerType !== 'touch') tidy(e.target); }, {capture:true, passive:true});
+    }
     // グローバル dblclick リスナ (動的生成にも有効)
     document.addEventListener('dblclick', e=>{
-      const el = e.target;
+      let el = e.target;
       if(!el || el.tagName !== 'INPUT') return;
+      el = el._pinOrigin || el;   // Pinned の写しは元の部品で戻す
       if(el.type !== 'range' && el.type !== 'number' && el.type !== 'color') return;
       // 戻り先: 「デフォルト保存」した値 → 無ければ初期値
       const store = UI._loadCtlDefaults();
@@ -20592,26 +23930,40 @@ void mainImage(out vec4 o, in vec2 f){
     //   範囲外の入力は min/max へクランプ (= 一番近い有効値)。Enter 確定 / Esc 取消。
     document.addEventListener('dblclick', e=>{
       const val = e.target.closest ? e.target.closest('.val') : null;
-      if(!val || val.querySelector('input')) return;
+      if(!val || val._vjEditing) return;
       const row = val.parentElement;
-      const r = row ? row.querySelector('input[type=range]') : null;
+      let r = row ? row.querySelector('input[type=range]') : null;
+      if(r) r = r._pinOrigin || r;   // Pinned の写しは元の部品に入力する
       if(!r || r.disabled) return;
       const prev = val.textContent;
-      const inp = document.createElement('input');
+      const inp = document.createElement('input'); inp.className = 'valEdit';
       inp.type = 'text';
-      inp.value = String(r._paramDisplay ? r._paramDisplay() : ParamValues.read(r));
-      inp.style.cssText = 'width:100%;box-sizing:border-box;background:var(--surface);color:inherit;border:1px solid var(--acc);border-radius:var(--radius);font:inherit;text-align:right;padding:0 2px;outline:none';
-      val.textContent = '';
-      val.appendChild(inp);
+      const raw = r._paramDisplay ? r._paramDisplay() : ParamValues.read(r);
+      // 表示が内部値の 1/100 の行 (pct / mul / aspect) は、表示と同じ値で入力させて確定時に ×100 する
+      const shown = parseFloat(String(prev).replace(/\(.*$/, '').replace(/[^0-9.\-]/g, ''));
+      const scale = r._paramShowScale ? r._paramShowScale : !r._paramToSlider && Math.abs(raw) >= 1 && isFinite(shown) && Math.abs(shown*100 - raw) <= Math.max(0.6, Math.abs(raw)*0.005) && Math.abs(shown - raw) > 0.5 ? 100 : 1;
+      inp.value = String(Math.round(raw / scale * 1e4) / 1e4);
+      // 入力欄は .val の中でなく body に置いて .val の上に重ねる (音・フェード・MIDI が .val の表示を書き換えても欄が消えない = フォーカスが外れない)
+      const cs = getComputedStyle(val);
+      inp.style.cssText = 'position:fixed;z-index:10000;box-sizing:border-box;background:var(--surface);color:' + cs.color + ';border:1px solid var(--acc);border-radius:var(--radius);font:' + cs.font + ';text-align:right;padding:0 2px;outline:none';
+      const place = ()=>{ const b = val.getBoundingClientRect(); Object.assign(inp.style, { left:b.left + 'px', top:b.top + 'px', width:Math.max(48, b.width) + 'px', height:Math.max(18, b.height) + 'px' }); };
+      place();
+      val._vjEditing = true;
+      document.body.appendChild(inp);
+      const side = document.getElementById('side');
+      if(side) side.addEventListener('scroll', place, true);
       inp.focus(); inp.select();
       let done = false;
       const finish = (commit)=>{
         if(done) return; done = true;
         const txt = inp.value;
-        val.textContent = prev;                     // 確定時は下の input イベントで正式表示に上書きされる
+        val._vjEditing = false;
+        if(side) side.removeEventListener('scroll', place, true);
+        inp.remove();
         if(!commit) return;
         let v = parseFloat(String(txt).replace(',', '.'));
         if(!isFinite(v)) return;                    // 数値でなければ元のまま
+        v *= scale;
         const lo = r._paramSpec ? r._paramSpec.min : parseFloat(r.min), hi = r._paramSpec ? r._paramSpec.max : parseFloat(r.max);
         if(isFinite(lo) && v < lo) v = lo;          // 範囲外は一番近い有効値へ
         if(isFinite(hi) && v > hi) v = hi;
@@ -20651,11 +24003,24 @@ void mainImage(out vec4 o, in vec2 f){
         const kind = b.dataset.kind;
         const defaultScope = b.closest('.section');
         if(b.classList.contains('randDefBtn') && kind === 'overlay' && UI._overlayRandomize){ UI._overlayRandomize(); return; }
-        if(b.classList.contains('randDefBtn') && kind === 'imgconstruct'){ ImageConstruct.randomLook(); App._undoSchedule(); return; }
+        if(b.classList.contains('randDefBtn') && kind === 'imgconstruct'){ ImageConstruct.randomize(); App._undoSchedule(); return; }
         if(b.classList.contains('randDefBtn') && kind === 'textdeform'){ UI.tdLookRandom(); return; }   // Type Deformer は Look を引き直す
+        if(kind && kind.indexOf('sparam:') === 0){   // Shader Params の @group の見出し: そのブロックの値だけ
+          const group = kind.slice(7);
+          if(b.classList.contains('randDefBtn')) UI.randomizeShaderGroup(group);
+          else if(b.classList.contains('resetDefBtn')) App.clearShaderParamDefaults(App.activeSlot, group);
+          else App.saveShaderParamDefaults(App.activeSlot, group);
+          return;
+        }
         if(b.classList.contains('randDefBtn')){ UI.randomizeSection(defaultScope, kind); return; }
         if(b.classList.contains('resetDefBtn')){
-          if(kind === 'overlay'){
+          if(kind && kind.indexOf('overlay:') === 0){   // IMAGON の欄: その欄の値だけ、いまのブラシの保存値へ
+            const m = Overlay.resetBlockDefault(Overlay.BLOCKS[kind.slice(8)] || []);
+            UI.refreshOverlay();
+            if(typeof MIDI !== 'undefined') (MIDI.syncLeds ? MIDI.syncLeds() : MIDI.refreshLeds());
+            toast(I18n.t("デフォルトをリセット: overlay (") + m + ')');
+          }
+          else if(kind === 'overlay'){
             const m = Overlay.resetModeDefault();
             UI.refreshOverlay();
             Overlay.clear();
@@ -20665,7 +24030,6 @@ void mainImage(out vec4 o, in vec2 f){
           else if(kind === 'ugomekiMd') UI.resetUgomekiMdDefault();
           else if(kind === 'spacetypeMd') UI.resetSpaceTypeMdDefault();
           else if(kind === 'slicerImg') UI.resetSlicerImgDefault();
-          else if(kind === 'inkBleed'){ App.applyInkBleedDefault(); UI.refreshPost(); }
           else if(kind === 'mix') App.resetMixDefault();
           else if(kind === 'transition') App.resetTransDefault();
           else if(kind === 'audioTransport') App.resetAudioTransportDefault();
@@ -20674,10 +24038,11 @@ void mainImage(out vec4 o, in vec2 f){
           else if(kind === 'fb') App.resetFbDefault();
           else if(kind && kind.indexOf('post:') === 0) App.resetPostGroupDefault(kind.slice(5));
           else if(kind === 'sparam') App.clearShaderParamDefaults(App.activeSlot);
-          else if(kind === 'image') UI.resetImageDefault();
+          else if(kind === 'image') UI.resetImageHeader();
           else if(kind && kind.indexOf('glitchtype:') === 0) UI.resetGlitchTypeBlock(kind.slice(11));   // Glitch Type はブロックの値だけ戻す
           else if(kind && kind.indexOf('tdlook:') === 0) UI.tdResetLookBlock(defaultScope);   // TD の Look の中身の欄は Look の値へ
           else if(kind && kind.indexOf('tdblock:') === 0){ App.resetEngineBlockDefault('textdeform', UI._tdBlockKeys(defaultScope), kind.slice(8)); TextDeform.applyP(); UI.refreshTextDeform(); UI.refreshTextDeformSurface && UI.refreshTextDeformSurface(); }
+          else if(kind && kind.indexOf('block:image:') === 0) UI.resetImageHeader(UI._blockKeys(defaultScope));   // IMAGE のブロックはその項目だけ全体の保存値へ
           else if(kind && kind.indexOf('block:') === 0){ const [, ek, ...t] = kind.split(':'); App.resetEngineBlockDefault(ek, UI._blockKeys(defaultScope), t.join(':')); UI.refreshAll && UI.refreshAll(); }   // 欄のブロックはその値だけ戻す
           else App.resetEngineDefault(kind);
           return;
@@ -20687,22 +24052,24 @@ void mainImage(out vec4 o, in vec2 f){
         { const sec = defaultScope;
           if(sec) sec.querySelectorAll('input[type=range]').forEach(el=>{ el.dataset.defval = el.value; }); }
         if(kind === 'overlay'){ Object.assign(Overlay.P, App.paramValues('overlay', Overlay.P)); const m = Overlay.saveModeDefault(); toast(I18n.t("デフォルト保存: IMAGON (")+m+')'); }
+        else if(kind && kind.indexOf('overlay:') === 0){ Object.assign(Overlay.P, App.paramValues('overlay', Overlay.P)); const m = Overlay.saveBlockDefault(Overlay.BLOCKS[kind.slice(8)] || []); toast(I18n.t("デフォルト保存: IMAGON (")+m+')'); }   // IMAGON の欄はその値だけ
         else if(kind === 'ugomekiMd') UI.saveUgomekiMdDefault();
         else if(kind === 'spacetypeMd') UI.saveSpaceTypeMdDefault();
         else if(kind === 'slicerImg') UI.saveSlicerImgDefault();
-        else if(kind === 'inkBleed') App.saveInkBleedDefault();
         else if(kind === 'mix') App.saveMixDefault();
+        else if(kind === 'video:all') App.saveEngineDefault('video', true);   // Movie の Save All = 全体 (どの動画にも共通) の保存値
         else if(kind === 'transition') App.saveTransDefault();
         else if(kind === 'audioTransport') App.saveAudioTransportDefault();
         else if(kind === 'motion') App.saveMotionDefault();
         else if(kind === 'audioDetect') App.saveAudioDetectDefault();
         else if(kind === 'fb') App.saveFbDefault();
         else if(kind && kind.indexOf('post:') === 0) App.savePostGroupDefault(kind.slice(5));
-        else if(kind && kind.indexOf('glitchtype:') === 0) App.saveEngineDefault('glitchtype');   // ブロックの Save も Glitch Type 全体を保存
+        else if(kind && kind.indexOf('glitchtype:') === 0) App.saveEngineBlockDefault('glitchtype', GlitchType.BLOCKS[kind.slice(11)] || [], kind.slice(11));   // Glitch Type の欄はその値だけ保存
         else if(kind && kind.indexOf('tdblock:') === 0) App.saveEngineBlockDefault('textdeform', UI._tdBlockKeys(defaultScope), kind.slice(8));   // TD の欄はその値だけ保存
+        else if(kind && kind.indexOf('block:image:') === 0) UI.saveImageHeader(UI._blockKeys(defaultScope));   // IMAGE のブロックはその項目だけ全体の保存値へ
         else if(kind && kind.indexOf('block:') === 0){ const [, ek, ...t] = kind.split(':'); App.saveEngineBlockDefault(ek, UI._blockKeys(defaultScope), t.join(':')); }   // 欄のブロックはその値だけ保存
         else if(kind === 'sparam') App.saveShaderParamDefaults(App.activeSlot);
-        else if(kind === 'image') UI.saveImageDefault();
+        else if(kind === 'image') UI.saveImageHeader();
         else App.saveEngineDefault(kind);
       }, true);
     }
@@ -20724,21 +24091,30 @@ void mainImage(out vec4 o, in vec2 f){
       });
       // ブラシはプルダウンではなくトグルボタンで選ぶ (FB の Mode と同じ見た目)。選択の本体は隠したプルダウン (change で従来の処理が走る)。
       //   ボタンは IMAGON の ON / OFF も兼ねる: ブラシを押すと ON、点灯中のブラシをもう一度押すと OFF (全部消灯)。
-      //   VJ Legacy (Curve / Swoosh) は古いプリセット用でボタンには出さない
+      //   VJ Legacy (Curve / Swoosh) は古いプリセット用でボタンには出さない。Erase もボタンには出さない (古いプリセット・MIDI 用にプルダウンには残す)。
+      //   最後のボタン Random = ほかのブラシからランダムに 1 つ選んで ON (押すたびに選び直す)
       const bx = document.createElement('div');
       bx.id = 'ovBrushBtns'; bx.className = 'toggle-btns wrap';
       for(const op of br.querySelectorAll(':scope > option')){
+        if(op.value === 'erase') continue;
         const b = document.createElement('button'); b.type = 'button'; b.dataset.type = op.value; b.textContent = op.textContent;
         bx.appendChild(b);
       }
+      { const b = document.createElement('button'); b.type = 'button'; b.dataset.type = '@random'; b.textContent = 'Random';
+        I18n.bind(b, "ほかのブラシからランダムに 1 つ選ぶ (押すたびに選び直す)", "title"); bx.appendChild(b); }
       br.style.display = 'none';
       br.parentNode.insertBefore(bx, br);
-      UI._syncOvBrushBtns = ()=>{ for(const b of bx.children) b.setAttribute('aria-pressed', (O.enabled && b.dataset.type === br.value) ? 'true' : 'false'); };
+      UI._syncOvBrushBtns = ()=>{ for(const b of bx.children) b.setAttribute('aria-pressed', (O.enabled && (b.dataset.type === '@random' ? Overlay.brushRandom : (!Overlay.brushRandom && b.dataset.type === br.value))) ? 'true' : 'false'); };
       bx.addEventListener('click', (e)=>{
         const b = e.target.closest('button[data-type]'); if(!b) return;
-        if(O.enabled && br.value === b.dataset.type){
+        if(b.dataset.type === '@random'){
+          // Random = 1 描画ごとにブラシを引き直す。点灯中にもう一度押すと OFF
+          if(O.enabled && Overlay.brushRandom){ Overlay.brushRandom = false; O.enabled = false; Overlay.clear(); }
+          else { Overlay.brushRandom = true; O.enabled = true; }
+        } else if(O.enabled && !Overlay.brushRandom && br.value === b.dataset.type){
           O.enabled = false; Overlay.clear();                   // 点灯中をもう一度 = OFF
         } else {
+          Overlay.brushRandom = false;
           if(br.value !== b.dataset.type){ br.value = b.dataset.type; br.dispatchEvent(new Event('change')); }
           O.enabled = true;
         }
@@ -20818,7 +24194,7 @@ void mainImage(out vec4 o, in vec2 f){
 
     // range スライダー (Post と同じヘルパー)。BRUSH_KEYS の場合は brushParams にも保存
     const brushKeySet = new Set(Overlay.BRUSH_KEYS || []);
-    const slid = (id, key, format, valId)=>{
+    const slid = (id, key, format, valId)=>{ format = ParamValues.fmtFor(id, format);
       const el = $('#'+id); const val = $('#'+(valId||(id+'Val')));
       if(!el) return;
       // O[key] 未定義(古い保存状態にキーが無い等)なら HTML の初期値で補完してクラッシュを防ぐ
@@ -20833,7 +24209,7 @@ void mainImage(out vec4 o, in vec2 f){
         if(brushKeySet.has(key) && Overlay.saveBrushParam) Overlay.saveBrushParam(key, v);
       });
     };
-    const f2 = v=>v.toFixed(2), f3 = v=>v.toFixed(3), f1 = v=>v.toFixed(2), fi = v=>String(v|0);
+    const f2 = v=>v.toFixed(2), f3 = v=>v.toFixed(2), f1 = v=>v.toFixed(2), fi = v=>String(v|0);
     slid('ovMaxStr',       'maxStrokes',   fi);
     slid('ovSpawnCnt',     'spawnCount',   fi);
     // Stroke Path
@@ -20911,7 +24287,7 @@ void mainImage(out vec4 o, in vec2 f){
       const el = $('#'+id);
       if(el) el.value = String(v);
     };
-    const f2 = v=>v.toFixed(2), f3 = v=>v.toFixed(3), f1 = v=>v.toFixed(2), fi = v=>String(v|0);
+    const f2 = v=>v.toFixed(2), f3 = v=>v.toFixed(2), f1 = v=>v.toFixed(2), fi = v=>String(v|0);
 
     setCb('ovPersist', O.persist);
     setR('ovMaxStr',       O.maxStrokes,   fi, 'maxStrokes');
@@ -20983,7 +24359,7 @@ void mainImage(out vec4 o, in vec2 f){
     if(typeof Manga === 'undefined') return;
     const M = Manga.P;
     const f2 = v=>v.toFixed(2), f1 = v=>v.toFixed(2), fi = v=>String(v|0);
-    const slid = (id, key, format)=>{
+    const slid = (id, key, format)=>{ format = ParamValues.fmtFor(id, format);
       const el = $('#'+id); const val = $('#'+id+'Val');
       if(!el) return;
       ParamValues.bind(el, M, key);
@@ -21002,6 +24378,7 @@ void mainImage(out vec4 o, in vec2 f){
       lb.addEventListener('click', ()=>fi_.click());
       fi_.addEventListener('change', async e=>{
         if(!Manga.initialized) Manga.init(GL.gl);
+        Manga._dirLoaded = M.folder;   // 手元のファイルを優先 (フォルダを選び直すまで読み直さない)
         const n = await Manga.loadFromFiles(e.target.files);
         const st = $('#mangaStatus');
         if(st) st.textContent = `${n} images loaded`;
@@ -21015,6 +24392,7 @@ void mainImage(out vec4 o, in vec2 f){
       fdi.addEventListener('change', async e=>{
         if(!Manga.initialized) Manga.init(GL.gl);
         const files = Array.from(e.target.files).filter(f => /^image\//.test(f.type));
+        Manga._dirLoaded = M.folder;   // 手元のファイルを優先 (フォルダを選び直すまで読み直さない)
         const n = await Manga.loadFromFiles(files);
         const st = $('#mangaStatus');
         if(st) st.textContent = `${n} images loaded (folder)`;
@@ -21152,11 +24530,11 @@ void mainImage(out vec4 o, in vec2 f){
   },
   _vidFx(){
     const pct = ParamValues.pct;
-    return [['vidRotate','rotate',ParamValues.deg], ['vidTile','tile',pct], ['vidAspect','aspect',pct], ['vidWave','wave',pct],
+    return [['vidRotate','rotate',ParamValues.deg], ['vidTile','tile',ParamValues.ratio], ['vidAspect','aspect',ParamValues.ratio], ['vidWave','wave',pct],
             ['vidWaveFreq','waveFreq',v=>String(Math.round(v))], ['vidVignette','vignette',pct], ['vidBars','bars',pct],
             ['vidColumns','columns',v=>String(Math.round(v))], ['vidRows','rows',v=>String(Math.round(v))],
             ['vidGapX','gapX',pct], ['vidGapY','gapY',pct], ['vidOffsetX','offsetX',pct], ['vidOffsetY','offsetY',pct],
-            ['vidCellSize','cellSize',pct], ['vidRowShift','rowShift',pct], ['vidColShift','colShift',pct],
+            ['vidCellSize','cellSize',ParamValues.ratio], ['vidRowShift','rowShift',pct], ['vidColShift','colShift',pct],
             ['vidCellRotate','cellRotate',ParamValues.deg], ['vidFlipAlt','flipAlt',v=>String(Math.round(v))],
             ['vidScrollX','scrollX',v=>v.toFixed(2)], ['vidScrollY','scrollY',v=>v.toFixed(2)], ['vidTimeOffset','timeOffset',v=>v.toFixed(2)]];
   },
@@ -21166,6 +24544,7 @@ void mainImage(out vec4 o, in vec2 f){
     if(!dr || !be) return;
     dr.classList.toggle('on', App.beatMode==='drone');
     be.classList.toggle('on', App.beatMode==='beat');
+    document.querySelectorAll('.image-mode').forEach(im=>{ if(im._paramIsOn) this.applyParamWhen(im); });   // IMAGE の Drone 項目は drone モードでだけ効く
   },
   bindBeatMode(){
     const dr = $('#btnModeDrone'), be = $('#btnModeBeat');
@@ -21222,8 +24601,9 @@ void mainImage(out vec4 o, in vec2 f){
         const files = e.target.files;
         if(!files || !files.length) return;
         if(!Layer.initialized) Layer.init(GL.gl);
+        Layer._dirLoaded = Layer.P.folder;   // 手元のファイルを優先 (フォルダを選び直すまで読み直さない)
         const n = await Layer.loadImages(files);
-        $('#layerStatus').textContent = `${n} images loaded`;
+        if(n >= 0) $('#layerStatus').textContent = `${n} images loaded`;
         e.target.value = '';
       });
     }
@@ -21235,19 +24615,36 @@ void mainImage(out vec4 o, in vec2 f){
         const files = Array.from(e.target.files).filter(f => /^image\//.test(f.type));
         if(!files.length) return;
         if(!Layer.initialized) Layer.init(GL.gl);
+        Layer._dirLoaded = Layer.P.folder;   // 手元のファイルを優先 (フォルダを選び直すまで読み直さない)
         const n = await Layer.loadImages(files);
-        $('#layerStatus').textContent = `${n} images loaded (folder)`;
+        if(n >= 0) $('#layerStatus').textContent = `${n} images loaded (folder)`;
         e.target.value = '';
       });
     }
     const clr = $('#btnLayerClear');
-    if(clr) clr.addEventListener('click', ()=>{ if(Layer.initialized){ Layer.clearImages(); $('#layerStatus').textContent='no images'; }});
+    if(clr) clr.addEventListener('click', ()=>{ if(Layer.initialized){ Layer._dirLoaded = Layer.P.folder; Layer.clearImages(); $('#layerStatus').textContent='no images'; }});
+    const fsel = $('#layerFolder');
+    if(fsel) fsel.addEventListener('change', ()=>{ Layer.P.folder = fsel.value; Layer._dirLoaded = null; });   // 次の描画で読む (選び直したら手元のファイル・Clear より優先)
     const rs = $('#btnLayerReseed');
     if(rs) rs.addEventListener('click', ()=>{ if(Layer.initialized){ Layer.P.seed = Math.floor(Math.random()*999); Layer.generateLayout(); }});
   },
 
   // Layer Option パネル: Post タブと同一の .row レイアウトで動的生成
+  // Layer Images の Folder (Image モードと同じ images/ のフォルダの一覧)
+  refreshLayerFolder(){
+    const sel = $('#layerFolder'); if(!sel || typeof Layer === 'undefined') return;
+    const fill = ()=>{
+      const cur = Layer.P.folder || 'images/manga';
+      const list = (typeof ImageMode !== 'undefined' ? ImageMode.folders : []).filter(f => f && !f.single).map(f => [f.dir, f.name || f.dir]);
+      if(!list.some(([d]) => d === cur)) list.unshift([cur, cur.split('/').pop()]);
+      sel.replaceChildren(...list.map(([d, n]) => { const o = document.createElement('option'); o.value = d; o.textContent = n; return o; }));
+      sel.value = cur;
+    };
+    fill();
+    if(typeof ImageMode !== 'undefined' && !ImageMode.folders.length) ImageMode.loadFolderIndex().then(fill);
+  },
   refreshLayerParams(){
+    this.refreshLayerFolder();
     const root = $('#layerParams');
     if(!root) return;
     root.innerHTML = '';
@@ -21272,26 +24669,26 @@ void mainImage(out vec4 o, in vec2 f){
       ['Cam Elev',      'camEl',     -1.4, 1.4, 0.05,  v=>v.toFixed(2)],
       ['Ambient',       'ambient',    0,   1,   0.05,  v=>v.toFixed(2)],
       ['Rim',           'rim',        0,   1,   0.05,  v=>v.toFixed(2)],
-      ['Fog',           'fog',        0,   0.2, 0.002, v=>v.toFixed(3)],
+      ['Fog',           'fog',        0,   0.2, 0.002, v=>v.toFixed(2)],
       ['Light Az',      'lightAz',    0,   360, 1,     v=>String(v|0)],
       ['Shadow Str',    'shadowStr',  0,   1,   0.05,  v=>v.toFixed(2)],
       ['Shadow Soft',   'shadowSoft', 0,   10,  0.5,   v=>v.toFixed(2)],
       ['Ground Mult',   'groundMult', -3,  0.5, 0.1,   v=>v.toFixed(2)],
       ['Ground Brt',    'groundBrt',  0,   1,   0.05,  v=>v.toFixed(2)],
-      ['Aspect',        'aspect',     20,  300, 0.01,     ParamValues.pct],
+      ['Aspect',        'aspect',     20,  300, 0.01,     ParamValues.ratio],
       ['Corner',        'corner',     0,   100, 0.01,     ParamValues.pct],
-      ['Frame',         'frame',      0,   30,  0.5,   v=>v.toFixed(2)+'%'],
-      ['Tex Zoom',      'texZoom',    100, 400, 0.01,     ParamValues.pct],
+      ['Frame',         'frame',      0,   30,  0.5,   ParamValues.pct],
+      ['Tex Zoom',      'texZoom',    100, 400, 0.01,     ParamValues.ratio],
       ['Opacity',       'opacity',    10,  100, 0.01,     ParamValues.pct],
       ['Shade Var',     'shadeVar',   0,   100, 0.01,     ParamValues.pct],
       ['Back Dim',      'backDim',    0,   100, 0.01,     ParamValues.pct],
-      ['Gloss',         'gloss',      0,   1000, 0.01,     ParamValues.pct],
+      ['Gloss',         'gloss',      0,   1000, 0.01,     ParamValues.ratio],
       ['Gloss Sharp',   'glossPow',   4,   200, 1,     v=>String(Math.round(v))],
-      ['Light Height',  'lightH',     0,   300, 0.01,     ParamValues.pct],
-      ['Bend 2nd',      'bend2',      0,   500, 0.01,     ParamValues.pct],
-      ['Layout X',      'layoutX',    10,  250, 0.01,     ParamValues.pct],
-      ['Layout Y',      'layoutY',    10,  250, 0.01,     ParamValues.pct],
-      ['Layout Z',      'layoutZ',    10,  250, 0.01,     ParamValues.pct],
+      ['Light Height',  'lightH',     0,   300, 0.01,     ParamValues.ratio],
+      ['Bend 2nd',      'bend2',      0,   500, 0.01,     ParamValues.ratio],
+      ['Layout X',      'layoutX',    10,  250, 0.01,     ParamValues.ratio],
+      ['Layout Y',      'layoutY',    10,  250, 0.01,     ParamValues.ratio],
+      ['Layout Z',      'layoutZ',    10,  250, 0.01,     ParamValues.ratio],
       ['Hollow',        'hollow',     0,   100, 0.01,     ParamValues.pct],
       ['Size Grad',     'sizeGrad',  -60, 60, 0.01,     ParamValues.pct],
       ['Pulse',         'pulse',      0,   80,  0.01,     ParamValues.pct],
@@ -21366,6 +24763,7 @@ void mainImage(out vec4 o, in vec2 f){
   },
 
   refreshPenParams(){
+    if(this._deferPanelRefresh('refreshPenParams', 'mix')) return;
     const root = $('#penParams');
     if(!root) return;
     root.innerHTML = '';
@@ -21386,29 +24784,29 @@ void mainImage(out vec4 o, in vec2 f){
       ['Depth',   'depth',  0,   1.0, 0.05, v=>v.toFixed(2)],
       ['Speed',   'speed',  0.1, 3.0, 0.05, v=>v.toFixed(2)],
       ['Color',   'color',  0,   2,   1,    v=>(['Mono','Random','Shared'][v|0] || String(v|0))],
-      ['Perspective',    'persp',     65, 250, 0.01, ParamValues.pct],   // 遠近感 (小さいほどカメラが近く歪む。見かけの大きさは保つ)
+      ['Perspective',    'persp',     65, 250, 0.01, ParamValues.ratio],   // 遠近感 (小さいほどカメラが近く歪む。見かけの大きさは保つ)
       ['Cam Pitch',      'camPitch',  -80, 80, 0.01, ParamValues.deg],   // カメラの仰角に足す
       ['Cam Yaw',        'camYaw',    -180, 180, 0.01, ParamValues.deg],   // カメラの方位に足す
       ['Cam Roll',       'camRoll',   -180, 180, 0.01, ParamValues.deg],   // 画面の傾き
-      ['Cam Wander',     'camWander', 0, 150, 0.01, ParamValues.pct],   // カメラが振れる大きさ (0 で固定)
-      ['Spread',         'spread',    20, 160, 0.01, ParamValues.pct],   // 線を散らす球の大きさ
-      ['Arc Bow',        'arcBow',    0, 250, 0.01, ParamValues.pct],   // 弧の膨らみ
+      ['Cam Wander',     'camWander', 0, 150, 0.01, ParamValues.ratio],   // カメラが振れる大きさ (0 で固定)
+      ['Spread',         'spread',    20, 160, 0.01, ParamValues.ratio],   // 線を散らす球の大きさ
+      ['Arc Bow',        'arcBow',    0, 250, 0.01, ParamValues.ratio],   // 弧の膨らみ
       ['Zigzag Rate',    'zigRate',   0, 100, 0.01, ParamValues.pct],   // 多段カーブになる線の割合
-      ['Zigzag Amount',  'zigAmp',    20, 250, 0.01, ParamValues.pct],   // 多段カーブの振れ幅
+      ['Zigzag Amount',  'zigAmp',    20, 250, 0.01, ParamValues.ratio],   // 多段カーブの振れ幅
       ['Milli Ratio',    'milliRate', 0, 100, 0.01, ParamValues.pct],   // ミリペン (細線) と G ペンの比率
       ['Jump Rate',      'jumpRate',  0, 100, 0.01, ParamValues.pct],   // 線幅が段差で跳ぶ線の割合
-      ['Jump Contrast',  'jumpPow',   0, 250, 0.01, ParamValues.pct],   // 段差の太細の差 (0 で段差なし)
-      ['Blot Size',      'blotSize',  0, 400, 0.01, ParamValues.pct],   // ミリペンのダマの大きさ
-      ['Waver',          'waver',     0, 400, 0.01, ParamValues.pct],   // ミリペンの線幅のうねり
-      ['Taper',          'taper',     20, 250, 0.01, ParamValues.pct],   // 入り抜きの長さ
-      ['Grain Fineness', 'grain',     25, 400, 0.01, ParamValues.pct],   // かすれの粒の細かさ
-      ['Edge Fineness',  'edgeF',     30, 300, 0.01, ParamValues.pct],   // 縁のゆらぎの細かさ
+      ['Jump Contrast',  'jumpPow',   0, 250, 0.01, ParamValues.ratio],   // 段差の太細の差 (0 で段差なし)
+      ['Blot Size',      'blotSize',  0, 400, 0.01, ParamValues.ratio],   // ミリペンのダマの大きさ
+      ['Waver',          'waver',     0, 400, 0.01, ParamValues.ratio],   // ミリペンの線幅のうねり
+      ['Taper',          'taper',     20, 250, 0.01, ParamValues.ratio],   // 入り抜きの長さ
+      ['Grain Fineness', 'grain',     25, 400, 0.01, ParamValues.ratio],   // かすれの粒の細かさ
+      ['Edge Fineness',  'edgeF',     30, 300, 0.01, ParamValues.ratio],   // 縁のゆらぎの細かさ
       ['Edge Soft',      'edgeSoft',  0, 100, 0.01, ParamValues.pct],   // 縁のぼかし
-      ['Hue Run',        'palRun',    -300, 300, 0.01, ParamValues.pct],   // 1 本の線の中で色が巡る量 (負で逆向き)
-      ['Edge Shade',     'edgeShade', 0, 250, 0.01, ParamValues.pct],   // パレット色の縁の暗がり
+      ['Hue Run',        'palRun',    -300, 300, 0.01, ParamValues.ratio],   // 1 本の線の中で色が巡る量 (負で逆向き)
+      ['Edge Shade',     'edgeShade', 0, 250, 0.01, ParamValues.ratio],   // パレット色の縁の暗がり
       ['Ink Opacity',    'opacity',   10, 100, 0.01, ParamValues.pct],   // インクの濃さ (重なりが透ける)
-      ['Hold',           'hold',      20, 300, 0.01, ParamValues.pct],   // 描き終えて残る時間
-      ['Fade',           'fade',      20, 300, 0.01, ParamValues.pct],   // 消えるまでの時間
+      ['Hold',           'hold',      20, 300, 0.01, ParamValues.ratio],   // 描き終えて残る時間
+      ['Fade',           'fade',      20, 300, 0.01, ParamValues.ratio],   // 消えるまでの時間
       ['Spawn Divide',   'spawnDiv',  1, 8, 1, v=>String(Math.round(v))],   // 1 拍を何分割して線を入れ替えるか
       ['Depth Fog',      'depthFog',  0, 100, 0.01, ParamValues.pct],   // 奥の線ほど薄くする
     ];
@@ -21453,6 +24851,7 @@ void mainImage(out vec4 o, in vec2 f){
     const stpV = $('#midiRelStepVal'); if(stpV) stpV.textContent = String(MIDI.relStep);
   },
   refreshNovelParams(){
+    if(this._deferPanelRefresh('refreshNovelParams', 'mix')) return;
     const root = $('#novelParams');
     if(!root) return;
     root.innerHTML = '';
@@ -21470,6 +24869,16 @@ void mainImage(out vec4 o, in vec2 f){
       row.appendChild(lab); root.appendChild(row);
       return row;
     };
+    // ── 本文 (C007 / 共有の本文) ──
+    {
+      const row = mkRow('Text', 'text');
+      const sel = document.createElement('select'); sel.style.flex = '1'; sel.dataset.norand = '1';
+      I18n.bind(sel, "字に使う本文。C007 = 既定の本文 / Le Petit Prince など = 共有の本文 (読めない配信では C007)", "title");
+      for(const [v, name] of [['', 'C007']].concat(typeof VJText !== 'undefined' ? VJText.options() : [])){ const o = document.createElement('option'); o.value = v; o.textContent = name; sel.appendChild(o); }
+      sel.value = P.text || '';
+      sel.addEventListener('change', ()=>{ P.text = sel.value; if(sel.value && typeof VJText !== 'undefined') VJText.load(sel.value); App._undoSchedule(); });
+      row.appendChild(sel);
+    }
     // ── Scene 選択 (Random / 各シーン) ──
     {
       const row = mkRow('Scene');
@@ -21671,6 +25080,7 @@ void mainImage(out vec4 o, in vec2 f){
   },
 
   refreshCyberParams(){
+    if(this._deferPanelRefresh('refreshCyberParams', 'mix')) return;
     const root = $('#cyberParams');
     if(!root) return;
     root.innerHTML = '';
@@ -21686,38 +25096,38 @@ void mainImage(out vec4 o, in vec2 f){
       ['Speed',      'speed',     0.1, 3,   0.05, v=>v.toFixed(2)],   // 全体の時間速度
       ['Audio Sync', 'audioSync', 0,   1,   0.02, v=>v.toFixed(2)],   // 音量同期(0=常時 / 1=無音で引っ込む)
       ['Bar Length', 'barLen',    0.2, 2,   0.05, v=>v.toFixed(2)],   // バーの長さ倍率
-      ['Clock Scale',    'clockScale',  50, 115, 0.01, ParamValues.pct],   // 時計全体の大きさ
+      ['Clock Scale',    'clockScale',  50, 115, 0.01, ParamValues.ratio],   // 時計全体の大きさ
       ['Clock X',        'clockX',      -40, 40, 0.01, ParamValues.pct],   // 時計の中心を横へ
       ['Clock Y',        'clockY',      -40, 40, 0.01, ParamValues.pct],   // 時計の中心を縦へ
       ['Ring Tilt',      'ringTilt',    -180, 180, 0.01, ParamValues.deg],   // リングの向き (回転の起点)
-      ['Ring Radius',    'ringR',       50, 115, 0.01, ParamValues.pct],   // リング・バー・目盛りの半径 (針とエンブレムは変えない)
+      ['Ring Radius',    'ringR',       50, 115, 0.01, ParamValues.ratio],   // リング・バー・目盛りの半径 (針とエンブレムは変えない)
       ['Ring Gap',       'ringGap',     0, 120, 1, v=>Math.round(v)+'px'],   // 外リングと内リングの間隔 (目盛りの長さ)
-      ['Bar Count',      'barCount',    40, 250, 0.01, ParamValues.pct],   // バーの本数
+      ['Bar Count',      'barCount',    40, 250, 0.01, ParamValues.ratio],   // バーの本数
       ['Bar Width',      'barFill',     20, 100, 0.01, ParamValues.pct],   // バーの太さ (ピッチに対する割合)
       ['Bar Base',       'barMin',      0, 40, 1, v=>Math.round(v)+'px'],   // バーの最短長 (谷の底上げ)
-      ['Hill Sharpness', 'hillSharp',   60, 400, 0.01, ParamValues.pct],   // 山の鋭さ (指数)
-      ['Spike Amount',   'spikeAmt',    0, 300, 0.01, ParamValues.pct],   // ランダムに突き出る棒の量
+      ['Hill Sharpness', 'hillSharp',   60, 400, 0.01, ParamValues.ratio],   // 山の鋭さ (指数)
+      ['Spike Amount',   'spikeAmt',    0, 300, 0.01, ParamValues.ratio],   // ランダムに突き出る棒の量
       ['Bar Shuffle',    'barShuffle',  0, 100, 0.01, ParamValues.pct],   // 棒ごとの高さのばらつき
       ['Bar Pulse',      'barPulse',    0, 100, 0.01, ParamValues.pct],   // 棒の脈動の振れ幅
-      ['Bar Fall',       'barFall',     20, 300, 0.01, ParamValues.pct],   // 棒の戻りの速さ (小さいほど余韻)
-      ['Attack Punch',   'atkPunch',    0, 300, 0.01, ParamValues.pct],   // 音の立ち上がりで山が伸びる量
+      ['Bar Fall',       'barFall',     20, 300, 0.01, ParamValues.ratio],   // 棒の戻りの速さ (小さいほど余韻)
+      ['Attack Punch',   'atkPunch',    0, 300, 0.01, ParamValues.ratio],   // 音の立ち上がりで山が伸びる量
       ['Inner Bars',     'innerBars',   0, 60, 0.01, ParamValues.pct],   // 内リングから中心へ向かう鏡像バー
       ['Tick Count',     'tickCount',   12, 240, 12, v=>String(Math.round(v))],   // 目盛りの本数 (12 の倍数)
-      ['Tick Weight',    'tickWeight',  30, 300, 0.01, ParamValues.pct],   // 目盛りの太さ
-      ['Ring Weight',    'ringWeight',  30, 500, 0.01, ParamValues.pct],   // 同心リングの線の太さ
-      ['Hand Length',    'handLen',     30, 180, 0.01, ParamValues.pct],   // 針の長さ
-      ['Hand Weight',    'handWeight',  30, 400, 0.01, ParamValues.pct],   // 針の太さ
-      ['Hand Label',     'handLabel',   0, 500, 0.01, ParamValues.pct],   // 針先ラベルの大きさ (0 で消す)
-      ['Emblem Size',    'emblemSize',  30, 150, 0.01, ParamValues.pct],   // 中央エンブレムの大きさ
+      ['Tick Weight',    'tickWeight',  30, 300, 0.01, ParamValues.ratio],   // 目盛りの太さ
+      ['Ring Weight',    'ringWeight',  30, 500, 0.01, ParamValues.ratio],   // 同心リングの線の太さ
+      ['Hand Length',    'handLen',     30, 180, 0.01, ParamValues.ratio],   // 針の長さ
+      ['Hand Weight',    'handWeight',  30, 400, 0.01, ParamValues.ratio],   // 針の太さ
+      ['Hand Label',     'handLabel',   0, 500, 0.01, ParamValues.ratio],   // 針先ラベルの大きさ (0 で消す)
+      ['Emblem Size',    'emblemSize',  30, 150, 0.01, ParamValues.ratio],   // 中央エンブレムの大きさ
       ['Emblem Tilt',    'emblemTilt',  -180, 180, 0.01, ParamValues.deg],   // エンブレムの向き
-      ['Band Length',    'bandLen',     30, 150, 0.01, ParamValues.pct],   // 縁のマーキー帯の長さ
+      ['Band Length',    'bandLen',     30, 150, 0.01, ParamValues.ratio],   // 縁のマーキー帯の長さ
       ['Console Lines',  'conLines',    2, 16, 1, v=>String(Math.round(v))],   // 端末の表示行数
-      ['Console Size',   'conSize',     60, 200, 0.01, ParamValues.pct],   // 端末の文字の大きさ
+      ['Console Size',   'conSize',     60, 200, 0.01, ParamValues.ratio],   // 端末の文字の大きさ
       ['Frame Inset',    'frameInset',  0, 80, 1, v=>Math.round(v)+'px'],   // 外枠とコーナーの余白
-      ['Frame Weight',   'frameWeight', 30, 400, 0.01, ParamValues.pct],   // 外枠の線の太さ
-      ['Bracket Size',   'bracketSize', 30, 250, 0.01, ParamValues.pct],   // 四隅のコーナーの大きさ
-      ['Title Size',     'titleSize',   0, 200, 0.01, ParamValues.pct],   // 左上の見出しの大きさ (0 で消す)
-      ['Icon Scale',     'iconScale',   30, 200, 0.01, ParamValues.pct],   // 右下の HUD アイコンの大きさ
+      ['Frame Weight',   'frameWeight', 30, 400, 0.01, ParamValues.ratio],   // 外枠の線の太さ
+      ['Bracket Size',   'bracketSize', 30, 250, 0.01, ParamValues.ratio],   // 四隅のコーナーの大きさ
+      ['Title Size',     'titleSize',   0, 200, 0.01, ParamValues.ratio],   // 左上の見出しの大きさ (0 で消す)
+      ['Icon Scale',     'iconScale',   30, 200, 0.01, ParamValues.ratio],   // 右下の HUD アイコンの大きさ
     ];
     for(const [label, key, mi, ma, st, fmt] of sliders){
       const row = document.createElement('div'); row.className = 'row'; row.dataset.pkey = key;
@@ -21765,22 +25175,27 @@ void mainImage(out vec4 o, in vec2 f){
     try{ saved = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; }catch(e){}
     const keyOf = (h3)=>{
       const pane = h3.closest('.pane');
-      const t = ((h3.childNodes[0] && h3.childNodes[0].textContent) || h3.textContent || '').trim();
+      const t = h3.parentElement.dataset.collapseKey || ((h3.childNodes[0] && h3.childNodes[0].textContent) || h3.textContent || '').trim();
       return (pane && pane.dataset.pane ? pane.dataset.pane + ':' : '') + t;
     };
     document.querySelectorAll('#side .section > h3').forEach(h3=>{
       if(saved[keyOf(h3)]) h3.parentElement.classList.add('collapsed');
     });
+    // 欄を畳む / 開く (状態を保存)
+    this.setCollapsed = (sec, on)=>{
+      const h3 = sec.querySelector(':scope > h3');
+      if(!h3 || sec.classList.contains('collapsed') === on) return;
+      sec.classList.toggle('collapsed', on);
+      const k = keyOf(h3);
+      if(on) saved[k] = true; else delete saved[k];
+      try{ localStorage.setItem(KEY, JSON.stringify(saved)); }catch(e2){}
+    };
     const side = document.getElementById('side');
     if(side) side.addEventListener('click', (e)=>{
       const h3 = e.target.closest('.section > h3');
       if(!h3) return;
       if(e.target.closest('button, input, select, a')) return;   // 見出し内の操作要素は除外
-      const sec = h3.parentElement;
-      sec.classList.toggle('collapsed');
-      const k = keyOf(h3);
-      if(sec.classList.contains('collapsed')) saved[k] = true; else delete saved[k];
-      try{ localStorage.setItem(KEY, JSON.stringify(saved)); }catch(e2){}
+      this.setCollapsed(h3.parentElement, !h3.parentElement.classList.contains('collapsed'));
     });
   },
 
@@ -21789,7 +25204,7 @@ void mainImage(out vec4 o, in vec2 f){
     //   refreshPost は元々 set() の明示リストで、新しい FX を足すたびに追記が漏れ
     //   「MIDI で動かしても UI が動かない」事故になっていたため。
     UI._postSlid = UI._postSlid || [];
-    const slid = (id, key, format)=>{
+    const slid = (id, key, format)=>{ format = ParamValues.fmtFor(id, format);
       const el = $('#'+id); const val = $('#'+id+'Val');
       if(!el) return;
       ParamValues.bind(el, App.post, key);
@@ -21797,14 +25212,14 @@ void mainImage(out vec4 o, in vec2 f){
       // パラメータ欄は実効値のみ表示 (|値|<0.1 は "0.0")。生値の括弧併記は右上 HUD 側で行う。
       const disp = (v)=> App.effDisplay(v, x=>ParamValues.format(x, el, format));
       if(val) val.textContent = disp(App.post[key]);
-      if(MIDI.postRange[key]) el.dataset.midiKey = '*:__post__' + key;   // 右クリック MIDI Learn 対象
+      if(MIDI.postRange[key]) el.dataset.midiKey = '*:__post__' + key;   // 長押し MIDI Learn 対象
       if(!UI._postSlid.some(r => r.id === id)) UI._postSlid.push({id, key, disp});
       el.addEventListener('input', ()=>{
         App.post[key] = App.snapPost(key, ParamValues.read(el));
         if(val) val.textContent = disp(App.post[key]);
       });
     };
-    const f2 = v=>v.toFixed(2), f3 = v=>v.toFixed(3), fi = v=>String(v|0);
+    const f2 = v=>v.toFixed(2), f3 = v=>v.toFixed(2), fi = v=>String(v|0);
     slid('pxGamma','gamma',f2);
     // Saturation: UI/MIDI は -1..+1 (0=中立)、描画内部値は 0..2 (1=中立)。
     { const el = $('#pxSat'), val = $('#pxSatVal');
@@ -21831,7 +25246,7 @@ void mainImage(out vec4 o, in vec2 f){
       if(el){
         el.value = (App.post.con != null ? App.post.con : 1.0) - 1.0;
         if(val) val.textContent = f2(ParamValues.read(el));
-        el.dataset.midiKey = '*:__post__con';   // 右クリック MIDI Learn 対象
+        el.dataset.midiKey = '*:__post__con';   // 長押し MIDI Learn 対象
         el.addEventListener('input', ()=>{ App.post.con = App.snapPost('con', ParamValues.read(el) + 1.0); if(val) val.textContent = f2(ParamValues.read(el)); });
       } }
     slid('pxVig',  'vig',  f2);
@@ -21875,7 +25290,7 @@ void mainImage(out vec4 o, in vec2 f){
         apply();
       });
       apply(); }
-    slid('pxChr',  'chr',  f3);
+    slid('pxChr',  'chr',  f2);
     slid('pxPix',  'pix',  fi);
     slid('pxScn',  'scn',  f2);
     slid('pxGrn',  'grn',  f2);
@@ -21897,7 +25312,9 @@ void mainImage(out vec4 o, in vec2 f){
       } }
     slid('pxGradMix','gradMix', f2);
     slid('pxPaletteAmt','paletteAmt', f2);
-    { const pa = $('#pxPaletteAmt'); if(pa) pa.addEventListener('input', ()=>{ if(Math.abs(App.post.paletteAmt||0) > 0.001 && App.post.palette !== 8){ App.post.palette = 8; } }); }
+    { const pa = $('#pxPaletteAmt'); if(pa) pa.addEventListener('input', ()=>{
+        App.post.paletteAmt *= App.paletteSign();   // スライダーは選択中のスロット基準 (Slot A 選択中は正 = A を B のパレットへ)
+        if(Math.abs(App.post.paletteAmt||0) > 0.001 && App.post.palette !== 8){ App.post.palette = 8; } }); }
     const hexToRGB = (h)=>{ h=h.replace('#',''); return [parseInt(h.slice(0,2),16)/255, parseInt(h.slice(2,4),16)/255, parseInt(h.slice(4,6),16)/255]; };
     const rgbToHex = (a)=>'#'+a.map(v=>{const x=Math.max(0,Math.min(255,Math.round(v*255))).toString(16);return x.length<2?'0'+x:x;}).join('');
     // ── グラデーションマップ エディタ (多色ストップ: バークリックで追加 / つまみドラッグで移動 / クリックで色変更 / ダブルクリックで削除) ──
@@ -21911,13 +25328,13 @@ void mainImage(out vec4 o, in vec2 f){
         }
         return s.map(o=>({t:o.t, rgb:o.rgb.slice()}));
       },
-      set(stops, sel){                                    // sel: index数値 / または stop参照(sort後に追従)
+      set(stops, sel, quiet){                             // sel: index数値 / または stop参照(sort後に追従)。quiet = Grad Map を自動で ON にしない (フェードが gradMix を自分で決める経路)
         stops.sort((a,b)=>a.t-b.t);
         App.post.gradStops = stops;
         App.post.gradA = stops[0].rgb.slice();
         App.post.gradB = stops[stops.length-1].rgb.slice();
-        if(!App.post.gradMix){                            // 編集を始めたら Grad Map を有効化
-          App.post.gradMix = 1;
+        if(!quiet && !(App.slotView() || App.post).gradMix){   // 編集を始めたら Grad Map を有効化 (Slot A / B 選択中はそのスロットの gradMix。色列は全体のまま)
+          App.slotFx(()=>{ App.post.gradMix = 1; });
           const gme = $('#pxGradMix'), gmv = $('#pxGradMixVal');
           if(gme) gme.value = 1; if(gmv) gmv.textContent = '1.00';
         }
@@ -21942,10 +25359,14 @@ void mainImage(out vec4 o, in vec2 f){
       },
       // Post の Hue Shift (YIQ 回転。シェーダ hueShift と同一の行列) を表示色に反映する。
       // 実際の出力は Grad Map → Hue Shift の順なので、バーも同じ見え方になる。
-      _hueShifted(rgb){
-        // 最終段のアップロードと同一式: dz(hue*0.5)
-        const P = (typeof App !== 'undefined') ? App.post : null;
-        const h = (P && App.deadParam) ? App.deadParam((P.hue || 0) * 0.5) : 0;
+      // いまの Hue Shift の回転量 (最終段のアップロードと同一式: dz(hue*0.5))
+      _hueAmount(){
+        const P = (typeof App !== 'undefined') ? App.fxColorView() : null;
+        return (P && App.deadParam) ? App.deadParam((P.hue || 0) * 0.5) : 0;
+      },
+      //   h = 回転量。画素ごとに呼ぶ所 (Grad / Blend のプレビュー) は _hueAmount() を一度だけ求めて渡す
+      //   (Slot A / B 選択中の fxColorView は post を丸ごと写すので、画素ごとに呼ぶと 1 マス 100ms を超える)
+      _hueShifted(rgb, h = this._hueAmount()){
         if(Math.abs(h) < 0.001) return rgb;
         const [r,g,b] = rgb;
         const y = 0.299*r + 0.587*g + 0.114*b;
@@ -22181,7 +25602,8 @@ void mainImage(out vec4 o, in vec2 f){
         row.addEventListener('dragend', ()=>{ row.style.opacity=''; });
         row.addEventListener('dragover', e=>{ e.preventDefault(); e.dataTransfer.dropEffect='move'; });
         row.addEventListener('drop', e=>{ e.preventDefault(); const from=parseInt(e.dataTransfer.getData('text/plain'),10); if(!isNaN(from)) GradStore.move(from, n); });
-        row.addEventListener('click', ()=> App.applyGradPreset(n, false, undefined, true));
+        row.addEventListener('click', (e)=>{ if(e.altKey){ e.preventDefault(); App.stageCall(()=>App.applyGradPreset(n, true, 0.001, true)); return; } App.applyGradPreset(n, false, undefined, true); });
+        row.addEventListener('contextmenu', (e)=>{ e.preventDefault(); App.stageCall(()=>App.applyGradPreset(n, true, 0.001, true)); });   // 右クリック / Option + クリック = 仮置き
         if(it.saved != null){
           const si = it.saved, nm = it.name;
           const mkBtn = (icon, title, slot, fn)=>{ const b=document.createElement('span'); b.className='ico-btn grad-row-btn'; b.title=title;
@@ -22204,6 +25626,7 @@ void mainImage(out vec4 o, in vec2 f){
         const qItems = items.slice(0, 9);
         while(qItems.length < 9) qItems.push({name:I18n.t("(空)"), css:'#222'});
         qItems.push({name:I18n.t("通常色 (Grad Map OFF / Hue Shift は映像へ)"), css:'#333'});
+        qItems.push({name:I18n.t("編集中のグラデ (タイルの Option + クリックで拾った Grad もここ)"), css:_gradCss(GradEditor.get()), cur:true});   // 0 の右 = いまの Grad の色列 (2026-12-01 永良さん指定)
         const cnt = qItems.length;
         // 下段 = 同じ 1〜0 を Invert ON で見たプレビュー (クリック = パレット適用 + Invert ON)
         const qbi = document.getElementById('gradQuickBarInv');
@@ -22216,7 +25639,7 @@ void mainImage(out vec4 o, in vec2 f){
           if(!reuse){ bar.innerHTML = ''; rebuilt = true; }
           for(let n = 0; n < cnt; n++){
             const it = qItems[n];
-            const label = (n === 9 ? '0' : String(n + 1));
+            const label = (n === 10 ? '◆' : n === 9 ? '0' : String(n + 1));
             let d;
             if(reuse){
               d = bar.children[n];
@@ -22229,28 +25652,32 @@ void mainImage(out vec4 o, in vec2 f){
               lb.textContent = label;
               d.appendChild(cvs); d.appendChild(lb);
               d.__cvs = cvs; d.__ctx = cvs.getContext('2d');
+              // 編集中のグラデ (n === 10) = 色列はそのままで Grad Map を掛ける (量が 0 なら 1)。ほかは保存パレット / 通常色
+              const applyN = (instant)=> n === 10 ? App.applyCurrentGrad(instant) : (instant ? App.applyGradPreset(n, true, 0.001) : App.applyGradPreset(n));
+              const gqAct = isInv
+                ? ()=>{ applyN(true); App.slotFx(()=>App.fadePostNum('inv', 1, 0)); }
+                : ()=>{ applyN(true); App.slotFx(()=>{ if((App.post.inv || 0) > 0.5) App.fadePostNum('inv', 0, 0); }); };
+              const gqStage = (e)=>{ e.preventDefault(); e.stopImmediatePropagation(); App.stageCall(gqAct); };   // 右クリック / Option + クリック = 仮置き
+              d.addEventListener('contextmenu', gqStage);
+              d.addEventListener('click', (e)=>{ if(e.altKey) gqStage(e); }, true);
               if(isInv){
                 d.addEventListener('click', ()=>{
-                  App.applyGradPreset(n);
-                  App.fadePostNum('inv', 1);
-                  const cb = document.getElementById('pxInv'); if(cb) cb.checked = true;
+                  applyN(false);
+                  App.slotFx(()=>App.fadePostNum('inv', 1));
                   if(UI.refreshPost) UI.refreshPost();
                 });
               } else {
                 d.addEventListener('click', ()=>{
-                  App.applyGradPreset(n);
+                  applyN(false);
                   // 上段クリック = Invert OFF へ戻す (下段との対で状態が分かるように)
-                  if((App.post.inv || 0) > 0.5){
-                    App.fadePostNum('inv', 0);
-                    const cb = document.getElementById('pxInv'); if(cb) cb.checked = false;
-                    if(UI.refreshPost) UI.refreshPost();
-                  }
+                  App.slotFx(()=>{ if((App.post.inv || 0) > 0.5) App.fadePostNum('inv', 0); });
+                  if(UI.refreshPost) UI.refreshPost();
                 });
               }
               bar.appendChild(d);
             }
-            const invOn = (App.post && (App.post.inv || 0) > 0.5);
-            d.classList.toggle('on', App._activeGradPreset === n && (isInv ? invOn : !invOn));
+            const invOn = ((App.slotView() || App.post || {}).inv || 0) > 0.5;
+            d.classList.toggle('on', App._gradQuickOn(n) && (isInv ? invOn : !invOn));
             d.style.background = it.css;                  // サムネ未描画時の下地 (Hue 反映済み)
             d.title = label + ': ' + it.name + (isInv ? ' + Invert' : '');
           }
@@ -22267,14 +25694,12 @@ void mainImage(out vec4 o, in vec2 f){
     slid('pxBlm',  'blm',  f2);
     slid('pxTwist','twist',f2);
     slid('pxSlice','slice',f2);
-    slid('pxSliceLine', 'sliceLine', f2);
-    slid('pxSliceCount', 'sliceCount', f2);
-    slid('pxSliceMove', 'sliceMove', f2);
-    slid('pxSliceAngle', 'sliceAngle', f2);
-    slid('pxRingsLine', 'ringsLine', f2);
-    slid('pxRingsCount', 'ringsCount', f2);
     slid('pxRingsTwist', 'ringsTwist', f2);
-    slid('pxRingsWobble', 'ringsWobble', f2);
+    slid('pxPatLine', 'patLine', f2);
+    slid('pxPatVar', 'patVar', f2);
+    slid('pxPatCount', 'patCount', f2);
+    slid('pxPatMove', 'patMove', f2);
+    slid('pxPatAngle', 'patAngle', f2);
     slid('pxRingBlur','ringBlur',f2);
     slid('pxSplit','split',f2);
     slid('pxMos',  'mosaic',f2);
@@ -22287,6 +25712,12 @@ void mainImage(out vec4 o, in vec2 f){
     slid('pxSharpen','sharpen', f2);
     slid('pxCrisp','crisp', f2);
     slid('pxShock','shock', f2);
+    slid('pxGlossSmooth','glossSmooth', f2);
+    slid('pxGlossSmoothRadius','glossSmoothRadius', f2);
+    slid('pxGlossSmoothSheen','glossSmoothSheen', f2);
+    slid('pxContourInk','contourInk', f2);
+    slid('pxContourInkWidth','contourInkWidth', f2);
+    slid('pxContourInkThreshold','contourInkThreshold', f2);
     slid('pxInkBleed','inkBleed', f2);
     slid('pxInkBleedSpread','inkBleedSpread', f2);
     slid('pxInkBleedFiber','inkBleedFiber', f2);
@@ -22304,7 +25735,7 @@ void mainImage(out vec4 o, in vec2 f){
     slid('pxHatchTex','hatchTex', f2);
     slid('pxHatchGrain','hatchGrain', f2);
     slid('pxHatchBreak','hatchBreak', f2);
-    for(const [id, key] of [['pxHatchInk','hatchInk'], ['pxHatchPaper','hatchPaper']]){
+    for(const [id, key] of [['pxHatchInk','hatchInk'], ['pxHatchPaper','hatchPaper'], ['pxContourInkColor','contourInkColor']]){
       const el = $('#' + id); if(el) el.addEventListener('input', ()=>{ App.post[key] = el.value; });
     }
     { const el = $('#pxHatchTool'); if(el) el.addEventListener('change', ()=>{ App.post.hatchTool = parseInt(el.value)|0; }); }
@@ -22317,9 +25748,10 @@ void mainImage(out vec4 o, in vec2 f){
     slid('pxToneContrast','toneContrast', f2);
     slid('pxToneLevels','toneLevels', fi);
     slid('pxToneMix','toneMix', f2);
+    for(const [key,,,,,step] of TonePatterns.params) slid(TonePatterns.id(key), key, step >= 1 ? fi : f2);
     { const el = $('#pxToneType'); if(el){
       el.dataset.midiKey = '*:__post__toneType';
-      el.addEventListener('change', ()=>{ App.post.toneType = App.snapPost('toneType', +el.value); });
+      el.addEventListener('change', ()=>{ App.post.toneType = App.snapPost('toneType', +el.value); UI._syncSubRows(); });
     } }
     for(const [id, key] of [['pxToneInk','toneInk'], ['pxTonePaper','tonePaper']]){
       const el = $('#' + id); if(el) el.addEventListener('input', ()=>{ App.post[key] = el.value; });
@@ -22330,6 +25762,10 @@ void mainImage(out vec4 o, in vec2 f){
     slid('pxNeedleThick','needleThick', f2);
     slid('pxNeedleLen','needleLen', f2);
     slid('pxNeedleSides','needleSides', fi);
+    slid('pxNeedleShade','needleShade', f2);
+    slid('pxNeedleBevel','needleBevel', f2);
+    slid('pxNeedleBevelWidth','needleBevelWidth', f2);
+    slid('pxNeedleBevelDepth','needleBevelDepth', f2);
     slid('pxKaiser','kaiser', f2);
     slid('pxKaiserOld','kaiserOld', f2);
     slid('pxKaiserFolds', 'kaiserFolds', f2);
@@ -22349,6 +25785,8 @@ void mainImage(out vec4 o, in vec2 f){
     slid('pxUzumakiTwist', 'uzumakiTwist', f2);
     slid('pxUzumakiSpread', 'uzumakiSpread', f2);
     slid('pxUzumakiDepth', 'uzumakiDepth', f2);
+    slid('pxUzumakiSag', 'uzumakiSag', f2);
+    slid('pxUzumakiSagCurve', 'uzumakiSagCurve', f2);
     slid('pxUzumakiShrink', 'uzumakiShrink', f2);
     slid('pxUzumakiCard', 'uzumakiCard', f2);
     slid('pxUzumakiSpin', 'uzumakiSpin', f2);
@@ -22377,6 +25815,15 @@ void mainImage(out vec4 o, in vec2 f){
     slid('pxFx3dPoints','fx3dPoints', f2);
     slid('pxFx3dPointsDensity','fx3dPointsDensity', fi);
     slid('pxFx3dCubes','fx3dCubes', f2);
+    slid('pxFx3dCubesCount', 'fx3dCubesCount', fi);
+    slid('pxFx3dCubesSpeed', 'fx3dCubesSpeed', f2);
+    slid('pxFx3dCubesAxis', 'fx3dCubesAxis', f2);
+    slid('pxFx3dCubesDepth', 'fx3dCubesDepth', f2);
+    slid('pxFx3dCubesShrink', 'fx3dCubesShrink', f2);
+    slid('pxFx3dCubesPush', 'fx3dCubesPush', f2);
+    slid('pxFx3dCubesEase', 'fx3dCubesEase', f2);
+    slid('pxFx3dCubesGap', 'fx3dCubesGap', f2);
+    slid('pxFx3dCubesMirror', 'fx3dCubesMirror', fi);
     slid('pxFx3dBlinds','fx3dBlinds', f2);
     slid('pxFx3dBlindsCount','fx3dBlindsCount', fi);
     slid('pxFx3dBlindsTwist','fx3dBlindsTwist', f2);
@@ -22422,17 +25869,38 @@ void mainImage(out vec4 o, in vec2 f){
     { const sm = $('#pxFx3dExtrudeMode'); if(sm){ sm.value = ['depth', 'rock'].includes(App.post.fx3dExtrudeMode) ? App.post.fx3dExtrudeMode : 'flat'; sm.addEventListener('change', ()=>{ App.post.fx3dExtrudeMode = sm.value; }); } }
     slid('pxFx3dRoll','fx3dRoll', f2);
     slid('pxFx3dRollRadius', 'fx3dRollRadius', f2);
-    slid('pxFx3dRollDepth', 'fx3dRollDepth', f2);
     slid('pxFx3dRollAngle', 'fx3dRollAngle', f2);
+    slid('pxFx3dRollRandom', 'fx3dRollRandom', f2);
+    slid('pxFx3dRollBeats', 'fx3dRollBeats', fi);
+    slid('pxFx3dRollEase', 'fx3dRollEase', f2);
+    slid('pxFx3dRollTight', 'fx3dRollTight', f2);
     slid('pxFx3dRollSpin', 'fx3dRollSpin', f2);
-    slid('pxFx3dRollCurl', 'fx3dRollCurl', f2);
-    slid('pxFx3dRollCam', 'fx3dRollCam', f2);
+    slid('pxFx3dRollTwist', 'fx3dRollTwist', f2);
+    slid('pxFx3dRollTightVar', 'fx3dRollTightVar', f2);
+    slid('pxFx3dRollTwistVar', 'fx3dRollTwistVar', f2);
+    slid('pxFx3dRollRadiusVar', 'fx3dRollRadiusVar', f2);
+    { const sm = $('#pxFx3dRollMode'); if(sm){ sm.value = App.post.fx3dRollMode === 'page' ? 'page' : 'scroll'; sm.addEventListener('change', ()=>{ App.post.fx3dRollMode = sm.value; }); } }
+    { const st = $('#pxFx3dRollStep'); if(st){ st.value = String(App.post.fx3dRollStep || '45'); st.addEventListener('change', ()=>{ App.post.fx3dRollStep = st.value; }); } }
     slid('pxFx3dAmount','fx3dAmount', f2);
     slid('pxFx3dDepth','fx3dDepth', f2);
     slid('pxFx3dStretchX','fx3dStretchX', f2);
     slid('pxFx3dStretchY','fx3dStretchY', f2);
     slid('pxFx3dStretchZ','fx3dStretchZ', f2);
     slid('pxFx3dZoom','fx3dZoom', f2);
+    slid('pxFx3dFinishOutline','fx3dFinishOutline', f2);
+    slid('pxFx3dFinishOutlineWidth','fx3dFinishOutlineWidth', f2);
+    slid('pxFx3dFinishShade','fx3dFinishShade', f2);
+    slid('pxFx3dFinishLightX','fx3dFinishLightX', f2);
+    slid('pxFx3dFinishLightY','fx3dFinishLightY', f2);
+    slid('pxFx3dFinishAO','fx3dFinishAO', f2);
+    slid('pxFx3dFinishFog','fx3dFinishFog', f2);
+    slid('pxFx3dFinishFogNear','fx3dFinishFogNear', f2);
+    slid('pxFx3dFinishRim','fx3dFinishRim', f2);
+    slid('pxFx3dFinishSpec','fx3dFinishSpec', f2);
+    slid('pxFx3dFinishTint','fx3dFinishTint', f2);
+    for(const [id, key] of [['pxFx3dFinishOutlineColor','fx3dFinishOutlineColor'], ['pxFx3dFinishFogColor','fx3dFinishFogColor'], ['pxFx3dFinishTintColor','fx3dFinishTintColor']]){
+      const el = $('#' + id); if(el){ el.value = App.post[key] || el.value; el.addEventListener('input', ()=>{ App.post[key] = el.value; }); }
+    }
     { const cb = $('#pxCode3D');   // Code の 3D 深度 (既定 ON。端末ごとに保存)
       if(cb){
         try{ App.code3D = localStorage.getItem('vj.code3D') !== '0'; }catch(e){}
@@ -22467,12 +25935,12 @@ void mainImage(out vec4 o, in vec2 f){
     slid('pxAPopLine', 'aPopLine', f2);
     slid('pxAPopShade', 'aPopShade', f2);
     slid('pxAPopSpin', 'aPopSpin', f2);
+    slid('pxAPopSizeVar', 'aPopSizeVar', f2);
+    slid('pxAPopSidesVar', 'aPopSidesVar', f2);
     slid('pxFbAmount', 'fbAmount', f2);
     { const box=$('#pxFbMode'); if(box) box.addEventListener('click',(e)=>{
         const b = e.target.closest('button[data-type]'); if(!b) return;
-        App.post.fbMode = b.dataset.type;   // FB は同時に 1 種類だけ
-        const sv = App._fbModeSaved(b.dataset.type);   // その Mode で保存した設定を呼び出す
-        if(sv) Object.assign(App.post, sv);
+        App.setFbMode(b.dataset.type);
         UI.refreshPost();
       }); }
     slid('pxFbZoom', 'fbZoom', f2);
@@ -22486,10 +25954,7 @@ void mainImage(out vec4 o, in vec2 f){
     slid('pxGlitchTrail', 'glitchTrail', f2);
     { const box = $('#pxGlitchTrailTypes'); if(box) box.addEventListener('click', (e)=>{
         const b = e.target.closest('button[data-type]'); if(!b) return;
-        const cur = App.post.glitchTrailType == null ? 'mondrian' : String(App.post.glitchTrailType);
-        const on = new Set(cur.split(',').map(x=>x.trim()).filter(x=>GL.GLITCH_TRAIL_TYPES.includes(x)));
-        if(on.has(b.dataset.type)) on.delete(b.dataset.type); else on.add(b.dataset.type);   // 全部外して未選択にもできる
-        App.post.glitchTrailType = GL.GLITCH_TRAIL_TYPES.filter(t=>on.has(t)).join(',');
+        App.post.glitchTrailType = b.dataset.type;   // Datamosh は同時に 1 種類だけ
         UI.refreshPost();
       }); }
     slid('pxSdfChrome', 'sdfChrome', f2);
@@ -22517,6 +25982,7 @@ void mainImage(out vec4 o, in vec2 f){
     slid('pxBleedObj', 'bleedObj', f2);
     slid('pxImpastoObj', 'impastoObj', f2);
     slid('pxGlossObj', 'glossObj', f2);
+    slid('pxBoltzObj', 'boltzObj', f2);
     slid('pxGloss', 'gloss', f2);
     slid('pxGlossBump', 'glossBump', f2);
     slid('pxGlossSharp', 'glossSharp', f2);
@@ -22540,6 +26006,20 @@ void mainImage(out vec4 o, in vec2 f){
     slid('pxNovelSep', 'novelSep', f2);
     slid('pxNovelTone', 'novelTone', f2);
     slid('pxNovelShape', 'novelShape', f2);
+    { const sel = $('#pxNovelText');
+      if(sel){
+        for(const [k, label] of (typeof VJText !== 'undefined' ? VJText.options() : [])){ const o = document.createElement('option'); o.value = k; o.textContent = label; sel.appendChild(o); }
+        sel.value = App.post.novelText || '';
+        const pick = ()=>{ App.post.novelText = sel.value; if(sel.value && typeof VJText !== 'undefined') VJText.load(sel.value); };
+        sel.addEventListener('change', pick);
+      }
+      const fsel = $('#pxNovelFont');
+      if(fsel && typeof NovelTerminal !== 'undefined'){
+        for(const f of NovelTerminal.fontList()){ const o = document.createElement('option'); o.value = f.name; o.textContent = f.name; fsel.appendChild(o); }
+        fsel.value = App.post.novelFont || '';
+        fsel.addEventListener('change', ()=>{ App.post.novelFont = fsel.value; });
+      }
+    }
     slid('pxBarcode', 'barcode', f2);
     slid('pxAudioFx',    'audioFx',       f2);
     slid('pxAudioFxAtk', 'audioFxAttack', f2);
@@ -22564,16 +26044,12 @@ void mainImage(out vec4 o, in vec2 f){
     slid('pxDeband', 'deband', f2);
     slid('pxVibrance', 'vibrance', f2);
     slid('pxPollock', 'pollock', f2);
-    { const on = $('#pxPollockOn'), type = $('#pxPollockType');
-      if(on){
-        on.checked = !!App.post.pollockOn;
-        on.addEventListener('change', ()=>{ App.post.pollockOn = on.checked ? 1 : 0; UI._syncSubRows(); });
-      }
-      if(type){
-        type.value = App.post.pollockType;
-        type.addEventListener('change', ()=>{ App.post.pollockType = type.value; });
-      }
-    }
+    // Pollock の種類: FB の Mode と同じトグルボタン列 (1 つだけ選ぶ)。量 > 0 で掛かる (On のチェックは廃止)
+    { const box = $('#pxPollockType'); if(box) box.addEventListener('click', (e)=>{
+        const b = e.target.closest('button[data-type]'); if(!b) return;
+        App.post.pollockType = b.dataset.type;
+        UI.refreshPost();
+      }); }
     slid('pxPollockSize', 'pollockSize', f2);
     slid('pxPollockLength', 'pollockLength', f2);
     slid('pxPollockDensity', 'pollockDensity', f2);
@@ -22645,12 +26121,33 @@ void mainImage(out vec4 o, in vec2 f){
       fxa.checked = !!App.post.fxaa;
       fxa.addEventListener('change', ()=>{ App.post.fxaa = fxa.checked; });
     }
+    // 欄へジャンプするチップ行: チップの高さを欄の scroll-margin-top へ / スクロール位置の欄のチップに .on (タッチの横スクロールでも見えるよう寄せる)
+    { const chips = $('#fxJumpChips'), pane = document.querySelector('.pane[data-pane="post"]'), bar = chips && chips.closest('.fxjump');
+      if(chips && pane && bar){
+        this._buildFxJump();
+        if(window.ResizeObserver) new ResizeObserver(()=>pane.style.setProperty('--fxjump-h', bar.offsetHeight+'px')).observe(bar);
+        const upd = ()=>{
+          const line = pane.getBoundingClientRect().top + bar.offsetHeight + 12; let hit = null;
+          for(const b of chips.children){ if(b._sec && b._sec.offsetParent && b._sec.getBoundingClientRect().top <= line) hit = b; }
+          if(!hit) hit = chips.firstElementChild;
+          if(pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 2 && pane.scrollTop > 0){ for(const b of chips.children){ if(b._sec && b._sec.offsetParent) hit = b; } }   // 最下端では最後の欄
+          { const open = [...chips.children].filter(b => b._sec && b._sec.offsetParent && !b._sec.classList.contains('collapsed')); if(open.length === 1) hit = open[0]; }   // チップで 1 欄だけ開いているときはその欄
+          for(const b of chips.children) if(b !== hit) b.classList.remove('on');
+          if(hit && !hit.classList.contains('on')){ hit.classList.add('on'); if(!matchMedia('(hover:hover)').matches) hit.scrollIntoView({inline:'nearest', block:'nearest'}); }
+        };
+        let raf = 0; this._fxJumpSched = ()=>{ if(!raf) raf = requestAnimationFrame(()=>{ raf = 0; upd(); }); };
+        pane.addEventListener('scroll', this._fxJumpSched, {passive:true}); this._fxJumpSched();
+      } }
     const reset = $('#btnPostReset');
     if(reset) reset.addEventListener('click', ()=>App._confirm(I18n.t("FX をすべて既定値へ戻しますか？"), ()=>{
-      App.post = App.postDefaults();
-      App.applyInkBleedDefault();
+      if(App.stageActive()) App.stageClear(true, true);
+      App._undoPushNow();
+      App._dropPostFades(null);
+      const d = App.postDefaults();
+      for(const k of Object.keys(App.post)) delete App.post[k];
+      Object.assign(App.post, d);   // ParamValues.bind が握る App.post を差し替えず、中身を入れ替える
       this.refreshPost();
-      toast('FX reset');
+      toast('FX reset (' + App._undoHint() + I18n.t(" で戻せます)"));
     }));
   },
 
@@ -22698,11 +26195,11 @@ void mainImage(out vec4 o, in vec2 f){
   foldParamRows(container, rowSel){
     if(!container) return;
     container.querySelectorAll(':scope > .fold-head').forEach(h => h.remove());
-    const rows = [...container.querySelectorAll(':scope > ' + rowSel)].filter(r => r.querySelector('label') && r.querySelector('input'));
+    const rows = [...container.querySelectorAll(':scope > ' + rowSel)].filter(r => r.querySelector('label') && r.querySelector('input:not(.par-pin)'));
     const byCat = new Map();
     for(const r of rows){
       const lab = r.querySelector('label');
-      const inp = r.querySelector('input');
+      const inp = r.querySelector('input:not(.par-pin)');
       const cat = this._foldCat(lab.textContent, (inp && (inp.dataset.key || inp.id)) || '');
       r.classList.remove('fold-hidden', 'fold-child');
       if(!cat) continue;
@@ -22738,8 +26235,10 @@ void mainImage(out vec4 o, in vec2 f){
       });
       targets.forEach(c=>{
         const sel = c.id === 'params' ? '.par' : '.row';
-        const rows = [...c.querySelectorAll(':scope > ' + sel)].filter(r => r.querySelector('label') && r.querySelector('input'));
+        const rows = [...c.querySelectorAll(':scope > ' + sel)].filter(r => r.querySelector('label') && r.querySelector('input:not(.par-pin)'));
         if(rows.length < 4) return;
+        // 明示の見出し (@group / Image Construct の群) がある欄は、語による自動の群分けをしない (行を動かすと見出しが空になる)
+        if(c.querySelector(':scope > .param-group-head')){ c.querySelectorAll(':scope > .fold-head').forEach(h => h.remove()); rows.forEach(r => r.classList.remove('fold-hidden', 'fold-child')); return; }
         const sig = rows.length + ':' + rows.map(r => r.querySelector('label').textContent).join('|');
         if(c.dataset.foldSig === sig && c.querySelector(':scope > .fold-head')) return;
         this.foldParamRows(c, sel);
@@ -22751,7 +26250,7 @@ void mainImage(out vec4 o, in vec2 f){
     }).observe(pane, { childList:true, subtree:true });
     run();
   },
-  // FX: 詳細行 ([data-sub-of]) を親の行の › で畳む (既定は閉じる)
+  // FX: 詳細行 ([data-sub-of]) を親の行の › で畳む (既定は閉じる)。親の行は名前 + › + 量のバー
   _initSubFold(){
     const pane = document.querySelector('.pane[data-pane="post"]'); if(!pane) return;
     const groups = new Map();
@@ -22764,41 +26263,112 @@ void mainImage(out vec4 o, in vec2 f){
     groups.forEach((rows, pid)=>{
       const prow = document.getElementById(pid).closest('.row');
       const lab = prow && prow.querySelector('label');
-      if(lab && !lab.querySelector('.fold-tog')) this.foldToggle(lab, rows, 'fx.' + pid);
+      if(lab && !lab.querySelector('.fold-tog')){
+        const tog = this.foldToggle(lab, rows, 'fx.' + pid);
+        if(tog){ tog._subRows = rows; tog.addEventListener('click', ()=>this._foldMarkSched()); }
+      }
+    });
+    // 畳んだ詳細行に「既定から変えた値・仮置き・MIDI の割り当て」があれば › を色付きにする (値・仮置き・MIDI・開閉の変化のときだけ更新)
+    pane.addEventListener('input', ()=>this._foldMarkSched());
+    pane.addEventListener('change', ()=>{ this._foldDefs = null; this._foldMarkSched(); });
+    pane.addEventListener('click', ()=>{ this._foldDefs = null; this._foldMarkSched(); });
+    new MutationObserver(ms=>{ if(ms.some(m=>m.target.matches && m.target.matches('.row, .midi'))) this._foldMarkSched(); })
+      .observe(pane, { subtree:true, attributes:true, attributeFilter:['class'] });
+    this._foldMarkSched();
+  },
+  // 詳細行の部品 → App.post のキー (セレクト・チェック・種類のボタン。保存デフォルトは App.postDefaults())。スライダー・色は dblclick の戻り先と同じ基準で比べる
+  FOLD_POST_KEY: { pxFx3dExtrudeMode:'fx3dExtrudeMode', pxFx3dRollMode:'fx3dRollMode', pxFx3dRollStep:'fx3dRollStep', pxFx3dScale:'fx3dScale', pxHatchTool:'hatchTool', pxNovelText:'novelText', pxNovelFont:'novelFont', pxToneType:'toneType' },
+  _foldMarkSched(){
+    if(this._foldMarkT) return;
+    this._foldMarkT = setTimeout(()=>{ this._foldMarkT = null; this._foldMarkUpdate(); }, 0);
+  },
+  _foldMarkUpdate(){
+    const pane = document.querySelector('.pane[data-pane="post"]'); if(!pane) return;
+    const store = this._loadCtlDefaults();
+    const defs = ()=> this._foldDefs || (this._foldDefs = App.postDefaults());
+    const dz = v => App.deadParam(v);
+    const changed = el=>{
+      if(el.disabled && el.type !== 'range') return false;
+      if(el.type === 'range' || el.type === 'number'){
+        const base = el.id && store[el.id] !== undefined ? store[el.id] : el.dataset.default;
+        return base !== undefined && dz(+el.value) !== dz(+base);
+      }
+      if(el.type === 'color'){
+        const base = el.id && store[el.id] !== undefined ? store[el.id] : el.defaultValue;
+        return String(el.value).toLowerCase() !== String(base).toLowerCase();
+      }
+      const key = this.FOLD_POST_KEY[el.id]; if(!key) return false;
+      const d = defs()[key];
+      if(el.type === 'checkbox') return el.checked !== !!d;
+      return String(el.value) !== String(d == null ? '' : d);
+    };
+    pane.querySelectorAll('.fold-tog').forEach(tog=>{
+      const rows = tog._subRows; if(!rows) return;
+      let nChg = 0, nStg = 0, nMidi = 0;
+      if(!tog.classList.contains('open')){
+        for(const row of rows){
+          if(row.style.display === 'none') continue;
+          if(row.classList.contains('staged')) nStg++;
+          else if([...row.querySelectorAll('input[type=range], input[type=color], input[type=checkbox], select')].some(changed)) nChg++;
+          if([...row.querySelectorAll('[data-midi-key]')].some(el => typeof MIDI !== 'undefined' && MIDI.map[el.dataset.midiKey])) nMidi++;
+        }
+      }
+      const on = nChg + nStg + nMidi > 0;
+      tog.classList.toggle('marked', on);
+      const parts = [nChg && I18n.t("変えた値 {0}", {0:nChg}), nStg && I18n.t("仮置き {0}", {0:nStg}), nMidi && I18n.t("MIDI {0}", {0:nMidi})].filter(Boolean);
+      if(on){ const title = parts.join('・'); if(tog.title !== title) tog.title = title; tog._markTitle = true; }
+      else if(tog._markTitle){ tog._markTitle = false; I18n.bind(tog, "詳細を開く / 閉じる", "title"); }
     });
   },
   _syncSubRows(){
     const pane = document.querySelector('.pane[data-pane="post"]'); if(!pane) return;
+    const sv = App.slotView(), P = sv ? Object.assign({}, App.post, sv) : App.post;   // Slot A / B 選択中の Tone はそのスロットの種類・量で出し分ける
     const on = id => {
-      if(id === 'pxPollock' && !App.post.pollockOn) return false;
-      const r = (UI._postSlid || []).find(s => s.id === id); return !!r && App.deadParam(App.post[r.key] || 0) > 0.001;
+      const r = (UI._postSlid || []).find(s => s.id === id); return !!r && App.deadParam(P[r.key] || 0) > 0.001;
     };
     pane.querySelectorAll('[data-sub-of]').forEach(el=>{
       const live = el.dataset.subOf.split(/\s+/).some(on);
       const row = el.closest('.row');
-      if(row) row.style.opacity = live ? '' : '0.42';
+      if(row){
+        const applicable = !(el.id === 'pxToneAngle' && Math.round(P.toneType) === 7);
+        row.style.opacity = live && applicable ? '' : '0.42';
+        if(el.dataset.toneType != null) row.style.display = +el.dataset.toneType === Math.round(P.toneType || 0) ? '' : 'none';
+      }
     });
+    this._foldMarkSched();
   },
 
+  _refreshPostDetails(){
+    if(this._deferPanelRefresh('_refreshPostDetails', 'post')) return;
+    this._syncSubRows();
+    if(this._gradEditor) this._gradEditor.render();
+  },
   refreshPost(){
-    const set = (id, val, fmt, plain)=>{
-      const el = $('#'+id); const out = $('#'+id+'Val');
-      if(el) el.value = val;
-      if(out && fmt) out.textContent = plain ? fmt(val) : App.effDisplay(val, fmt);   // |値|<0.1 は "0.0"
+    const set = (id, val, fmt, plain)=>{ fmt = ParamValues.fmtFor(id, fmt);
+      const el = document.getElementById(id), out = document.getElementById(id+'Val');
+      if(el && el.value !== String(val)) el.value = val;
+      if(out && fmt){
+        const label = plain ? fmt(val) : App.effDisplay(val, fmt);
+        if(out.textContent !== label) out.textContent = label;
+      }
     };
-    const f2 = v=>v.toFixed(2), f3 = v=>v.toFixed(3), fi = v=>String(v|0);
-    const p = App.post;
+    const f2 = v=>v.toFixed(2), f3 = v=>v.toFixed(2), fi = v=>String(v|0);
+    let p = App.stageActive() ? Object.assign({}, App.post, App.stagePostOnly()) : App.post;   // 仮置きがある欄は仮置きの値を見せる
+    { const sv = App.slotView(p); if(sv) p = Object.assign({}, p, sv); }   // Slot A / B 選択中の Color 欄はそのスロットの値
     // slid() 登録分をまとめて同期 (明示 set() の追記漏れを防ぐ)。
     //   con / sat のようなオフセット表示のものは下の明示 set() が後から上書きする。
     for(const r of (UI._postSlid || [])){
-      const el = $('#'+r.id), out = $('#'+r.id+'Val');
+      const el = document.getElementById(r.id), out = document.getElementById(r.id+'Val');
       if(!el) continue;
       const v = p[r.key];
       if(typeof v !== 'number') continue;
-      el.value = v;
-      if(out && r.disp) out.textContent = r.disp(v);
+      if(el.value !== String(v)) el.value = v;
+      if(out && r.disp){
+        const label = r.disp(v);
+        if(out.textContent !== label) out.textContent = label;
+      }
     }
-    UI._syncSubRows();
+    this._refreshPostDetails();
     set('pxGamma', p.gamma, f2);
     set('pxSat',   (p.sat != null ? p.sat : 1.0) - 1.0, f2, true);
     set('pxHue',   p.hue,   f3);
@@ -22831,7 +26401,7 @@ void mainImage(out vec4 o, in vec2 f){
     set('pxMixLumBlue', p.mixLumBlue || 0, f2);
     set('pxMixLumPurple', p.mixLumPurple || 0, f2);
     set('pxMixLumMagenta', p.mixLumMagenta || 0, f2);
-    set('pxChr',   p.chr,   v=>ParamValues.format(v, {step:0.0005}, f3));
+    set('pxChr',   p.chr,   f2);
     set('pxPix',   p.pix,   fi);
     set('pxScn',   p.scn,   f2);
     set('pxGrn',   p.grn,   v=>ParamValues.format(v, {step:0.005}, f2));
@@ -22844,19 +26414,16 @@ void mainImage(out vec4 o, in vec2 f){
       if(out) out.textContent = f2(u);
     }
     set('pxGradMix',  p.gradMix || 0, f2);
-    if(UI._gradEditor) UI._gradEditor.render();   // Grad Map エディタを現状の stops で再描画
     set('pxPos',   p.pos,   fi);
     set('pxBlm',   p.blm,   f2);
     set('pxTwist', p.twist, f2);
     set('pxSlice', p.slice, f2);
-    set('pxSliceLine', p.sliceLine != null ? p.sliceLine : 0.5, f2);
-    set('pxSliceCount', p.sliceCount != null ? p.sliceCount : 0.5, f2);
-    set('pxSliceMove', p.sliceMove != null ? p.sliceMove : 0.5, f2);
-    set('pxSliceAngle', p.sliceAngle != null ? p.sliceAngle : 0, f2);
-    set('pxRingsLine', p.ringsLine != null ? p.ringsLine : 0.5, f2);
-    set('pxRingsCount', p.ringsCount != null ? p.ringsCount : 0.5, f2);
     set('pxRingsTwist', p.ringsTwist != null ? p.ringsTwist : 0.5, f2);
-    set('pxRingsWobble', p.ringsWobble != null ? p.ringsWobble : 0.5, f2);
+    set('pxPatLine', p.patLine != null ? p.patLine : 0.5, f2);
+    set('pxPatVar', p.patVar != null ? p.patVar : 0.5, f2);
+    set('pxPatCount', p.patCount != null ? p.patCount : 0.5, f2);
+    set('pxPatMove', p.patMove != null ? p.patMove : 0.5, f2);
+    set('pxPatAngle', p.patAngle != null ? p.patAngle : 0, f2);
     set('pxRingBlur', p.ringBlur || 0, f2);
     set('pxSplit', p.split || 0, f2);
     set('pxMos',   p.mosaic,f2);
@@ -22870,6 +26437,7 @@ void mainImage(out vec4 o, in vec2 f){
     set('pxCrisp', p.crisp || 0, f2);
     set('pxShock', p.shock || 0, f2);
     // Numeric sliders are refreshed by _postSlid above.
+    set('pxContourInkColor', p.contourInkColor || '#000000');
     set('pxInkBleedPaper', p.inkBleedPaper);
     set('pxHatch', p.hatch || 0, f2);
     set('pxHatchDensity', p.hatchDensity != null ? p.hatchDensity : 0.5, f2);
@@ -22895,6 +26463,10 @@ void mainImage(out vec4 o, in vec2 f){
     set('pxNeedleThick', p.needleThick || 0, f2);
     set('pxNeedleLen', p.needleLen || 0, f2);
     set('pxNeedleSides', p.needleSides != null ? p.needleSides : 5, fi);
+    set('pxNeedleShade', p.needleShade != null ? p.needleShade : 0.4, f2);
+    set('pxNeedleBevel', p.needleBevel || 0, f2);
+    set('pxNeedleBevelWidth', p.needleBevelWidth != null ? p.needleBevelWidth : 0.5, f2);
+    set('pxNeedleBevelDepth', p.needleBevelDepth != null ? p.needleBevelDepth : 0.5, f2);
     set('pxKaiser', p.kaiser || 0, f2);
     set('pxKaiserOld', p.kaiserOld || 0, f2);
     set('pxKaiserFolds', p.kaiserFolds != null ? p.kaiserFolds : 1, f2);
@@ -22914,6 +26486,8 @@ void mainImage(out vec4 o, in vec2 f){
     set('pxUzumakiTwist', p.uzumakiTwist != null ? p.uzumakiTwist : 0.5, f2);
     set('pxUzumakiSpread', p.uzumakiSpread != null ? p.uzumakiSpread : 0.5, f2);
     set('pxUzumakiDepth', p.uzumakiDepth != null ? p.uzumakiDepth : 0.5, f2);
+    set('pxUzumakiSag', p.uzumakiSag || 0, f2);
+    set('pxUzumakiSagCurve', p.uzumakiSagCurve != null ? p.uzumakiSagCurve : 0.3, f2);
     set('pxUzumakiShrink', p.uzumakiShrink != null ? p.uzumakiShrink : 0.5, f2);
     set('pxUzumakiCard', p.uzumakiCard != null ? p.uzumakiCard : 0.5, f2);
     set('pxUzumakiSpin', p.uzumakiSpin != null ? p.uzumakiSpin : 0.5, f2);
@@ -22942,6 +26516,15 @@ void mainImage(out vec4 o, in vec2 f){
     set('pxFx3dPoints', p.fx3dPoints || 0, f2);
     set('pxFx3dPointsDensity', p.fx3dPointsDensity, fi);
     set('pxFx3dCubes', p.fx3dCubes || 0, f2);
+    set('pxFx3dCubesCount', p.fx3dCubesCount != null ? p.fx3dCubesCount : 1, fi);
+    set('pxFx3dCubesSpeed', p.fx3dCubesSpeed != null ? p.fx3dCubesSpeed : 0.5, f2);
+    set('pxFx3dCubesAxis', p.fx3dCubesAxis != null ? p.fx3dCubesAxis : 0.5, f2);
+    set('pxFx3dCubesDepth', p.fx3dCubesDepth != null ? p.fx3dCubesDepth : 0.5, f2);
+    set('pxFx3dCubesShrink', p.fx3dCubesShrink != null ? p.fx3dCubesShrink : 0.5, f2);
+    set('pxFx3dCubesPush', p.fx3dCubesPush != null ? p.fx3dCubesPush : 0.5, f2);
+    set('pxFx3dCubesEase', p.fx3dCubesEase != null ? p.fx3dCubesEase : 0.5, f2);
+    set('pxFx3dCubesGap', p.fx3dCubesGap != null ? p.fx3dCubesGap : 0, f2);
+    set('pxFx3dCubesMirror', p.fx3dCubesMirror != null ? p.fx3dCubesMirror : 0, fi);
     set('pxFx3dBlinds', p.fx3dBlinds || 0, f2);
     set('pxFx3dBlindsCount', p.fx3dBlindsCount, fi);
     set('pxFx3dBlindsTwist', p.fx3dBlindsTwist, f2);
@@ -22987,17 +26570,38 @@ void mainImage(out vec4 o, in vec2 f){
     if($('#pxFx3dExtrudeMode')) $('#pxFx3dExtrudeMode').value = ['depth', 'rock'].includes(p.fx3dExtrudeMode) ? p.fx3dExtrudeMode : 'flat';
     set('pxFx3dRoll', p.fx3dRoll || 0, f2);
     set('pxFx3dRollRadius', p.fx3dRollRadius != null ? p.fx3dRollRadius : 0.5, f2);
-    set('pxFx3dRollDepth', p.fx3dRollDepth != null ? p.fx3dRollDepth : 0.5, f2);
-    set('pxFx3dRollAngle', p.fx3dRollAngle != null ? p.fx3dRollAngle : 0, f2);
+    set('pxFx3dRollAngle', p.fx3dRollAngle != null ? p.fx3dRollAngle : 0.9, f2);
+    set('pxFx3dRollRandom', p.fx3dRollRandom != null ? p.fx3dRollRandom : 0.5, f2);
+    set('pxFx3dRollBeats', p.fx3dRollBeats != null ? p.fx3dRollBeats : 1, fi);
+    set('pxFx3dRollEase', p.fx3dRollEase != null ? p.fx3dRollEase : 0.5, f2);
+    set('pxFx3dRollTight', p.fx3dRollTight != null ? p.fx3dRollTight : 0.5, f2);
     set('pxFx3dRollSpin', p.fx3dRollSpin != null ? p.fx3dRollSpin : 0.5, f2);
-    set('pxFx3dRollCurl', p.fx3dRollCurl != null ? p.fx3dRollCurl : 0.5, f2);
-    set('pxFx3dRollCam', p.fx3dRollCam != null ? p.fx3dRollCam : 0.5, f2);
+    set('pxFx3dRollTwist', p.fx3dRollTwist != null ? p.fx3dRollTwist : 0.5, f2);
+    set('pxFx3dRollTightVar', p.fx3dRollTightVar || 0, f2);
+    set('pxFx3dRollTwistVar', p.fx3dRollTwistVar || 0, f2);
+    set('pxFx3dRollRadiusVar', p.fx3dRollRadiusVar || 0, f2);
+    if($('#pxFx3dRollMode')) $('#pxFx3dRollMode').value = p.fx3dRollMode === 'page' ? 'page' : 'scroll';
+    if($('#pxFx3dRollStep')) $('#pxFx3dRollStep').value = String(p.fx3dRollStep || '45');
     set('pxFx3dAmount', p.fx3dAmount != null ? p.fx3dAmount : 1, f2);
     set('pxFx3dDepth', p.fx3dDepth != null ? p.fx3dDepth : 0.5, f2);
     set('pxFx3dStretchX', p.fx3dStretchX || 0, f2);
     set('pxFx3dStretchY', p.fx3dStretchY || 0, f2);
     set('pxFx3dStretchZ', p.fx3dStretchZ || 0, f2);
     set('pxFx3dZoom', p.fx3dZoom || 0, f2);
+    set('pxFx3dFinishOutline', p.fx3dFinishOutline != null ? p.fx3dFinishOutline : 0, f2);
+    set('pxFx3dFinishOutlineWidth', p.fx3dFinishOutlineWidth != null ? p.fx3dFinishOutlineWidth : 0.3, f2);
+    set('pxFx3dFinishShade', p.fx3dFinishShade != null ? p.fx3dFinishShade : 0, f2);
+    set('pxFx3dFinishLightX', p.fx3dFinishLightX != null ? p.fx3dFinishLightX : -0.5, f2);
+    set('pxFx3dFinishLightY', p.fx3dFinishLightY != null ? p.fx3dFinishLightY : 0.6, f2);
+    set('pxFx3dFinishAO', p.fx3dFinishAO != null ? p.fx3dFinishAO : 0, f2);
+    set('pxFx3dFinishFog', p.fx3dFinishFog != null ? p.fx3dFinishFog : 0, f2);
+    set('pxFx3dFinishFogNear', p.fx3dFinishFogNear != null ? p.fx3dFinishFogNear : 0.5, f2);
+    set('pxFx3dFinishRim', p.fx3dFinishRim != null ? p.fx3dFinishRim : 0, f2);
+    set('pxFx3dFinishSpec', p.fx3dFinishSpec != null ? p.fx3dFinishSpec : 0, f2);
+    set('pxFx3dFinishTint', p.fx3dFinishTint != null ? p.fx3dFinishTint : 0, f2);
+    set('pxFx3dFinishOutlineColor', p.fx3dFinishOutlineColor || '#000000');
+    set('pxFx3dFinishFogColor', p.fx3dFinishFogColor || '#000000');
+    set('pxFx3dFinishTintColor', p.fx3dFinishTintColor || '#ff8040');
     if($('#pxFx3dScale')) $('#pxFx3dScale').value = String(p.fx3dScale);
     if($('#pxFx3dBg')) $('#pxFx3dBg').value = p.fx3dBg === 'color' ? 'color' : 'auto';
     if($('#pxFx3dPop')) $('#pxFx3dPop').value = ['back','elastic','bounce','out','off'].includes(p.fx3dPop) ? p.fx3dPop : 'back';
@@ -23025,6 +26629,8 @@ void mainImage(out vec4 o, in vec2 f){
     set('pxAPopLine', p.aPopLine != null ? p.aPopLine : 0.5, f2);
     set('pxAPopShade', p.aPopShade != null ? p.aPopShade : 0.5, f2);
     set('pxAPopSpin', p.aPopSpin != null ? p.aPopSpin : 0.5, f2);
+    set('pxAPopSizeVar', p.aPopSizeVar != null ? p.aPopSizeVar : 1, f2);
+    set('pxAPopSidesVar', p.aPopSidesVar != null ? p.aPopSidesVar : 0, f2);
     // トグルボタン列 (.toggle-btns) の選択表示
     const press = (box, isOn)=> box.querySelectorAll('button[data-type]').forEach(b=> b.setAttribute('aria-pressed', isOn(b.dataset.type) ? 'true' : 'false'));
     { const box=$('#pxFbMode'); if(box){ const m=['add','multiply','residue'].includes(p.fbMode)?p.fbMode:'residue'; press(box, t=>t===m); }
@@ -23042,16 +26648,17 @@ void mainImage(out vec4 o, in vec2 f){
     set('pxFbResidueFaceSize', p.fbResidueFaceSize == null ? 0.5 : p.fbResidueFaceSize, f2);
     set('pxGlitchTrail', p.glitchTrail || 0, f2);
     { const box = $('#pxGlitchTrailTypes'); if(box){
-        const mask = GL.glitchTrailMask(p.glitchTrailType);
-        press(box, t=> (mask >> GL.GLITCH_TRAIL_TYPES.indexOf(t)) & 1);
+        const t0 = GL.glitchTrailType(p.glitchTrailType);
+        press(box, t=>t===t0);
       } }
     set('pxClarity', p.clarity || 0, f2);
     set('pxDenoise', p.denoise || 0, f2);
     set('pxDeband', p.deband || 0, f2);
     set('pxVibrance', p.vibrance || 0, f2);
     set('pxPollock', p.pollock || 0, f2);
-    if($('#pxPollockOn')) $('#pxPollockOn').checked = !!p.pollockOn;
-    if($('#pxPollockType')) $('#pxPollockType').value = p.pollockType || 'gloss';
+    { const box = $('#pxPollockType'); if(box){ const t = ['gloss','matt','flat','metal'].includes(p.pollockType) ? p.pollockType : 'gloss'; press(box, x=>x===t); } }
+    if($('#pxNovelText')) $('#pxNovelText').value = p.novelText || '';
+    if($('#pxNovelFont')) $('#pxNovelFont').value = p.novelFont || '';
     set('pxPollockSize', p.pollockSize != null ? p.pollockSize : 0.5, f2);
     set('pxPollockLength', p.pollockLength != null ? p.pollockLength : 0.5, f2);
     set('pxPollockDensity', p.pollockDensity != null ? p.pollockDensity : 0.5, f2);
@@ -23089,7 +26696,7 @@ void mainImage(out vec4 o, in vec2 f){
     set('pxWaveformWidthVar', p.waveformWidthVar != null ? p.waveformWidthVar : 0.55, f2);
     set('pxSlitScan', p.slitScan||0, f2);
     set('pxSlitCalm', p.slitCalm != null ? p.slitCalm : 0.5, f2);
-    set('pxPaletteAmt', p.paletteAmt||0, f2);
+    set('pxPaletteAmt', (p.paletteAmt||0) * App.paletteSign(), f2);
     if($('#pxCosPalette')) $('#pxCosPalette').value = String(p.cosPalette||0);
   },
 
@@ -23156,15 +26763,24 @@ void mainImage(out vec4 o, in vec2 f){
   },
   // シェーダ並べ替えのドロップ挿入線をクリア
   _clearShDrop(){ if(this._shDropTile){ this._shDropTile.style.boxShadow = ''; this._shDropTile = null; } },
+  // tile の次にある「鍵を持つ通常タイル」の鍵 (フォルダタイル / Back は飛ばす)。無ければ '' (末尾)
+  _nextItemKey(tile){
+    let el = tile.nextElementSibling;
+    while(el && !(el.classList.contains('thumb-tile') && el.dataset.fkey)) el = el.nextElementSibling;
+    return el ? el.dataset.fkey : '';
+  },
   // Visual タブのタイルを同じ区分 (cat) の中でドラッグ並べ替えできるようにする (間にピンクの挿入線)。
   //   key = タイルの識別 (PRESETS の index / 動画の名前)。落としたら apply(動かすタイルの key, 落とした先の key, 手前か)
+  //   フォルダタイルが落ちてきたときは、タイルの手前/後ろへフォルダの表示位置 (pos) を移す (App.folderSetPos)
   _bindReorder(tile, cat, key, apply){
     tile.draggable = true;
-    tile.addEventListener('dragstart', e=>{ UI._shDrag = {cat, key}; tile.style.opacity = '0.4'; try{ e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(key)); }catch(_){} });
+    tile.addEventListener('dragstart', e=>{ UI._shDrag = {cat, key, fkey: tile.dataset.fkey}; tile.style.opacity = '0.4'; try{ e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(key)); }catch(_){} });
     tile.addEventListener('dragend', ()=>{ tile.style.opacity = ''; UI._clearShDrop(); UI._shDrag = null; });
     tile.addEventListener('dragover', e=>{
-      const d = UI._shDrag;
-      if(!d || d.cat !== cat || d.key === key) return;
+      const d = UI._shDrag, fd = UI._folderDrag;
+      const itemDrag = d && d.cat === cat && d.key !== key;
+      const folderDrag = !itemDrag && fd && fd.cat === cat;
+      if(!itemDrag && !folderDrag) return;
       e.preventDefault(); try{ e.dataTransfer.dropEffect = 'move'; }catch(_){}
       const rect = tile.getBoundingClientRect();
       const before = (e.clientX - rect.left) < rect.width / 2;
@@ -23176,8 +26792,167 @@ void mainImage(out vec4 o, in vec2 f){
       e.preventDefault();
       const before = UI._shDropBefore; UI._clearShDrop();
       const d = UI._shDrag; UI._shDrag = null;
-      if(d && d.cat === cat && d.key !== key) apply(d.key, key, before);
+      const fd = UI._folderDrag; UI._folderDrag = null;
+      if(d && d.cat === cat && d.key !== key){
+        App.folderMove(cat, d.fkey, App.folderOf(cat, tile.dataset.fkey), true);   // 落とした先のタイルと同じフォルダ (フォルダの外) へ移す
+        apply(d.key, key, before);
+      } else if(fd && fd.cat === cat){
+        App.folderSetPos(cat, fd.id, before ? tile.dataset.fkey : UI._nextItemKey(tile));
+      }
     });
+  },
+  // ─── フォルダ (Preset / Visual) ───────────────────
+  //   フォルダはタイル (中身の先頭 4 枚の 2×2 + 名前と件数)。押すとその欄がフォルダの中身だけの表示に替わり、先頭の「← Back」で戻る。
+  //   タイルを全部入れたあとに 1 回、data-fkey を持つタイルを振り分ける (隠すタイルは .fold-out。「なし」・読み込みタイルは data-fkey を持たない)。
+  //   開いているフォルダは欄ごとにこのページの間だけ覚える (UI._openFolder)。検索中はフォルダに関係なくヒットを全部並べる (grid の .searching)。
+  _openFolder: {},
+  _applyFolders(grid, cat){
+    if(!grid) return;
+    grid.querySelectorAll(':scope > .folder-tile, :scope > .folder-back').forEach(el => el.remove());
+    const tiles = [...grid.querySelectorAll(':scope > .thumb-tile[data-fkey]')];
+    const list = App.folders(cat);
+    const open = list.find(f => f.id === this._openFolder[cat]) || null;
+    if(!open) delete this._openFolder[cat];
+    if(open){
+      const mem = new Set(open.items);
+      grid.querySelectorAll(':scope > .thumb-tile').forEach(t => t.classList.toggle('fold-out', !mem.has(t.dataset.fkey)));
+      grid.insertBefore(this._folderBack(cat, open), grid.firstChild);
+      return;
+    }
+    const filed = new Set(list.flatMap(f => f.items));
+    grid.querySelectorAll(':scope > .thumb-tile').forEach(t => t.classList.toggle('fold-out', !!t.dataset.fkey && filed.has(t.dataset.fkey)));
+    // フォルダの挿入先: pos があればそのタイルの手前 ('' なら末尾)、無ければ従来どおり先頭の未収納タイルの手前
+    const anchor = tiles.find(t => !filed.has(t.dataset.fkey)) || null;
+    for(const f of list){
+      const mem = new Set(f.items);
+      const tile = this._folderTile(cat, f, tiles.filter(t => mem.has(t.dataset.fkey)));
+      let target = anchor;
+      if(f.pos === '') target = null;
+      else if(f.pos) target = grid.querySelector(':scope > .thumb-tile[data-fkey="' + CSS.escape(f.pos) + '"]') || anchor;
+      grid.insertBefore(tile, target);
+    }
+  },
+  _folderGrid(cat){ return cat === 'preset' ? $('#presetList') : $('#thumbGrid .visSec[data-cat="' + cat + '"] .visGrid'); },
+  _setOpenFolder(cat, id){
+    if(id) this._openFolder[cat] = id; else delete this._openFolder[cat];
+    this._applyFolders(this._folderGrid(cat), cat);
+    if(cat === 'preset') this.applyPresetFilter(); else this.applyVisualFilter();
+    const g = this._folderGrid(cat);
+    if(g && g.getBoundingClientRect().top < 0) g.scrollIntoView({block:'start'});   // 欄の先頭が画面より上なら、開いた / 戻った先の先頭へ
+  },
+  // 検索のあとに: 検索中はフォルダのタイル・Back を隠し、フォルダに入っているタイルも並べる (CSS の .searching)
+  _filterFolders(grid, searching){ if(grid) grid.classList.toggle('searching', searching); },
+  // ドラッグ中のタイルの鍵 (同じ区分のときだけ)
+  _folderTileDrag(cat){
+    return cat === 'preset' ? (UI._dragFrom != null ? (App._loadPresetLib()[UI._dragFrom] || {}).id : null)
+                            : (UI._shDrag && UI._shDrag.cat === cat ? UI._shDrag.fkey : null);
+  },
+  // タイルを el へ落とす = onItem(鍵) / onFolder(フォルダの id, 手前か) = フォルダのタイルどうしのドラッグ
+  _folderDropTarget(el, cat, onItem, onFolder){
+    el.addEventListener('dragover', e=>{
+      const fd = UI._folderDrag;
+      const folder = onFolder && fd && fd.cat === cat && fd.id !== el.dataset.fid;
+      if(!folder && UI._folderTileDrag(cat) == null) return;
+      e.preventDefault(); e.stopPropagation(); try{ e.dataTransfer.dropEffect = 'move'; }catch(_){}
+      UI._clearShDrop(); UI._clearPrDrop(); UI._clearFolderDrop();
+      if(folder){ const r = el.getBoundingClientRect(); UI._folderDropBefore = (e.clientX - r.left) < r.width / 2; el.style.boxShadow = (UI._folderDropBefore ? '-3px 0 0 0 ' : '3px 0 0 0 ') + '#ff2d9b'; }
+      else el.classList.add('drop-in');
+      UI._folderDropEl = el;
+    });
+    el.addEventListener('dragleave', e=>{ if(!el.contains(e.relatedTarget)) UI._clearFolderDrop(); });
+    el.addEventListener('drop', e=>{
+      e.preventDefault(); e.stopPropagation();
+      const before = UI._folderDropBefore; UI._clearFolderDrop();
+      const fd = UI._folderDrag; UI._folderDrag = null;
+      if(fd){ if(onFolder && fd.cat === cat) onFolder(fd.id, before); return; }
+      const item = UI._folderTileDrag(cat);
+      UI._shDrag = null; UI._dragFrom = null;
+      if(item != null) onItem(item);
+    });
+  },
+  _clearFolderDrop(){ const el = this._folderDropEl; if(el){ el.classList.remove('drop-in'); el.style.boxShadow = ''; } this._folderDropEl = null; },
+  _folderTile(cat, f, members){
+    const tile = document.createElement('div');
+    tile.className = 'thumb-tile folder-tile';
+    tile.dataset.fid = f.id;
+    const grid = document.createElement('div'); grid.className = 'folder-mosaic';
+    // 中身の先頭 4 枚のサムネを写す (サムネは後から届くので、描けたら・少し後にもう一度写す)
+    members.slice(0, 4).forEach(m => {
+      const cv = document.createElement('canvas'); cv.width = Preview.W; cv.height = Preview.H;
+      const paint = ()=>{
+        const src = [...m.querySelectorAll('canvas, img')].find(s => s.tagName === 'CANVAS' ? s.width : (s.complete && s.naturalWidth));
+        if(src) try{ cv.getContext('2d').drawImage(src, 0, 0, cv.width, cv.height); }catch(e){}
+      };
+      paint();
+      m.querySelectorAll('canvas').forEach(c => c.addEventListener('__drawn__', paint));
+      m.querySelectorAll('img').forEach(im => im.addEventListener('load', paint));
+      setTimeout(paint, 1500);
+      grid.appendChild(cv);
+    });
+    tile.appendChild(grid);
+    const lbl = document.createElement('div'); lbl.className = 'label'; lbl.textContent = f.name + ' (' + members.length + ')';
+    tile.appendChild(lbl);
+    const mk = (icon, slot, title, fn)=>{
+      const b = document.createElement('div'); b.className = 'ico-btn'; I18n.bind(b, title, 'title');
+      b.style.cssText = 'top:2px;left:calc(2px + (var(--ico) + 2px) * ' + slot + ')'; VJIcon.set(b, icon);
+      b.addEventListener('click', e=>{ e.stopPropagation(); fn(); });
+      tile.appendChild(b);
+    };
+    mk('edit', 0, 'フォルダ名を変更', ()=> App._prompt(I18n.t('フォルダ名'), f.name, v => App.folderRename(cat, f.id, v)));
+    mk('close', 1, 'フォルダを削除 (中身は消えません)', ()=> App._confirm(I18n.t('フォルダを削除しますか (中身はフォルダの外へ戻ります): ') + f.name, ()=> App.folderDelete(cat, f.id)));
+    tile.addEventListener('click', ()=> UI._setOpenFolder(cat, f.id));
+    tile.draggable = true;
+    tile.addEventListener('dragstart', e=>{ e.stopPropagation(); UI._folderDrag = {cat, id: f.id}; tile.style.opacity = '0.4'; try{ e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', f.name); }catch(_){} });
+    tile.addEventListener('dragend', ()=>{ tile.style.opacity = ''; UI._folderDrag = null; UI._clearFolderDrop(); });
+    this._folderDropTarget(tile, cat, item => App.folderMove(cat, item, f.id), (fromId, before) => App.folderReorder(cat, fromId, f.id, before));
+    return tile;
+  },
+  // フォルダを開いている間の先頭のタイル: 押すと戻る / タイルを落とすとフォルダから出す
+  _folderBack(cat, f){
+    const tile = document.createElement('div');
+    tile.className = 'thumb-tile folder-back';
+    const t = document.createElement('div'); t.className = 'folder-back-txt';
+    t.append('← Back');
+    const nm = document.createElement('span'); nm.textContent = f.name; t.appendChild(nm);
+    tile.appendChild(t);
+    I18n.bind(tile, 'フォルダの外へ戻る (タイルを落とすとフォルダから出す)', 'title');
+    tile.addEventListener('click', ()=> UI._setOpenFolder(cat, null));
+    this._folderDropTarget(tile, cat, item => App.folderMove(cat, item, null));
+    return tile;
+  },
+  // 欄の見出しの「+ Folder」
+  _newFolder(cat){ App._prompt(I18n.t('新しいフォルダの名前'), '', v => App.folderAdd(cat, v, null)); },
+  // タイルのフォルダボタン (タッチではドラッグできないので、入れる・出す・作るをここで完結させる)。slot = 左上の小ボタンの何番目か
+  _folderBtn(cat, key, slot){
+    const b = document.createElement('div');
+    b.className = 'ico-btn fld-btn'; b.style.cssText = 'top:2px;left:calc(2px + (var(--ico) + 2px) * ' + slot + ')';
+    I18n.bind(b, 'フォルダへ入れる / 出す', 'title');
+    VJIcon.set(b, 'folder');
+    b.addEventListener('click', e=>{ e.stopPropagation(); UI._pickFolder(cat, key); });
+    return b;
+  },
+  _pickFolder(cat, key){
+    if(App._confirmClose) App._confirmClose();
+    const cur = App.folderOf(cat, key);
+    const ov = document.createElement('div'); ov.className = 'folder-pick';
+    const box = document.createElement('div'); box.className = 'folder-pick-box';
+    const ttl = document.createElement('div'); ttl.className = 'folder-pick-ttl'; ttl.textContent = I18n.t('フォルダ');
+    box.appendChild(ttl);
+    const close = ()=>{ try{ ov.remove(); }catch(e){} window.removeEventListener('keydown', onKey, true); if(App._confirmClose === close) App._confirmClose = null; };
+    const onKey = e=>{ if(e.key === 'Escape'){ e.preventDefault(); e.stopImmediatePropagation(); close(); } };
+    const item = (label, on, fn)=>{
+      const b = document.createElement('button'); b.textContent = label; if(on) b.classList.add('on');
+      b.addEventListener('click', ()=>{ close(); fn(); });
+      box.appendChild(b);
+    };
+    for(const f of App.folders(cat)) item(f.name, f.id === cur, ()=> App.folderMove(cat, key, f.id));
+    if(cur) item(I18n.t('フォルダから出す'), false, ()=> App.folderMove(cat, key, null));
+    item('+ ' + I18n.t('新しいフォルダ'), false, ()=> App._prompt(I18n.t('新しいフォルダの名前'), '', v => App.folderAdd(cat, v, key)));
+    ov.appendChild(box);
+    ov.addEventListener('click', e=>{ if(e.target === ov) close(); });
+    window.addEventListener('keydown', onKey, true);
+    document.body.appendChild(ov);
+    App._confirmClose = close;
   },
   // Preset タブのドラッグ挿入線 (Visual タブと同仕様: タイル間にピンクの線)
   _clearPrDrop(){ if(this._prDropTile){ this._prDropTile.style.boxShadow = ''; this._prDropTile = null; } },
@@ -23215,6 +26990,20 @@ void mainImage(out vec4 o, in vec2 f){
     });
   },
   // Visual タブ: Code / Movie / Shader を欄 (.visSec) ごとのグリッドへ表示 (Movie は動画ファイルを統合)
+  // 素材 (movies/ と images/ のフォルダ) の一覧を読み直す。本番中に素材を足したとき用 (ページは読み直さない)
+  async reloadMedia(){
+    const btn = $('#visReload');
+    if(btn) btn.disabled = true;
+    try{
+      if(typeof ImageMode !== 'undefined'){
+        if(!ImageMode.initialized && GL.gl) ImageMode.init(GL.gl);
+        await ImageMode.loadFolderIndex(true);
+        this.refreshImageMode();
+      }
+      this.populatePresets();
+      toast(I18n.t('素材の一覧を読み直しました'));
+    }finally{ if(btn) btn.disabled = false; }
+  },
   populatePresets(){
     const root = $('#thumbGrid');
     if(!root) return;
@@ -23237,7 +27026,7 @@ void mainImage(out vec4 o, in vec2 f){
     } else {
       this._thumbObserver = null;   // 非対応環境: 従来通り(onerror で即キュー)
     }
-      const MODE_KINDS = ['none','layer','manga','video','aratanagara','slicer','cyberui','novel','inkelly','boltzmann','grayscott','pen','caverns','shelf','ribbon','photoplane','image','textdeform','ugomeki','spacetype','shredder','transflock','liquidpeel','windflock','rhizome','rzfan','rzpacks','rzstack','rztube','surrealfloat','tower4149','fude','chrometype','glitchtype','imgconstruct'];
+      const MODE_KINDS = ['none','layer','manga','video','aratanagara','slicer','cyberui','novel','inkelly','boltzmann','grayscott','pen','caverns','shelf','ribbon','photoplane','image','textdeform','ugomeki','spacetype','shredder','transflock','liquidpeel','windflock','rhizome','rzfan','rzpacks','rzstack','rztube','surrealfloat','tower4149','fude','chrometype','glitchtype','imgconstruct','svgvertex','photoshards','symtype','symjed','symdiag','symposter','symlaff','symcosmo','symacid','symtile','symcosmos','symedit','symatlas','symscore','symblue','symflap','symgenko','symgeo','symcircle','symtate','symscope','symhud','symlock','symseal','symradiant','symtreat','symjring','symjpol','symjstar','symjency','symjindex','symjwall','symvstack','symvscroll','symvrain'];
       // p5.js/WebGL の多パスシェーダ系エンジンは「Shader」分類に含める(モード扱いしない)
       const SHADER_ENGINES = ['caverns','boltzmann','grayscott','inkelly','ribbon','tower4149'];
       const isModeKind = (k)=> MODE_KINDS.includes(k) && !SHADER_ENGINES.includes(k);
@@ -23272,10 +27061,12 @@ void mainImage(out vec4 o, in vec2 f){
     }
 
     // 1 プリセット分のタイル (thumbCanvases[i] に canvas を割当)。クリックで現スロットにロード。
+    const hidden = new Set(App._hiddenVisuals());   // Delete Mode の × で隠した Shader / Code / Movie
     const makeTile = (i, catOverride)=>{
       const p = PRESETS[i];
       if(p.kind === 'video') return;   // VIDEO (Loop Player) は非表示
       if(p.replacedBy) return;         // 新版がある旧版シェーダは非表示 (App._markReplacedShaders)
+      if(p.kind !== 'none' && hidden.has(p.name)) return;   // Delete Mode の × で隠したもの
       const tile = document.createElement('div');
       tile.className = 'thumb-tile';
       tile.dataset.idx = String(i);
@@ -23333,7 +27124,11 @@ void mainImage(out vec4 o, in vec2 f){
                      : (p.kind === 'chrometype') ? 'CHROME\nTYPE'
                      : (p.kind === 'imgconstruct') ? 'IMAGE\nCONSTRUCT'
                      : (p.kind === 'glitchtype') ? 'GLITCH\nTYPE'
+                     : (p.kind === 'symtype') ? 'SYM\nTYPE'
+                     : (p.kind === 'symjed') ? 'JAPAN\nEDITORIAL'
                      : (p.kind === 'tower4149') ? '41/49\nTOWER'
+                     : (p.kind === 'svgvertex') ? 'SVG\nVERTEX'
+                     : (p.kind === 'photoshards') ? 'PHOTO\nSHARDS'
                      : (p.kind === 'fude') ? 'FUDE'
                      : (p.kind === 'spacetype') ? 'SPACE\nTYPE'
                      : (p.kind === 'ribbon') ? 'RIBBON\nLINES'
@@ -23362,7 +27157,7 @@ void mainImage(out vec4 o, in vec2 f){
         const g = UI._gifFor(UI._modeGifMap, p.name);
         if(g) UI._gifStillHover(tile, ph, g);   // 通常静止/ホバーでアニメ
         const b = document.createElement('div');
-        b.className = 'ico-btn'; b.style.cssText = 'top:2px;right:2px'; I18n.bind(b, "このモードに切替してGIFサムネを生成", "title");
+        b.className = 'ico-btn gif-btn'; b.style.cssText = 'top:2px;left:calc(2px + var(--ico) + 2px)'; I18n.bind(b, "このモードに切替してGIFサムネを生成", "title");   // プリセットと同じく名前変更の右隣
         VJIcon.set(b, 'refresh');
         b.addEventListener('click', e=>{ e.stopPropagation(); App.captureVisualGif(i); });
         tile.appendChild(b);
@@ -23374,6 +27169,7 @@ void mainImage(out vec4 o, in vec2 f){
         VJIcon.set(eb, 'edit');
         eb.addEventListener('click', e=>{ e.stopPropagation(); UI._renameVisualTile(p.name, _sidPre, lbl); });
         tile.appendChild(eb); }
+      if(p.kind !== 'none') tile.appendChild(UI._visualDelBtn(_sidPre + _disp, false, ()=>App.hideVisual(p.name)));
       tile.addEventListener('mouseenter', ()=>{ Preview.hoveredIdx = i; });
       tile.addEventListener('mouseleave', ()=>{ if(Preview.hoveredIdx === i) Preview.hoveredIdx = -1; });
       UI._precompileOnHover(tile, ()=>App.precompilePreset(i));
@@ -23385,7 +27181,11 @@ void mainImage(out vec4 o, in vec2 f){
       tile.addEventListener('dragend', ()=>{ setTimeout(()=>{ UI._visDragIdx = null; }, 0); });
       // Code / Shader は同じ区分の中でドラッグ並べ替え可 (各見出しの先頭に置く「なし」は除く)
       const rcat = catOverride ? null : App._presetCat(p);
-      if(rcat) UI._bindReorder(tile, rcat, i, (from, to, before)=> App.catalogReorder(from, to, before));
+      if(rcat){
+        tile.dataset.fkey = p.name;   // フォルダの鍵
+        tile.appendChild(UI._folderBtn(rcat, p.name, MODE_KINDS.includes(p.kind) ? 2 : 1));   // GIF ボタンを持つタイルはその右
+        UI._bindReorder(tile, rcat, i, (from, to, before)=> App.catalogReorder(from, to, before));
+      }
       grids[tile.dataset.cat].appendChild(tile);
       this.thumbCanvases[i] = c;
       c.addEventListener('__drawn__', ()=>{ if(ph.parentNode) ph.parentNode.removeChild(ph); });
@@ -23422,15 +27222,22 @@ void mainImage(out vec4 o, in vec2 f){
         if(ph.parentNode) ph.remove();
       };
       img.onerror = ()=>{};
-      img.src = item.url.replace(/([^/]+)\.[^.]+$/, 'thumbs/$1.jpg');
+      const dropped = MediaStore.isDropVideo(item.url);   // 取り込み動画 (ブラウザ保存 / セッション限り)
+      if(!dropped) img.src = item.url.replace(/([^/]+)\.[^.]+$/, 'thumbs/$1.jpg');
       // サーバー共通 GIF サムネ (あれば) + 生成(⟳)ボタン
-      const mg = UI._gifFor(UI._modeGifMap, item.name, 'movie_');
+      // 取り込み動画の GIF はその動画の保存に入る (サーバー共通のストアには上げない)
+      const mg = dropped ? (item._gif || null) : UI._gifFor(UI._modeGifMap, item.name, 'movie_');
       if(mg) UI._gifStillHover(tile, ph, mg);   // 通常静止/ホバーでアニメ
-      const gb = document.createElement('div');
-      gb.className = 'ico-btn'; gb.style.cssText = 'top:2px;right:2px'; I18n.bind(gb, "この動画でGIFサムネを生成", "title");
-      VJIcon.set(gb, 'refresh');
-      gb.addEventListener('click', e=>{ e.stopPropagation(); App.captureMovieGif(item.url, item.name); });
-      tile.appendChild(gb);
+      { const gb = document.createElement('div');
+        gb.className = 'ico-btn gif-btn'; gb.style.cssText = 'top:2px;right:2px'; I18n.bind(gb, "この動画でGIFサムネを生成", "title");
+        VJIcon.set(gb, 'refresh');
+        gb.addEventListener('click', e=>{ e.stopPropagation(); App.captureMovieGif(item.url, item.name); });
+        tile.appendChild(gb); }
+      // 取り込み動画は保存ごと消す。movies/ の動画は一覧から隠すだけ (ファイルは消さない)
+      tile.appendChild(UI._visualDelBtn(item.name, dropped, async ()=>{
+        if(dropped) await MediaImport.removeVideo(item.url);
+        else App.hideVisual(item.name);
+      }, dropped && item._unsaved));
       tile.addEventListener('click', ()=>{ if(App.transitionVideo) App.transitionVideo(item.url, item.name); });
       return tile;
     };
@@ -23446,6 +27253,8 @@ void mainImage(out vec4 o, in vec2 f){
     if(noneIdx >= 0) makeTile(noneIdx, 'movie');            // Movie セクションの先頭
     if(noneIdx >= 0) makeTile(noneIdx, 'shader');           // Shader セクションの先頭
     shaderIdx.forEach(i => makeTile(i));
+    this._applyFolders(grids.mode, 'mode');
+    this._applyFolders(grids.shader, 'shader');
     UI._refreshLazyTiles();
 
     const cnt = $('#thumbCount');
@@ -23456,18 +27265,21 @@ void mainImage(out vec4 o, in vec2 f){
     (async ()=>{
       let movies = [];
       try{ if(typeof Movie !== 'undefined'){ if(!Movie.initialized && typeof GL !== 'undefined' && GL.gl) Movie.init(GL.gl); movies = await Movie.scanFolder(); } }catch(e){}
-      // 書き込み不可配信でブラウザ保存 (IndexedDB) した取り込み動画も一覧へ足す
-      movies = (movies || []).concat((typeof MediaImport !== 'undefined') ? MediaImport.storedVideos : []);
+      // 書き込み不可配信で取り込んだ動画 (ブラウザ保存 / セッション限り) も一覧へ足す
+      if(typeof MediaImport !== 'undefined'){ await MediaImport.restoreVideos(); movies = (movies || []).concat(MediaImport.storedVideos); }
       if(gen !== UI._visGen) return;   // await 中に再ビルドされたら、古い一覧を足さない
       if(!movies || !movies.length) return;   // Movie 欄と「＋ 動画」タイルは残す
       // 保存済みの並び順で並べ (M 番号は表示順)、Movie の中でドラッグ並べ替え可
-      movies = App._sortByOrder(movies, 'movie', m => m.name);
+      movies = App._sortByOrder(movies.filter(m => !hidden.has(m.name)), 'movie', m => m.name);
       const mnames = movies.map(m => m.name);
       movies.forEach((item, i)=>{
         const tile = makeMovieTile(item, i + 1);
+        tile.dataset.fkey = item.name;
+        tile.appendChild(UI._folderBtn('movie', item.name, 1));
         UI._bindReorder(tile, 'movie', item.name, (from, to, before)=> App._reorderNames('movie', mnames, from, to, before));
         grids.movie.appendChild(tile);
       });
+      UI._applyFolders(grids.movie, 'movie');
       UI.applyVisualFilter();
     })();
   },
@@ -23492,6 +27304,22 @@ void mainImage(out vec4 o, in vec2 f){
       t.classList.toggle('lazy-pending', pending);
       t.classList.toggle('lazy-loading', pending && this._lazyLoading(p.kind));   // 読み込み中は Loading… を出す
     });
+  },
+  // Visual タイル右上の × (Settings の Delete Mode が ON の間だけ CSS で出す)。remove = 保存ごと消す / それ以外は一覧から隠す
+  _visualDelBtn(name, remove, fn, unsaved){
+    const del = document.createElement('button');
+    del.className = 'ico-btn del-btn'; del.style.cssText = 'top:2px;right:2px';
+    const note = unsaved ? " (一覧から外します)" : remove ? " (このブラウザの保存から消えます)" : " (一覧から隠します。Settings の Hidden Visuals で戻せます)";
+    I18n.bind(del, unsaved ? "一覧から外す (このセッション)" : remove ? "削除 (このブラウザの保存から消えます)" : "一覧から隠す", "title");
+    VJIcon.set(del, 'close');
+    del.addEventListener('click', e=>{
+      e.stopPropagation();
+      App._confirm(I18n.t(remove ? "削除しますか: " : "隠しますか: ") + name + I18n.t(note), async ()=>{
+        try{ await fn(); toast(I18n.t(remove ? "削除: " : "隠しました: ") + name); }
+        catch(err){ toast(I18n.t("削除失敗: ") + (err && err.message || err)); }
+      });
+    });
+    return del;
   },
   // 画像 / 動画の読み込みタイル (欄の先頭 1 行、高さはサムネ 1 枚ぶん。クリックで file input を開き、ドロップと同じ MediaImport で取り込む)
   _importTile(what, inputSel, cat){
@@ -23520,29 +27348,28 @@ void mainImage(out vec4 o, in vec2 f){
   },
 
   refreshActiveThumb(){
+    if(this._deferPanelRefresh('refreshActiveThumb', 'shader')) return;
     // mark active preset (per slot) — 並び替え後も preset index (data-idx) で照合
     const aIdx = this.activePresetIdx[App.activeSlot];
     $$('#thumbGrid .thumb-tile').forEach(t => t.classList.toggle('on', t.dataset.idx !== undefined && Number(t.dataset.idx) === aIdx));
   },
 
-  // Visual タブ: 検索ボックス + カテゴリ(タグ)ボタンでグリッドを絞り込む
+  // Visual タブ: 検索ボックスでグリッドを絞り込む
   applyVisualFilter(){
     const inp = $('#visualSearch');
     const q = (inp ? inp.value : '').toLowerCase().trim();
-    const onBtn = document.querySelector('.visFilter.on');
-    const cat = onBtn ? onBtn.dataset.cat : 'all';
     $$('#thumbGrid .visSec').forEach(sec=>{
-      const okCat = (cat === 'all') || (sec.dataset.cat === cat);
       let hits = 0;
       sec.querySelectorAll('.thumb-tile').forEach(t=>{
-        const imp = t.classList.contains('import-tile');   // 読み込みタイルは検索結果ではないので、検索中は隠す
+        const imp = t.matches('.import-tile, .folder-tile, .folder-back');   // 読み込みタイル・フォルダは検索結果ではないので、検索中は隠す
         const name = ((t.querySelector('.label')||{}).textContent || t.title || '').toLowerCase();
         const okQ = !q || (!imp && name.includes(q));
         t.style.display = okQ ? '' : 'none';
         if(okQ) hits++;
       });
-      sec.style.display = (okCat && (!q || hits)) ? '' : 'none';   // 検索中は 1 件もヒットしない欄を隠す
+      sec.style.display = (!q || hits) ? '' : 'none';   // 検索中は 1 件もヒットしない欄を隠す
     });
+    $$('#thumbGrid .visGrid').forEach(g => this._filterFolders(g, !!q));
   },
 
   openTab(name){
@@ -23551,6 +27378,7 @@ void mainImage(out vec4 o, in vec2 f){
     const wasSearch = !!(ae && (ae.id === 'visualSearch' || ae.id === 'presetSearch'));
     $$('.tab').forEach(t=>t.classList.toggle('on', t.dataset.tab===name));
     $$('.pane').forEach(p=>p.classList.toggle('on', p.dataset.pane===name));
+    this._schedulePanelRefresh();
     if(name === 'shader' && this.refreshImageMode) this.refreshImageMode();   // Visual を開いたら Image フォルダを反映
     if(wasSearch){
       const inp = name === 'preset' ? $('#presetSearch') : (name === 'shader' ? $('#visualSearch') : null);
@@ -23559,20 +27387,15 @@ void mainImage(out vec4 o, in vec2 f){
   },
 
   compileFromEditor(){
+    if(App.slotBothBlocked()) return;
     const src = $('#code').value;
     if(!src.trim()){ toast('Editor is empty'); return; }
     // Editor からのコンパイルはシェーダモードへ切替。手動編集は即時エラー表示のため同期コンパイル。
     GL.slots[App.activeSlot].kind = 'shader';
     const ok = GL.compileSlot(App.activeSlot, src, {sync:true, editor:true});
     if(ok) GL.slots[App.activeSlot].edited = true;   // 落ちた後の復元でプリセットのコードに戻さない
-    if(ok){ this.hideError(); this.refreshParams(); this.updateGutter([]); this.refreshFmt(); this.refreshSlot(); toast('Compiled ('+GL.slots[App.activeSlot].format+')'); }
-    else { this.showError(GL.slots[App.activeSlot].errors); this.updateGutter(Shader.errorLines(GL.slots[App.activeSlot].errors)); this.refreshFmt(); }
-  },
-  refreshFmt(){
-    const f = GL.slots[App.activeSlot].format || '—';
-    const el = $('#fmtBadge'); if(!el) return;
-    el.textContent = f;
-    el.style.color = f==='shadertoy' ? 'var(--acc2)' : f==='sandbox' ? 'var(--warn)' : 'var(--dim)';
+    if(ok){ this.hideError(); this.refreshParams(); this.updateGutter([]); this.refreshSlot(); toast('Compiled ('+GL.slots[App.activeSlot].format+')'); }
+    else { this.showError(GL.slots[App.activeSlot].errors); this.updateGutter(Shader.errorLines(GL.slots[App.activeSlot].errors)); }
   },
   showError(msg){ const e=$('#errbox'); e.textContent = msg; e.classList.add('show'); },
   hideError(){ $('#errbox').classList.remove('show'); },
@@ -23603,7 +27426,11 @@ void mainImage(out vec4 o, in vec2 f){
       lb.textContent = m.label;
       cell.appendChild(cvs); cell.appendChild(lb);
       cell.__cvs = cvs; cell.__ctx = cvs.getContext('2d');
-      cell.addEventListener('click', ()=>{
+      cell.__mode = m.key;
+      const stageIt = (e)=>{ e.preventDefault(); e.stopPropagation(); App.stageBlend(m.key); };   // 右クリック / Option + クリック = 仮置き
+      cell.addEventListener('contextmenu', stageIt);
+      cell.addEventListener('click', (e)=>{
+        if(e.altKey){ stageIt(e); return; }
         App.setBlendMode(m.key);
         const cb = document.querySelector('#cfBlend'); if(cb) cb.value = m.key;
         if(typeof MIDI !== 'undefined' && MIDI.refreshLeds) MIDI.refreshLeds();
@@ -23612,6 +27439,11 @@ void mainImage(out vec4 o, in vec2 f){
       });
       bar.appendChild(cell);
     });
+  },
+  // Blend 行の仮置きの印
+  _markStagedBlend(){
+    const st = App.postStage['@blendMode'];
+    $$('.bp').forEach(c=>c.classList.toggle('staged', !!st && c.__mode === st));
   },
   refreshPreviewBadges(){
     const P = (typeof App !== 'undefined' && App.post) ? App.post : {};
@@ -23630,8 +27462,28 @@ void mainImage(out vec4 o, in vec2 f){
     if(on(P.gradMix))  main.push({ t:'GRAD', title:'Grad Map' + (dz(P.gradMix) < 0 ? I18n.t(" (反転)") : '') });
     if(on(P.hue))      main.push({ t:'HUE', title:'Hue Shift' });
     if(on(P.inv))      main.push({ t:'INV', title:'Invert' });
-    if(on(P.sat, 0.01) && Math.abs(dz(P.sat) - 1) > 0.01) main.push({ t:'SAT', title:'Saturation' });
+    if(P.sat != null && Math.abs(dz(P.sat) - 1) > 0.01) main.push({ t:'SAT', title:'Saturation' });
+    if(on(P.novel))    main.push({ t:'NOVEL', title:'Novel' });
+    if(on(P.tone))     main.push({ t:'TONE', title:'Tone' });
     if(on(P.gain))     main.push({ t:'FLASH', title:'Flash' });
+    // Slot A / B だけに掛けている Color (post.colA / colB)。合成プレビューと同じ札をそのスロットにも出す
+    for(const [k, list] of [['A', a], ['B', b]]){
+      const C = P['col' + k] || {};
+      if(on(C.gradMix)) list.push({ t:'GRAD', title:'Grad Map (Slot ' + k + ')' + (dz(C.gradMix) < 0 ? I18n.t(" (反転)") : '') });
+      if(on(C.hue))     list.push({ t:'HUE', title:'Hue Shift (Slot ' + k + ')' });
+      if(on(C.inv))     list.push({ t:'INV', title:'Invert (Slot ' + k + ')' });
+      if(C.sat != null && Math.abs(dz(C.sat) - 1) > 0.01) list.push({ t:'SAT', title:'Saturation (Slot ' + k + ')' });
+      if(on(C.novel))   list.push({ t:'NOVEL', title:'Novel (Slot ' + k + ')' });
+      if(on(C.tone))    list.push({ t:'TONE', title:'Tone (Slot ' + k + ')' });
+      // COLOR 札: 札のある 4 種と Tone 欄のキーを除き、デッドゾーンを通して中立から動いているものだけ (札の説明は欄のラベル名)
+      const toneKeys = App.POST_GROUPS.tone, neutral = App.slotNeutral();
+      const moved = (x)=>{
+        const v = C[x], n = neutral[x];
+        return (typeof v === 'number' && typeof n === 'number') ? Math.abs(dz(v) - dz(n)) > 0.001 : JSON.stringify(v) !== JSON.stringify(n);
+      };
+      const other = Object.keys(C).filter(x=>!['gradMix', 'hue', 'inv', 'sat'].includes(x) && !toneKeys.includes(x) && moved(x));
+      if(other.length) list.push({ t:'COLOR', title:'Color (Slot ' + k + '): ' + other.map(x=>MIDI._paramLabel(x)).join(', ') });
+    }
 
     // 合成のみ: 出力全体の状態
     { const ovTab = document.querySelector('.tab[data-tab="overlay"]');
@@ -23669,7 +27521,7 @@ void mainImage(out vec4 o, in vec2 f){
   _paintBadges(id, list){
     const box = document.getElementById(id);
     if(!box) return;
-    const sig = list.map(x=>x.t + (x.c||'')).join('|');
+    const sig = list.map(x=>x.t + (x.c||'') + '\u0001' + (x.title||'')).join('|');
     if(this._fxBadgeSig[id] === sig) return;   // 変化が無ければ DOM を触らない
     this._fxBadgeSig[id] = sig;
     box.innerHTML = '';
@@ -23677,7 +27529,7 @@ void mainImage(out vec4 o, in vec2 f){
       const el = document.createElement('span');
       el.className = 'fxBadge' + (x.c ? ' ' + x.c : '');
       el.textContent = x.t;
-      if(x.title) el.title = x.title;
+      if(x.title){ el.title = x.title; el.style.pointerEvents = 'auto'; }   // 札の説明を出す (コンテナは none のまま = 札の無い所はステージの操作を邪魔しない)
       box.appendChild(el);
     }
   },
@@ -23686,6 +27538,7 @@ void mainImage(out vec4 o, in vec2 f){
     const v = App.slotVisible || (App.slotVisible = {A:true, B:true});
     $$('#slotSel button').forEach(b=>{
       const slot = b.dataset.slot;
+      if(slot === 'AB') return;
       const visible = v[slot] !== false;
       b.classList.toggle('slot-hidden', !visible);
       b.setAttribute('aria-pressed', visible ? 'true' : 'false');
@@ -23696,8 +27549,132 @@ void mainImage(out vec4 o, in vec2 f){
   },
 
   // Params タブの各エンジン欄 (Save/Reset を持つ見出し) と Shader Params に、どのスロットの設定かを示す pill (A / B) を付けて更新する
+  // FX タブ: 右クリック / Option + クリックで仮置き (スライダー = ドラッグ / チェック = 反転 / セレクト = 次の項目、Shift で前)
+  // Slot A / B 選択中は Color / Tone 欄の操作をそのスロットの値 (post.colA / colB) へ回す。欄の input / change / click (種類のボタン) の前に控え、後で移す
+  // FX の欄へジャンプするチップ (見出し名を欄から拾い、欄の並び順に作る)
+  _buildFxJump(){
+    const chips = $('#fxJumpChips'), pane = document.querySelector('.pane[data-pane="post"]');
+    if(!chips || !pane) return;
+    pane.querySelectorAll(':scope > .section:not(.sub)').forEach(sec=>{
+      const h3 = sec.querySelector(':scope > h3'); if(!h3) return;
+      const b = document.createElement('button'); b.type = 'button';
+      b.textContent = (h3.childNodes[0].textContent || '').trim();
+      b.addEventListener('click', ()=>{   // 押した欄だけを開き、ほかの欄は畳む。詳細行 (› のサブパラメータ) も全部畳む
+        pane.querySelectorAll(':scope > .section:not(.sub)').forEach(s => this.setCollapsed(s, s !== sec));
+        pane.querySelectorAll('.fold-tog.open').forEach(t=>{ if(t._subRows) t.click(); });
+        sec.scrollIntoView({block:'start', behavior:'smooth'});
+        if(this._fxJumpSched) this._fxJumpSched();
+      });
+      chips.appendChild(b); b._sec = sec;
+    });
+  },
+  // Slot A / B 選択中に、全体 (A+B) にだけ掛かる FX の部品 (Color / Novel・Tone 欄の外と Auto Map) を触ったら A+B を選び直す
+  _bindSlotAutoBoth(){
+    const pane = document.querySelector('.pane[data-pane="post"]'); if(!pane) return;
+    const slotSecs = ['post:color', 'post:tone'].map(k=>{ const b = pane.querySelector('.saveDefBtn[data-kind="' + k + '"]'); return b && b.closest('.section'); }).filter(Boolean);
+    const isGlobal = (t)=>{
+      const el = t.closest && t.closest('input:not(.par-pin), select, .toggle-btns > button, .randDefBtn');
+      if(!el || !pane.contains(el)) return false;
+      if(el.id === 'pxPaletteAmt') return true;   // Auto Map は Color 欄にあるが全体だけ
+      return !slotSecs.some(s=>s.contains(el));
+    };
+    const go = (e)=>{ if(!App.slotBoth && isGlobal(e.target)) App.selectSlot('AB'); };
+    pane.addEventListener('pointerdown', go, true);
+    pane.addEventListener('keydown', go, true);
+  },
+  _bindSlotColor(){
+    for(const kind of ['post:color', 'post:tone']){   // Color 欄と Tone 欄
+      const btn = document.querySelector('.saveDefBtn[data-kind="' + kind + '"]');
+      const sec = btn && btn.closest('.section');
+      if(!sec) continue;
+      let snap = null;
+      const skip = (ev, e)=>{ const t = e.target; return ev === 'click' ? !(t.closest && t.closest('button')) : (ev === 'input' && (t.type === 'checkbox' || t.tagName === 'SELECT')); };
+      for(const ev of ['input', 'change', 'click']){
+        sec.addEventListener(ev, (e)=>{ if(App._stageDispatch || skip(ev, e)) return;   // 仮置きの操作は stageControl / stageCall が自分で振り分ける。チェック・セレクトは change だけ、click はボタンだけ (先に来る click / input で、値が変わる前に振り分けてしまう)
+          snap = (App.slotBoth || (e.target.closest && e.target.closest('.saveDefBtn, .resetDefBtn'))) ? null : App.slotEditBegin();
+          const mine = snap; if(mine) setTimeout(()=>{ if(snap === mine){ App.routeSlotFx(snap); snap = null; this.refreshPost(); } }, 0);   // 欄の handler が伝播を止めても、読み込んだスロットの値を残さない (マイクロタスクだと実際の操作ではリスナーごとに走り、欄の handler より先に振り分けて値を戻してしまう)
+        }, true);   // 欄の Save / Reset は全体の値のまま
+        sec.addEventListener(ev, (e)=>{ if(App._stageDispatch || skip(ev, e)) return; if(snap){ App.routeSlotFx(snap); snap = null; this.refreshPost(); } });
+      }
+    }
+  },
+  _bindStage(){
+    const pane = document.querySelector('.pane[data-pane="post"]');
+    if(!pane) return;
+    // 仮置きできる欄: スライダー / チェック / セレクト / 色 / 種類のボタン (toggle-btns) / 欄の Random。Save・Reset・Reset All FX・Grad の追加ボタンは対象外
+    const SEL = 'input[type=range], input[type=checkbox]:not(.par-pin), input[type=color], select, .toggle-btns > button, .randDefBtn';
+    const target = (e)=>{
+      const el = e.target.closest && e.target.closest(SEL);
+      if(!el || !pane.contains(el)) return null;
+      return el;
+    };
+    pane.addEventListener('contextmenu', e=>{ if(target(e)) e.preventDefault(); });
+    // Params タブ: Visual の欄 (Code の欄の行 = [data-pkey] と、その欄の Random / Shader Params) だけ。Mix・A BG などの行は対象外
+    const mix = document.querySelector('.pane[data-pane="mix"]');
+    if(mix){
+      const ptarget = (e)=>{
+        const el = e.target.closest && e.target.closest(SEL);
+        if(!el || !mix.contains(el)) return null;
+        if(el.classList.contains('randDefBtn')){ const sec = el.closest('.section'); return sec && sec.querySelector('[data-pkey]') ? el : null; }
+        return el.closest('[data-pkey]') ? el : null;
+      };
+      mix.addEventListener('contextmenu', e=>{ if(ptarget(e)) e.preventDefault(); });
+      this._stagePointer(mix, ptarget, (fn, el)=>App.stageParamCall(fn, el, true), (el, mutate)=>App.stageParamControl(el, mutate));
+    }
+    // パネルのボタン・バー類では、ブラウザの右クリックメニューを出さない (右クリック = 仮置き / 長押し = MIDI の操作面。文字の欄はコピー・貼り付けのため残す)
+    const side = document.getElementById('side');
+    if(side) side.addEventListener('contextmenu', e=>{
+      const t = e.target.closest && e.target.closest('button, select, input:not([type=text]):not([type=search]):not([type=number]), label, .row, h3, .tile, .toggle-btns');
+      if(t && !e.target.closest('textarea, [contenteditable="true"], input[type=text], input[type=search], input[type=number]')) e.preventDefault();
+    });
+    this._stagePointer(pane, target, (fn, el)=>App.stageCall(fn, el), (el, mutate)=>App.stageControl(el, mutate));
+  },
+  // 右クリック / Option + クリックで仮置きする部品の操作 (FX タブと Params タブで共有)。call(fn, el) = ボタンの操作 / control(el, mutate) = 値の部品
+  _stagePointer(pane, target, call, control){
+    pane.addEventListener('pointerdown', e=>{
+      if(!(e.button === 2 || (e.button === 0 && e.altKey))) return;   // 右クリック、または Option + クリック
+      const el = target(e);
+      if(!el || el.disabled) return;
+      e.preventDefault(); e.stopPropagation();
+      if(el.tagName === 'BUTTON'){   // 種類のボタン / Random: いつもの click を流し、値の変化を仮置きへ (印は実際に仮置きがあるときだけ)
+        call(()=>el.click(), el);
+        if(e.button === 0) pane.addEventListener('click', ev=>{ ev.preventDefault(); ev.stopPropagation(); }, { capture:true, once:true });
+        return;
+      }
+      if(el.type === 'color'){   // 色: 別の色ピッカーで選んだ色を仮置きにする (欄の色はそのまま)
+        const tmp = document.createElement('input'); tmp.type = 'color'; tmp.value = el.value;
+        const r = e.target.closest('input[type=color]').getBoundingClientRect();
+        tmp.style.cssText = 'position:fixed;left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px;opacity:0;pointer-events:none';
+        document.body.appendChild(tmp);
+        tmp.addEventListener('input', ()=>control(el, ()=>{ el.value = tmp.value; }));
+        tmp.addEventListener('change', ()=>tmp.remove());
+        tmp.addEventListener('blur', ()=>setTimeout(()=>tmp.remove(), 0));
+        try{ tmp.showPicker(); }catch(_){ tmp.click(); }
+        if(e.button === 0) pane.addEventListener('click', ev=>{ ev.preventDefault(); ev.stopPropagation(); }, { capture:true, once:true });
+        return;
+      }
+      if(el.tagName === 'SELECT'){
+        const n = el.options.length; if(!n) return;
+        control(el, ()=>{ el.selectedIndex = (el.selectedIndex + (e.shiftKey ? -1 : 1) + n) % n; });
+        return;
+      }
+      if(el.type === 'checkbox'){ control(el, ()=>{ el.checked = !el.checked; }); return; }
+      const setX = (x)=>{
+        const r = e.target.closest('input[type=range]').getBoundingClientRect(), mn = +el.min || 0, mx = el.max === '' ? 100 : +el.max, st = el.step === 'any' ? 0 : (+el.step || 1);
+        let v = mn + Math.max(0, Math.min(1, (x - r.left) / Math.max(1, r.width))) * (mx - mn);
+        if(st) v = mn + Math.round((v - mn) / st) * st;
+        control(el, ()=>{ el.value = String(v); });
+      };
+      setX(e.clientX);
+      const move = (ev)=>setX(ev.clientX);
+      const up = ()=>{ window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+      if(e.button === 0) pane.addEventListener('click', ev=>{ ev.preventDefault(); ev.stopPropagation(); }, { capture:true, once:true });   // Option + クリックの click を欄へ通さない
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+    }, true);
+  },
   refreshSlotPills(){
-    $$('.pane[data-pane="mix"] .section[class*="-mode"] > h3, #shaderParamsSec > h3').forEach(h=>{
+    $$('.pane[data-pane="mix"] .section[class*="-mode"] > h3, #shaderParamsSec > h3, #pinnedParamsSec > h3, #pinnedEngSec > h3').forEach(h=>{
       let pill = h.querySelector('.slotPill');
       if(!pill){
         const anchor = h.querySelector('.default-actions');
@@ -23705,8 +27682,31 @@ void mainImage(out vec4 o, in vec2 f){
         pill = document.createElement('span'); pill.className = 'pill slotPill'; I18n.bind(pill, "操作中のスロット", "title");
         h.insertBefore(pill, anchor);
       }
-      pill.textContent = App.activeSlot;
+      pill.textContent = App.slotLabel();
     });
+    // FX の Color 欄と Novel / Tone 欄: 値の行き先 (A+B = 全体 / A・B = そのスロットだけ)
+    $$('.pane[data-pane="post"] .saveDefBtn[data-kind="post:color"], .pane[data-pane="post"] .saveDefBtn[data-kind="post:tone"]').forEach(btn=>{
+      const h = btn.closest('h3'), anchor = btn.closest('.default-actions');
+      if(!h || !anchor) return;
+      let pill = h.querySelector('.slotPill');
+      if(!pill){
+        pill = document.createElement('span'); pill.className = 'pill slotPill'; I18n.bind(pill, "値の行き先 (A+B = 全体 / A・B = そのスロットだけ)", "title");
+        h.insertBefore(pill, anchor);
+      }
+      pill.textContent = App.slotLabel();
+    });
+    // A+B 選択中は Params が止まる理由を Params タブの先頭に出す
+    const mixPane = document.querySelector('.pane[data-pane="mix"]');
+    if(mixPane){
+      let note = document.getElementById('slotBothNote');
+      if(!note){
+        note = document.createElement('div'); note.id = 'slotBothNote'; note.setAttribute('role', 'status');
+        note.style.cssText = 'margin:6px 0 8px;padding:6px 8px;border:1px solid var(--line);border-radius:var(--radius);color:var(--dim);font-size:var(--fs-xs);line-height:1.5';
+        note.textContent = I18n.t("A+B 選択中: Visual の読み込みと Params は止まっています。Slot A / B (下段の A / B のタイルでも可) を選んでください");
+        mixPane.insertBefore(note, mixPane.firstChild);
+      }
+      note.style.display = App.slotBoth ? '' : 'none';
+    }
   },
   // Timing タブの再生方向ボタンの点灯 (App.timeDir に追従)
   refreshTimeDir(){
@@ -23718,10 +27718,27 @@ void mainImage(out vec4 o, in vec2 f){
   refreshSlot(){
     this.refreshSlotPills();
     // editing = 操作中 (activeSlot) → 反転塗り + マゼンタ枠
-    $$('#slotSel button').forEach(b=>b.classList.toggle('editing', b.dataset.slot === App.activeSlot));
-    // 下段 Slot A/B プレビューに編集中マーカーを反映
-    $$('.slotPrev').forEach(tile=>tile.classList.toggle('editing', tile.dataset.slot === App.activeSlot));
+    const sel = App.slotBoth ? 'AB' : App.activeSlot;
+    $$('#slotSel button').forEach(b=>b.classList.toggle('editing', b.dataset.slot === sel));
+    // 下段 Slot A/B プレビューに編集中マーカーを反映 (A+B のときは下段ではなく上の合成プレビューに枠)
+    $$('.slotPrev').forEach(tile=>tile.classList.toggle('editing', !App.slotBoth && tile.dataset.slot === App.activeSlot));
+    { const si = document.getElementById('stageInner'); if(si) si.classList.toggle('editing', !!App.slotBoth); }
+    document.body.classList.toggle('slot-both', !!App.slotBoth);   // A+B 選択中は Params の各欄を触れなくする (style.css)
     this.refreshSlotVisibility();
+    this._refreshSlotParams();
+    this._refreshSlotEditor();
+    this.refreshActiveThumb();
+  },
+  _refreshSlotEditor(){
+    if(this._deferPanelRefresh('_refreshSlotEditor', 'shader')) return;
+    const slot = GL.slots[App.activeSlot];
+    $('#code').value = slot.src || '';
+    this.updateGutter();
+    if(slot.errors) this.showError(slot.errors); else this.hideError();
+    this.refreshChannels();
+  },
+  _refreshSlotParams(){
+    if(this._deferPanelRefresh('_refreshSlotParams', 'mix')) return;
     const slot = GL.slots[App.activeSlot];
     // mode 別の UI セクションを切り替え
     const isLayer = slot.kind === 'layer';
@@ -23733,7 +27750,7 @@ void mainImage(out vec4 o, in vec2 f){
     const isTextDeform = slot.kind === 'textdeform';
     const isUgomeki = slot.kind === 'ugomeki';
     const isSpaceType = slot.kind === 'spacetype';
-    const isShader = !isLayer && !isManga && !isVideo && !isAratanagara && !isSlicer && !isInkelly && !isTextDeform && !isUgomeki && !isSpaceType && slot.kind !== 'cyberui' && slot.kind !== 'novel' && slot.kind !== 'boltzmann' && slot.kind !== 'pen' && slot.kind !== 'caverns' && slot.kind !== 'shelf' && slot.kind !== 'ribbon' && slot.kind !== 'photoplane' && slot.kind !== 'shredder' && slot.kind !== 'transflock' && slot.kind !== 'liquidpeel' && slot.kind !== 'windflock' && !(typeof RhizomeKinds !== 'undefined' && RhizomeKinds[slot.kind]) && slot.kind !== 'surrealfloat' && slot.kind !== 'tower4149' && slot.kind !== 'fude' && slot.kind !== 'chrometype' && slot.kind !== 'glitchtype' && slot.kind !== 'imgconstruct';
+    const isShader = !isLayer && !isManga && !isVideo && !isAratanagara && !isSlicer && !isInkelly && !isTextDeform && !isUgomeki && !isSpaceType && slot.kind !== 'cyberui' && slot.kind !== 'novel' && slot.kind !== 'boltzmann' && slot.kind !== 'pen' && slot.kind !== 'caverns' && slot.kind !== 'shelf' && slot.kind !== 'ribbon' && slot.kind !== 'photoplane' && slot.kind !== 'shredder' && slot.kind !== 'transflock' && slot.kind !== 'liquidpeel' && slot.kind !== 'windflock' && !(typeof RhizomeKinds !== 'undefined' && RhizomeKinds[slot.kind]) && slot.kind !== 'surrealfloat' && slot.kind !== 'tower4149' && slot.kind !== 'fude' && slot.kind !== 'chrometype' && slot.kind !== 'glitchtype' && slot.kind !== 'svgvertex' && slot.kind !== 'photoshards' && !(typeof SymTypeKinds !== 'undefined' && SymTypeKinds[slot.kind]) && slot.kind !== 'imgconstruct';
     $$('.shader-mode').forEach(el => el.style.display = isShader ? '' : 'none');
     $$('.layer-mode').forEach(el  => el.style.display = isLayer  ? '' : 'none');
     $$('.manga-mode').forEach(el  => el.style.display = isManga  ? '' : 'none');
@@ -23775,6 +27792,16 @@ void mainImage(out vec4 o, in vec2 f){
     const isGT = slot.kind === 'glitchtype';
     $$('.glitchtype-mode').forEach(el => el.style.display = isGT ? '' : 'none');
     if(isGT && this.refreshGlitchTypeParams) this.refreshGlitchTypeParams();
+    const isSV = slot.kind === 'svgvertex';
+    $$('.svgvertex-mode').forEach(el => el.style.display = isSV ? '' : 'none');
+    if(isSV && this.refreshSvgVertexParams) this.refreshSvgVertexParams();
+    const isPS = slot.kind === 'photoshards';
+    $$('.photoshards-mode').forEach(el => el.style.display = isPS ? '' : 'none');
+    if(isPS) this.refreshPhotoShardsParams();
+    const isSY = !!(typeof SymTypeKinds !== 'undefined' && SymTypeKinds[slot.kind]);
+    if(isSY) this.syncSymTypeSection();
+    $$('.symtype-mode').forEach(el => el.style.display = isSY ? '' : 'none');
+    if(isSY && this.refreshSymTypeParams) this.refreshSymTypeParams();
     const isT4 = slot.kind === 'tower4149';
     $$('.tower4149-mode').forEach(el => el.style.display = isT4 ? '' : 'none');
     if(isT4 && this.refreshTower4149Params) this.refreshTower4149Params();
@@ -23794,13 +27821,7 @@ void mainImage(out vec4 o, in vec2 f){
     if(isInkelly && this.refreshInkelly) this.refreshInkelly();
     if(this.refreshImageMode) this.refreshImageMode();   // image はスロット別状態 → 切替時に選択表示を追従
 
-    $('#code').value = slot.src || '';
-    this.updateGutter();
-    if(slot.errors) this.showError(slot.errors); else this.hideError();
-    this.refreshChannels();
     this.refreshParams();
-    this.refreshFmt();
-    this.refreshActiveThumb();
     if(isLayer) this.refreshLayerParams();
     if(isManga) this.refreshManga();
     if(isVideo) this.refreshVideo();
@@ -23808,6 +27829,7 @@ void mainImage(out vec4 o, in vec2 f){
     if(isTextDeform) this.refreshTextDeform();
     if(isUgomeki) this.refreshUgomeki();
     if(isSpaceType) this.refreshSpaceType();
+    if(this._panelRefreshing) this._panelDirty.set('refreshEngPins', 'mix');
   },
 
   refreshVideo(){
@@ -23839,28 +27861,12 @@ void mainImage(out vec4 o, in vec2 f){
     if(order) order.addEventListener('change', ()=>{ const m = ensure(); if(m) m.P.order = order.value; });
     const fit = $('#imgFit');
     if(fit) fit.addEventListener('change', ()=>{ const m = ensure(); if(m) m.P.fit = fit.value; });
+    const outs = $('#imgOutside');
+    if(outs) outs.addEventListener('change', ()=>{ const m = ensure(); if(m) m.P.outside = outs.value; });
     const trans = $('#imgTrans');
     if(trans) trans.addEventListener('change', ()=>{ const m = ensure(); if(m) m.P.transBeats = parseFloat(trans.value); });
     const tstyle = $('#imgTransStyle');
     if(tstyle) tstyle.addEventListener('change', ()=>{ const m = ensure(); if(m) m.P.transStyle = parseInt(tstyle.value, 10); });
-    // フォルダ/画像ごとの設定保存 (md の mdParams と同方式)
-    const fsave = $('#imgFolderSave');
-    if(fsave) fsave.addEventListener('click', ()=>{
-      const m = ensure(); if(!m) return;
-      if(!m.P.folder){ toast(I18n.t("フォルダ/画像を選択してください")); return; }
-      const f = m._folderByDir(m.P.folder);
-      if(m.saveFolderParams()) toast(I18n.t("設定を保存: ") + (f ? f.name : m.P.folder));
-      else toast(I18n.t("保存失敗"));
-      this.refreshImageMode();
-    });
-    const fclear = $('#imgFolderClear');
-    if(fclear) fclear.addEventListener('click', ()=>{
-      const m = ensure(); if(!m || !m.P.folder) return;
-      const f = m._folderByDir(m.P.folder);
-      m.clearFolderParams();
-      toast(I18n.t("保存設定を削除: ") + (f ? f.name : m.P.folder));
-      this.refreshImageMode();
-    });
     // 画像の見た目 (Look)
     for(const [id, key, fmt] of this._imgFx()){
       const el = $('#'+id), val = $('#'+id+'Val'); if(!el) continue;
@@ -23868,14 +27874,42 @@ void mainImage(out vec4 o, in vec2 f){
     }
     const mir = $('#imgMirror');
     if(mir) mir.addEventListener('change', ()=>{ const m = ensure(); if(m) m.P.mirror = parseInt(mir.value, 10); });
+    // Drone Zoom: 内部は % のまま (40〜160)、-1.0 (= 40%、引き) 〜 0.0 (= 等倍) 〜 1.0 (= 160%) で見せる
+    const dbr = $('#imgDroneBaseRow');
+    if(dbr && IM()){
+      const inp = ParamValues.normRow(dbr, 'Drone Zoom', 40, 160, ()=>ImageMode.P.droneBase, v=>{ const m = ensure(); if(m) m.P.droneBase = v; }, {signed:true, def:ImageMode.PDefaults.droneBase});
+      inp.id = 'imgDroneBase'; inp.nextSibling.id = 'imgDroneBaseVal';
+    }
+    const dsy = $('#imgDroneSync');
+    if(dsy) dsy.addEventListener('change', ()=>{ const m = ensure(); if(m) m.P.droneSync = dsy.value; });
+    const dbt = $('#imgDroneBeatsRow');
+    if(dbt && IM()){
+      const inp = ParamValues.stepRow(dbt, 'Drone Beats', [0.5, 1, 2, 4, 8, 16], ()=>ImageMode.P.droneBeats, v=>{ const m = ensure(); if(m) m.P.droneBeats = v; }, {unit:'拍', def:ImageMode.PDefaults.droneBeats});
+      inp.id = 'imgDroneBeats'; inp.nextSibling.id = 'imgDroneBeatsVal';
+    }
+    const dtr = $('#imgDroneTrans');
+    if(dtr) dtr.addEventListener('change', ()=>{ const m = ensure(); if(m) m.P.droneTrans = dtr.value; });
     const tmir = $('#imgTileMirror');
     if(tmir) tmir.addEventListener('change', ()=>{ const m = ensure(); if(m) m.P.tileMirror = tmir.checked; });
+    // Source: Image (1 枚の画像) / Folder (フォルダのスライドショー) を選ぶと下の一覧がその候補になる。Clear はスロットを空にする
+    const src = $('#imgSrcMode');
+    if(src) src.addEventListener('click', (e)=>{
+      const b = e.target.closest('button[data-type]'); if(!b) return;
+      const m = ensure(); if(!m) return;
+      if(b.dataset.type === 'clear'){ if(App.slotBothBlocked()) return; m.clearSource(); }
+      this._imgSrcTab = b.dataset.type;
+      this.refreshImageMode();
+    });
     const prev = $('#imgPrev');
     if(prev) prev.addEventListener('click', ()=>{ const m = ensure(); if(m) m.advance(-1); });
     const next = $('#imgNext');
     if(next) next.addEventListener('click', ()=>{ const m = ensure(); if(m) m.advance(1); });
     const m0 = ensure();
-    if(m0) m0.loadFolderIndex().then(()=>{ this.applyImageDefault(); this.refreshImageMode(); });
+    if(m0){
+      const d = m0.savedDefault();
+      if(d) m0.applyState({[m0._uiKey()]: Object.assign({}, d, m0.defaultValues())});   // 起動時の保存値は復元 (loadLocal) より前に当て、復元した画像を上書きしない
+      m0.loadFolderIndex().then(()=>this.refreshImageMode());
+    }
     // 画像 / 動画のドロップ: Visual タブ全体とフォルダグリッドの両方で受ける。
     // ローカル起動なら images/drop/ ・ movies/ へ実ファイルとして取り込む (MediaImport)。
     MediaImport.bindDropZone(document.querySelector('.pane[data-pane="shader"]'));
@@ -23887,38 +27921,33 @@ void mainImage(out vec4 o, in vec2 f){
     const iFolder = $('#fileImageFolderImport');
     if(iFolder) iFolder.addEventListener('change', async ()=>{ await MediaImport.acceptDirectoryFiles(iFolder.files); iFolder.value = ''; });
     MediaImport.local().then(ok=>{
-      this._importNote = ok ? ' (images/ ・ movies/ へ保存、次回起動でも残る)' : ' (このセッション限り。リロードで消えます)';
+      const kept = MediaStore.enabled();
+      this._importNote = ok ? ' (images/ ・ movies/ へ保存、次回起動でも残る)' : kept ? ' (このブラウザに保存、リロードしても残る)' : ' (このセッション限り)';
       this._mediaLocal = ok;
       const note = $('#imageImportNote');
-      if(note) I18n.bind(note, ok ? '画像・フォルダは images/ に保存され、次回起動でも残ります。' : 'このセッション限り。リロードで消えます。');
+      if(note) I18n.bind(note, ok ? '画像・フォルダは images/ に保存され、次回起動でも残ります。' : kept ? '画像と動画はこのブラウザに保存されます (×で削除)。' : '画像と動画はこのセッション限りです (リロードで消えます)。');
       const grid = $('#imageFolderGrid'); if(grid) grid.dataset.sig = '';   // × ボタン付きで作り直す
       this.refreshImageMode();
     });
     try{ indexedDB.deleteDatabase('gara.media'); }catch(e){}   // 旧・次回復元用 IndexedDB の保存データを掃除
   },
 
-  _imageDefKey: 'vj.def.image',
+  // 全フォルダ共通の値 (見出しの Save / Reset)。どのフォルダにもこの値が当たる
   saveImageDefault(){
     if(typeof ImageMode === 'undefined') return;
     const P = ImageMode.P;
     const d = App.paramValues('image', { folder: P.folder, image: P.image, ...Object.fromEntries(ImageMode.FOLDER_KEYS.map(k => [k, P[k]])) });
     Object.assign(P, d);
-    try{ localStorage.setItem(this._imageDefKey, JSON.stringify(d)); }catch(e){}
+    try{ localStorage.setItem(ImageMode.DEF_KEY, JSON.stringify(d)); }catch(e){}
     toast(I18n.t("デフォルト保存: image") + (P.folder ? ' (' + P.folder.split('/').pop() + ')' : ''));
   },
   applyImageDefault(){
     if(typeof ImageMode === 'undefined') return;
-    let d = null;
-    try{ d = JSON.parse(localStorage.getItem(this._imageDefKey) || 'null'); }catch(e){}
-    if(!d || typeof d !== 'object') return;
+    const d = ImageMode.savedDefault();
+    if(!d) return;
     const P = ImageMode.P;
-    if(typeof d.order === 'string') P.order = d.order;
-    if(typeof d.everyBeats === 'number') P.everyBeats = d.everyBeats;
-    if(typeof d.fit === 'string') P.fit = d.fit;
+    Object.assign(P, ImageMode.defaultValues());
     if(typeof d.image === 'string') P.image = d.image;
-    if(typeof d.transBeats === 'number') P.transBeats = d.transBeats;
-    if(typeof d.transStyle === 'number') P.transStyle = d.transStyle;
-    for(const k of ImageMode.FOLDER_KEYS) if(d[k] !== undefined && typeof d[k] === typeof ImageMode.PDefaults[k]) P[k] = d[k];
     if(typeof d.folder === 'string' && d.folder && ImageMode._folderByDir(d.folder)) ImageMode.setFolder(d.folder);
     this.refreshImageMode();
   },
@@ -23927,6 +27956,27 @@ void mainImage(out vec4 o, in vec2 f){
     // 保存が無ければ初期値、あれば保存値へ
     Object.assign(ImageMode.P, JSON.parse(JSON.stringify(ImageMode.PDefaults || {})));
     this.applyImageDefault();
+    this.refreshImageMode();
+    toast(I18n.t("保存値へ戻しました: image"));
+  },
+  // 見出しの Save / Reset = 全体の値 (C009 の保存値。どのフォルダにも当たる)。keys: 欄 (Slideshow / Drone) の Save / Reset はその項目だけ
+  saveImageHeader(keys){
+    const m = typeof ImageMode !== 'undefined' ? ImageMode : null;
+    if(!m) return;
+    if(!keys){ this.saveImageDefault(); this.refreshImageMode(); return; }
+    keys = keys.filter(k => k in m.DEFAULTS);   // Slideshow ブロックの Manual (Prev / Next) は値を持たない
+    const d = Object.assign(m.savedDefault() || {}, App.paramValues('image', Object.fromEntries(keys.map(k => [k, m.P[k]]))));
+    try{ localStorage.setItem(m.DEF_KEY, JSON.stringify(d)); }catch(e){}
+    if(App.uploadDefs) App.uploadDefs('image');
+    toast(I18n.t("デフォルト保存: image"));
+  },
+  resetImageHeader(keys){
+    const m = typeof ImageMode !== 'undefined' ? ImageMode : null;
+    if(!m) return;
+    if(!keys){ this.resetImageDefault(); return; }
+    keys = keys.filter(k => k in m.DEFAULTS);
+    const dv = m.defaultValues();
+    for(const k of keys) m.P[k] = dv[k];
     this.refreshImageMode();
     toast(I18n.t("保存値へ戻しました: image"));
   },
@@ -23969,8 +28019,9 @@ void mainImage(out vec4 o, in vec2 f){
             ['imgKeystone','keystone',pct], ['imgStretch','stretch',pct], ['imgTiles','tiles',n], ['imgKaleido','kaleido',n],
             ['imgBulge','bulge',pct], ['imgTwirl','twirl',deg], ['imgWaveAmp','waveAmp',pct], ['imgWaveCount','waveCount',n],
             ['imgPixelate','pixelate',pct], ['imgChroma','chroma',pct], ['imgChromaAngle','chromaAngle',deg],
-            ['imgCorner','corner',pct], ['imgEdgeFade','edgeFade',pct], ['imgDroneBase','droneBase',pct],
-            ['imgDroneDepth','droneDepth',pct], ['imgDroneDrift','droneDrift',pct], ['imgFadeMs','fadeMs',n]];
+            ['imgCorner','corner',pct], ['imgEdgeFade','edgeFade',pct],
+            ['imgDroneDepth','droneDepth',pct], ['imgDroneDrift','droneDrift',pct], ['imgDroneAmount','droneAmount',pct],
+            ['imgDroneEase','droneEase',pct], ['imgDroneVar','droneVar',pct], ['imgDroneEvery','droneEvery',v=>+v > 0 ? Math.round(v) + ' s' : 'Beat'], ['imgFadeMs','fadeMs',n]];
   },
 
   refreshImageMode(){
@@ -23979,74 +28030,126 @@ void mainImage(out vec4 o, in vec2 f){
     const every = $('#imgEveryBeats'); if(every){ every.value = String(P.everyBeats); const o=$('#imgEveryBeatsVal'); if(o) o.textContent = P.everyBeats + '拍'; }
     const order = $('#imgOrder'); if(order) order.value = P.order;
     const fit = $('#imgFit'); if(fit) fit.value = P.fit;
+    const outs = $('#imgOutside'); if(outs) outs.value = P.outside;
     const trans = $('#imgTrans'); if(trans) trans.value = String(typeof P.transBeats === 'number' ? P.transBeats : -1);
     const tstyle = $('#imgTransStyle'); if(tstyle) tstyle.value = String(typeof P.transStyle === 'number' ? P.transStyle : -1);
     for(const [id, key, fmt] of this._imgFx()){
       const el = $('#'+id), val = $('#'+id+'Val'); if(el){ ParamValues.bind(el, P, key); el.value = P[key]; } if(val) val.textContent = fmt(P[key]);
     }
     const mir = $('#imgMirror'); if(mir) mir.value = String(P.mirror);
+    const db = $('#imgDroneBase'); if(db && db._paramDisplay){ const n = db._paramDisplay(); db.value = String(n); const o = $('#imgDroneBaseVal'); if(o) o.textContent = n.toFixed(2); }
+    const dsy = $('#imgDroneSync'); if(dsy) dsy.value = String(P.droneSync);
+    const dbt = $('#imgDroneBeats'); if(dbt && dbt._paramToSlider){ dbt.value = String(dbt._paramToSlider(P.droneBeats)); const o = $('#imgDroneBeatsVal'); if(o) o.textContent = ParamValues.beatName(P.droneBeats, '拍'); }
+    const dtr = $('#imgDroneTrans'); if(dtr) dtr.value = String(P.droneTrans);
     const tmir = $('#imgTileMirror'); if(tmir) tmir.checked = !!P.tileMirror;
-    this.bindEngineHints(document.querySelector('.image-mode'), ImageMode);
-    { const fsave = $('#imgFolderSave'), fclear = $('#imgFolderClear');
-      const f = P.folder ? m._folderByDir(P.folder) : null;
-      const saved = m.hasFolderParams ? m.hasFolderParams(P.folder) : false;
-      if(fsave){ fsave.textContent = 'Folder Save' + (saved ? ' ●' : ''); fsave.title = (f ? f.name + ': ' : '') + 'いまの設定 (Order / Beats / Fit / Trans / Style) を選択中のフォルダ/画像に保存。次に選んだとき自動で適用される (md と同方式)'; fsave.disabled = !P.folder; }
-      if(fclear) fclear.disabled = !saved; }
+    // 初回だけ Drone の行を別ブロックへ移す (engineBlocks は作り直しで行ごと消すので 2 回目以降はヒントだけ付け直す)
+    if(!this._imgBlocks){
+      this._imgBlocks = true; this.bindEngineHints(document.querySelector('.image-main'), ImageMode);
+      // Slideshow のブロックは Source の直後 (Params の先頭側) に置く
+      const ss = document.querySelector('.saveDefBtn[data-kind="block:image:Slideshow"]'), main = document.querySelector('.image-main');
+      if(ss && main) main.before(ss.closest('.vj-block'));
+    }
+    else document.querySelectorAll('.image-mode').forEach(r=>this.bindEngineHints(r, ImageMode, true));
     const info = m.currentInfo();
     const cur = $('#imageCurInfo');
     if(cur) cur.textContent = info.n ? (info.name + '  ' + (info.idx+1) + '/' + info.n) : '';
+    const sig = (m.folders || []).map(f => f.dir + ':' + f.count + ':' + !!f.imported + ':' + f.removable + ':' + f.name).join('|') + '#' + P.folder + ':' + this._mediaLocal;
     const grid = $('#imageFolderGrid');
-    if(grid){
-      const sig = (m.folders || []).map(f => f.dir + ':' + f.count + ':' + !!f.imported + ':' + f.removable).join('|') + '#' + P.folder + ':' + this._mediaLocal;
-      if(grid.dataset.sig !== sig){
-        grid.dataset.sig = sig;
-        grid.innerHTML = '';
-        grid.appendChild(this._importTile('画像', '#fileImageImport', 'image'));
-        grid.appendChild(this._importTile('フォルダ', '#fileImageFolderImport', 'image'));   // ドロップできない環境 (スマホ) 向けの読み込み
-        for(const f of (m.folders || [])){
-          const tile = document.createElement('div');
-          tile.className = 'thumb-tile' + (f.dir === P.folder ? ' on' : '');
-          const cv = document.createElement('canvas');
-          cv.width = 192; cv.height = 144;   // 4:3 (preset/shader サムネと同じ)
-          cv.style.cssText = 'width:100%;height:100%;display:block;object-fit:cover';
-          this._drawFolderThumb(cv, f);
-          const lab = document.createElement('div');
-          lab.textContent = f.name + ' (' + f.count + ')';
-          lab.style.cssText = 'position:absolute;left:0;bottom:0;right:0;font:600 10px/1.4 var(--mono);color:#fff;background:rgba(0,0,0,.6);padding:1px 5px;pointer-events:none';
-          tile.appendChild(cv); tile.appendChild(lab);
-          // Only imported folders, root images and session blobs can be removed.
-          if(f._urls || (this._mediaLocal && (f.single || f.imported) && f.removable !== false)){
-            const del = document.createElement('button');
-            del.className = 'ico-btn'; del.style.cssText = 'top:2px;right:2px';
-            I18n.bind(del, f._urls ? "一覧から外す (このセッション)" : "削除 (images/_trash へ移す)", "title");
-            VJIcon.set(del, 'close');
-            del.addEventListener('click', (e)=>{
-              e.stopPropagation();
-              App._confirm(I18n.t("削除しますか: ") + f.name + I18n.t(f._urls ? " (一覧から外します)" : " (images/_trash へ移します)"), async ()=>{
-                try{ await MediaImport.remove(f.dir); toast(I18n.t("削除: ") + f.name); }
-                catch(err){ toast(I18n.t("削除失敗: ") + (err && err.message || err)); }
-              });
-            });
-            tile.appendChild(del);
-          }
-          tile.addEventListener('click', ()=>{
-            if(!m.initialized && typeof GL !== 'undefined' && GL.gl) m.init(GL.gl);
-            m.setFolder(f.dir);
-            // アクティブスロットが image でなければ image プリセットをロード
-            const slot = GL.slots[App.activeSlot];
-            if(!slot || slot.kind !== 'image'){
-              const idx = PRESETS.findIndex(p => p.kind === 'image');
-              if(idx >= 0) App.loadPreset(idx, App.activeSlot);
-            }
-            App.crossfade = (App.activeSlot === 'A') ? 0 : 1;
-            this.refreshImageMode();
-            if(typeof UI !== 'undefined' && UI.refreshMix) UI.refreshMix();
-            toast('Image: ' + f.name);
-          });
-          grid.appendChild(tile);
-        }
+    if(grid && grid.dataset.sig !== sig){
+      grid.dataset.sig = sig;
+      grid.innerHTML = '';
+      grid.appendChild(this._importTile('画像', '#fileImageImport', 'image'));
+      grid.appendChild(this._importTile('フォルダ', '#fileImageFolderImport', 'image'));   // ドロップできない環境 (スマホ) 向けの読み込み
+      for(const f of (m.folders || [])) grid.appendChild(this._imageFolderTile(f));
+    }
+    // Params 先頭の Source: Image = 1 枚もの (single) / Folder = フォルダ / Clear = 空。タブは選んだもの、無ければいまのスロットの中身から
+    const tab = this._imgSrcTab || (!P.folder ? 'clear' : (m._folderByDir(P.folder) || {}).single ? 'image' : 'folder');
+    const srcBox = $('#imgSrcMode');
+    if(srcBox){
+      const on = !P.folder ? 'clear' : tab === 'clear' ? ((m._folderByDir(P.folder) || {}).single ? 'image' : 'folder') : tab;
+      srcBox.querySelectorAll('button[data-type]').forEach(b => b.setAttribute('aria-pressed', b.dataset.type === on ? 'true' : 'false'));
+    }
+    const sgrid = $('#imgSrcGrid');
+    if(sgrid && sgrid.dataset.sig !== sig + '#' + tab){
+      sgrid.dataset.sig = sig + '#' + tab;
+      sgrid.innerHTML = '';
+      if(tab !== 'clear'){
+        sgrid.appendChild(tab === 'image' ? this._importTile('画像', '#fileImageImport', 'image') : this._importTile('フォルダ', '#fileImageFolderImport', 'image'));
+        for(const f of (m.folders || [])) if(!f.single === (tab === 'folder')) sgrid.appendChild(this._imageFolderTile(f));
       }
     }
+    this._refreshMangaFolders();   // フォルダの索引が変わったら Manga の一覧も
+  },
+  // Manga の Params のフォルダの一覧 (Image と同じタイル。single は除く)。押すと P.folder を替えて次の描画で読む
+  _refreshMangaFolders(){
+    const grid = $('#mangaFolderGrid');
+    if(!grid || typeof Manga === 'undefined' || typeof ImageMode === 'undefined') return;
+    const cur = Manga.P.folder;
+    const list = (ImageMode.folders || []).filter(f => !f.single);
+    const sig = list.map(f => f.dir + ':' + f.count + ':' + f.name).join('|') + '#' + cur;
+    if(grid.dataset.sig === sig) return;
+    grid.dataset.sig = sig;
+    grid.innerHTML = '';
+    for(const f of list) grid.appendChild(this._imageFolderTile(f, { cur, noDel:true, click:(f)=>{
+      const slot = GL.slots[App.activeSlot];
+      if(!slot || slot.kind !== 'manga'){
+        const idx = PRESETS.findIndex(p => p.kind === 'manga');
+        if(idx >= 0) App.loadPreset(idx, App.activeSlot);   // 保存値の folder が当たるので、選んだフォルダはこのあとに入れる
+      }
+      Manga.P.folder = f.dir; Manga._dirLoaded = null;   // 手元のファイル・前のフォルダより優先。次の描画で読む
+      App._showLoadedSlot(App.activeSlot);
+      if(typeof UI !== 'undefined' && UI.refreshMix) UI.refreshMix();
+      this.refreshManga();
+      toast('Manga: ' + f.name);
+    }}));
+  },
+  // Image のフォルダ / 1 枚もののタイル (Visual タブの一覧と Params の Source で共有)。押すとアクティブスロットに出す
+  //   o = 差し替え: cur = 選択中のフォルダ / click = 押したときの処理 / noDel = × を出さない (Manga のフォルダの一覧が使う)
+  _imageFolderTile(f, o){
+    const m = ImageMode, P = m.P;
+    o = o || {};
+    const tile = document.createElement('div');
+    tile.className = 'thumb-tile' + (f.dir === (o.cur !== undefined ? o.cur : P.folder) ? ' on' : '');
+    const cv = document.createElement('canvas');
+    cv.width = 192; cv.height = 144;   // 4:3 (preset/shader サムネと同じ)
+    cv.style.cssText = 'width:100%;height:100%;display:block;object-fit:cover';
+    this._drawFolderThumb(cv, f);
+    const lab = document.createElement('div');
+    lab.textContent = f.name + ' (' + f.count + ')';
+    lab.style.cssText = 'position:absolute;left:0;bottom:0;right:0;font:600 10px/1.4 var(--mono);color:#fff;background:rgba(0,0,0,.6);padding:1px 5px;pointer-events:none';
+    tile.appendChild(cv); tile.appendChild(lab);
+    // Only imported folders, root images and session blobs can be removed.
+    if(!o.noDel && (f._urls || (this._mediaLocal && (f.single || f.imported) && f.removable !== false))){
+      const del = document.createElement('button');
+      del.className = 'ico-btn'; del.style.cssText = 'top:2px;right:2px';
+      I18n.bind(del, f._unsaved ? "一覧から外す (このセッション)" : f._urls ? "削除 (このブラウザの保存から消えます)" : "削除 (images/_trash へ移す)", "title");
+      VJIcon.set(del, 'close');
+      del.addEventListener('click', (e)=>{
+        e.stopPropagation();
+        App._confirm(I18n.t("削除しますか: ") + f.name + I18n.t(f._unsaved ? " (一覧から外します)" : f._urls ? " (このブラウザの保存から消えます)" : " (images/_trash へ移します)"), async ()=>{
+          try{ await MediaImport.remove(f.dir); toast(I18n.t("削除: ") + f.name); }
+          catch(err){ toast(I18n.t("削除失敗: ") + (err && err.message || err)); }
+        });
+      });
+      tile.appendChild(del);
+    }
+    tile.addEventListener('click', ()=>{
+      if(App.slotBothBlocked()) return;
+      if(o.click) return o.click(f);
+      if(!m.initialized && typeof GL !== 'undefined' && GL.gl) m.init(GL.gl);
+      m.setFolder(f.dir);
+      // アクティブスロットが image でなければ image プリセットをロード
+      const slot = GL.slots[App.activeSlot];
+      if(!slot || slot.kind !== 'image'){
+        const idx = PRESETS.findIndex(p => p.kind === 'image');
+        if(idx >= 0) App.loadPreset(idx, App.activeSlot);
+      }
+      App._showLoadedSlot(App.activeSlot);
+      this.refreshImageMode();
+      if(typeof UI !== 'undefined' && UI.refreshMix) UI.refreshMix();
+      toast('Image: ' + f.name);
+    });
+    return tile;
   },
 
   bindPhoto(){
@@ -24205,8 +28308,9 @@ void mainImage(out vec4 o, in vec2 f){
       const h = document.createElement('h3');
       h.innerHTML = esc(x.title) + ' <span class="default-actions">' + (look
         ? '<button class="resetDefBtn" data-kind="' + k + '" title="この欄だけ、いまの Look の値に戻す (保存は Look の Overwrite)">Reset</button>'
-        : '<button class="saveDefBtn" data-kind="' + k + '" title="この欄の値をデフォルトとして保存">Save</button><button class="resetDefBtn" data-kind="' + k + '" title="この欄の値だけ保存したデフォルトに戻す">Reset</button>')
-        + '<button class="randDefBtn" data-kind="' + k + '" title="この欄の値をランダムに変える">Random 🎲</button></span>';
+        : '<button class="saveDefBtn" data-kind="' + k + '" title="このブロックの現在値を既定値として保存">Save</button><button class="resetDefBtn" data-kind="' + k + '" title="保存したこのブロックの既定値へ戻す (保存が無ければ初期値)">Reset</button>')
+        + '<button class="randDefBtn" data-kind="' + k + '" title="このブロックの値をランダムに変える">Random 🎲</button></span>';
+      h.querySelectorAll('[title]').forEach(b=>I18n.bind(b, b.getAttribute('title'), 'title'));
       const body = document.createElement('div'); body.style.marginTop = '6px';
       x.rows.forEach(r=>body.appendChild(r));
       sec.appendChild(h); sec.appendChild(body);
@@ -24276,14 +28380,10 @@ void mainImage(out vec4 o, in vec2 f){
       if(f) picked.push(f);
     }
     const fire = (el, type)=> el.dispatchEvent(new Event(type, {bubbles:true}));
-    const pollockOn = sec.querySelector('#pxPollockOn'), pollockType = sec.querySelector('#pxPollockType');
-    if(pollockOn){
-      pollockOn.checked = picked.some(el => el.id === 'pxPollock');
-      fire(pollockOn, 'change');
-      if(pollockOn.checked && pollockType){
-        pollockType.selectedIndex = Math.floor(Math.random() * pollockType.options.length);
-        fire(pollockType, 'change');
-      }
+    const pollockType = sec.querySelector('#pxPollockType');
+    if(pollockType && picked.some(el => el.id === 'pxPollock')){   // Pollock を選んだら種類も引き直す
+      const bs = pollockType.querySelectorAll('button[data-type]');
+      if(bs.length) bs[Math.floor(Math.random() * bs.length)].click();
     }
     const setRange = (el, v)=>{
       const mi = parseFloat(el.min), ma = parseFloat(el.max), step = parseFloat(el.step) || 0.01;
@@ -24313,6 +28413,7 @@ void mainImage(out vec4 o, in vec2 f){
     picked.forEach(par=>{
       sec.querySelectorAll('input[type=range][data-sub-of], select[data-sub-of]').forEach(sub=>{
         if(!sub.dataset.subOf.split(/\s+/).includes(par.id) || sub.dataset.norand) return;
+        if(sub.dataset.toneType != null && +sub.dataset.toneType !== (App.slotView() || App.post).toneType) return;   // Slot 選択中はそのスロットの種類
         if(sub.tagName === 'SELECT'){
           if(sub.options.length){ sub.selectedIndex = Math.floor(Math.random()*sub.options.length); fire(sub, 'change'); n++; }
           return;
@@ -24345,7 +28446,7 @@ void mainImage(out vec4 o, in vec2 f){
       // 個数・反復系は重くなりすぎないよう下側 60% に収める
       const heavy = /count|grid|steps|iter|pieces|size|枚数|個数/i.test(lab);
       const step = parseFloat(inp.step) || 0.01;
-      let v = rnd(mi, heavy ? mi + (ma - mi)*0.6 : ma);
+      let v = rnd(mi, inp.dataset.randmax ? Math.min(ma, +inp.dataset.randmax) : heavy ? mi + (ma - mi)*0.6 : ma);   // data-randmax = Random の上限 (重くなる欄)
       v = Math.round(v/step)*step;
       v = Math.max(mi, Math.min(ma, v));
       inp.value = String(v);
@@ -24434,23 +28535,24 @@ void mainImage(out vec4 o, in vec2 f){
       ['Specular',    'specAmt',    0,   2,  0.02, v=>v.toFixed(2), false],
       ['Near Clear', 'nearFade',   0,   6,  0.05, v=>v.toFixed(2), false],
       ['Near Cull',  'nearCull',   0,   3,  0.05, v=>v.toFixed(2), false],
+      {sel:true, label:'BG = A BG', key:'bgFromABg', opts:['Off (BG Color)','On (A BG)']},
       {color:true, label:'BG Color', key:'bgColor'},
       ['Fog',        'fog',        0,   1.5, 0.02, v=>v.toFixed(2), false],
       ['Fog Near',   'fogNear',    0,   3,  0.02, v=>v.toFixed(2), false],
       ['Fog Far',    'fogFar',     0.2, 6,  0.05, v=>v.toFixed(2), false],
       ['Beat Kick',  'beatKick',   0,   1.5, 0.05, v=>v.toFixed(2), false],
-      ['Blade Width', 'bladeW', 20, 300, 0.01, ParamValues.pct, false],
+      ['Blade Width', 'bladeW', 20, 300, 0.01, ParamValues.ratio, false],
       ['Tip Skew', 'tipSkew', -100, 100, 0.01, ParamValues.pct, false],
-      ['Tail', 'tail', 0, 300, 0.01, ParamValues.pct, false],
-      ['Size Var', 'sizeVar', 0, 200, 0.01, ParamValues.pct, false],
-      ['Length Var', 'lenVar', 0, 200, 0.01, ParamValues.pct, false],
+      ['Tail', 'tail', 0, 300, 0.01, ParamValues.ratio, false],
+      ['Size Var', 'sizeVar', 0, 200, 0.01, ParamValues.ratio, false],
+      ['Length Var', 'lenVar', 0, 200, 0.01, ParamValues.ratio, false],
       ['Radial Size', 'radialSize', -100, 100, 0.01, ParamValues.pct, false],
-      ['Pop', 'pop', 20, 300, 0.01, ParamValues.pct, false],
+      ['Pop', 'pop', 20, 300, 0.01, ParamValues.ratio, false],
       ['Light Angle', 'lightAng', -180, 180, 0.01, ParamValues.deg, false],
       ['Ambient', 'ambient', 0, 40, 0.01, ParamValues.pct, false],
-      ['Rim', 'rim', 0, 300, 0.01, ParamValues.pct, false],
+      ['Rim', 'rim', 0, 300, 0.01, ParamValues.ratio, false],
       ['Chrome Hue', 'chromeHue', -180, 180, 0.01, ParamValues.deg, false],
-      ['Chrome Sat', 'chromeSat', 0, 300, 0.01, ParamValues.pct, false],
+      ['Chrome Sat', 'chromeSat', 0, 300, 0.01, ParamValues.ratio, false],
       ['Tip Light', 'tipLight', -100, 100, 0.01, ParamValues.pct, false],
       ['Cam Roll', 'camRoll', -180, 180, 0.01, ParamValues.deg, false],
       ['Cam Shake', 'camShake', 0, 100, 0.01, ParamValues.pct, false],
@@ -24497,10 +28599,10 @@ void mainImage(out vec4 o, in vec2 f){
     const f2 = v=>v.toFixed(2);
     const specs = [
       ['Birds',      'birds',     1,    12,  1,     v=>String(Math.round(v))],
-      ['Speed',      'speed',     0,    300, 0.01,     ParamValues.pct],
-      ['Wheel',      'wheel',     0,    300, 0.01,     ParamValues.pct],
+      ['Speed',      'speed',     0,    300, 0.01,     ParamValues.ratio],
+      ['Wheel',      'wheel',     0,    300, 0.01,     ParamValues.ratio],
       ['Trail',      'trail',     1,    24,  0.5,   v=>v.toFixed(2)],
-      ['Step',       'step',      0.03, 0.3, 0.005, v=>v.toFixed(3)],
+      ['Step',       'step',      0.03, 0.3, 0.005, v=>v.toFixed(2)],
       ['Gap',        'gap',       0,    3,   0.02,  f2],
       ['Spread',     'spread',    0,    2,   0.02,  f2],
       ['Brush',      'brush',     0.3,  3,   0.02,  f2],
@@ -24520,36 +28622,36 @@ void mainImage(out vec4 o, in vec2 f){
       ['Warp',       'warp',      0,    1,   0.02,  f2],
       ['Audio',      'audio',     0,    2,   0.02,  f2],
       ['Paper Alpha','paperAlpha', 0,   1,   0.02,  f2],
-      ['Follow',      'follow',     0,    130, 0.01,    ParamValues.pct],
+      ['Follow',      'follow',     0,    130, 0.01,    ParamValues.ratio],
       ['Center X',    'centerX',   -100,  100, 0.01,    ParamValues.pct],
       ['Center Y',    'centerY',   -100,  100, 0.01,    ParamValues.pct],
       ['Roll',        'roll',      -180,  180, 0.01,    ParamValues.deg],
       ['Eye Dist',    'eyeDist',    2.9,  8,   0.1,  v=>v.toFixed(2)],
-      ['Path Size',   'pathSize',   30,   200, 0.01,    ParamValues.pct],
-      ['Path Depth',  'pathDepth',  20,   200, 0.01,    ParamValues.pct],
-      ['Loop Rate',   'loopRate',   30,   250, 0.01,    ParamValues.pct],
-      ['Flutter',     'flutter',    0,    500, 0.01,    ParamValues.pct],
-      ['Wheel X',     'wheelX',     0,    300, 0.01,    ParamValues.pct],
-      ['Wheel Y',     'wheelY',     0,    300, 0.01,    ParamValues.pct],
-      ['Wheel Z',     'wheelZ',     0,    300, 0.01,    ParamValues.pct],
-      ['Cam Spin',    'camSpin',    0,    300, 0.01,    ParamValues.pct],
-      ['Stamp Len',   'stampLen',   30,   300, 0.01,    ParamValues.pct],
-      ['Stamp Wid',   'stampWid',   30,   300, 0.01,    ParamValues.pct],
+      ['Path Size',   'pathSize',   30,   200, 0.01,    ParamValues.ratio],
+      ['Path Depth',  'pathDepth',  20,   200, 0.01,    ParamValues.ratio],
+      ['Loop Rate',   'loopRate',   30,   250, 0.01,    ParamValues.ratio],
+      ['Flutter',     'flutter',    0,    500, 0.01,    ParamValues.ratio],
+      ['Wheel X',     'wheelX',     0,    300, 0.01,    ParamValues.ratio],
+      ['Wheel Y',     'wheelY',     0,    300, 0.01,    ParamValues.ratio],
+      ['Wheel Z',     'wheelZ',     0,    300, 0.01,    ParamValues.ratio],
+      ['Cam Spin',    'camSpin',    0,    300, 0.01,    ParamValues.ratio],
+      ['Stamp Len',   'stampLen',   30,   300, 0.01,    ParamValues.ratio],
+      ['Stamp Wid',   'stampWid',   30,   300, 0.01,    ParamValues.ratio],
       ['Stamp Round', 'stampRound', 0,    100, 0.01,    ParamValues.pct],
       ['Twist',       'twist',     -90,   90,  0.01,    ParamValues.deg],
-      ['Press Rate',  'pressRate',  20,   400, 0.01,    ParamValues.pct],
+      ['Press Rate',  'pressRate',  20,   400, 0.01,    ParamValues.ratio],
       ['Press Min',   'pressMin',   0,    100, 0.01,    ParamValues.pct],
-      ['Tail Taper',  'tailTaper',  0,    200, 0.01,    ParamValues.pct],
-      ['Warp Rate',   'warpRate',   20,   400, 0.01,    ParamValues.pct],
+      ['Tail Taper',  'tailTaper',  0,    200, 0.01,    ParamValues.ratio],
+      ['Warp Rate',   'warpRate',   20,   400, 0.01,    ParamValues.ratio],
       ['Bird Var',    'birdVar',    0,    100, 0.01,    ParamValues.pct],
-      ['Stray Reach', 'strayReach', 20,   300, 0.01,    ParamValues.pct],
-      ['Cluster R',   'clusterR',   20,   300, 0.01,    ParamValues.pct],
-      ['Depth Slope', 'depthSlope', 0,    200, 0.01,    ParamValues.pct],
+      ['Stray Reach', 'strayReach', 20,   300, 0.01,    ParamValues.ratio],
+      ['Cluster R',   'clusterR',   20,   300, 0.01,    ParamValues.ratio],
+      ['Depth Slope', 'depthSlope', 0,    200, 0.01,    ParamValues.ratio],
       ['Edge Soft',   'edgeSoft',   70,   800, 5,    v=>(v/100).toFixed(2)+'px'],
       ['Tail Mix',    'tailMix',    0,    100, 0.01,    ParamValues.pct],
       ['Tail Fade',   'tailFade',   0,    100, 0.01,    ParamValues.pct],
       ['Speckle',     'speckle',    0,    100, 0.01,    ParamValues.pct],
-      ['Beat Pulse',  'beatPulse',  0,    150, 0.01,    ParamValues.pct],
+      ['Beat Pulse',  'beatPulse',  0,    150, 0.01,    ParamValues.ratio],
     ];
     const disp = (v, fmt)=> (App.effDisplay ? App.effDisplay(v, fmt) : fmt(v));
     root.innerHTML = '';
@@ -24644,7 +28746,7 @@ void mainImage(out vec4 o, in vec2 f){
     const deg = ParamValues.deg;
     const specs = [
       ['Sheets',     'sheets',    1,    12,  1,     v=>String(Math.round(v))],
-      ['Speed',      'speed',     0,    300, 0.01,     pct],
+      ['Speed',      'speed',     0,    300, 0.01,     ParamValues.ratio],
       ['Angle',      'angle',     0,    360, 0.01,     deg],
       ['Yaw',        'yaw',       -60,  60,  0.01,     deg],
       ['Cam Yaw',    'camYaw',    -180, 180, 0.01,     deg],
@@ -24655,9 +28757,9 @@ void mainImage(out vec4 o, in vec2 f){
       ['Spread',     'spread',    0,    1,   0.02,  f2],
       ['Place',      'place',     0,    2,   0.02,  f2],
       ['Radius',     'radius',    10,   100, 0.01,     pct],
-      ['Coil',       'coil',      0,    300, 0.01,     pct],
-      ['Spin',       'spin',      -200, 200, 0.01,     pct],
-      ['Warp',       'warp',      0,    200, 0.01,     pct],
+      ['Coil',       'coil',      0,    300, 0.01,     ParamValues.ratio],
+      ['Spin',       'spin',      -200, 200, 0.01,     ParamValues.ratio],
+      ['Warp',       'warp',      0,    200, 0.01,     ParamValues.ratio],
       ['Width',      'width',     0,    100, 0.01,     pct],
       ['Density',    'density',   0.3,  6,   0.02,  f2],
       ['Lanes',      'lanes',     1,    6,   1,     v=>String(Math.round(v))],
@@ -24688,21 +28790,21 @@ void mainImage(out vec4 o, in vec2 f){
       ['Paper Alpha','paperAlpha', 0,   1,   0.02,  f2],
       ['Pos X',      'posX',     -40,   40,  0.01,     pct],
       ['Pos Y',      'posY',     -30,   30,  0.01,     pct],
-      ['Lens',       'lens',      50,   250, 0.01,     pct],
-      ['Reach X',    'reachX',    0,    250, 0.01,     pct],
-      ['Reach Y',    'reachY',    0,    250, 0.01,     pct],
-      ['Reach Z',    'reachZ',    0,    250, 0.01,     pct],
-      ['Path Freq',  'pathFreq',  50,   200, 0.01,     pct],
-      ['Peak Pos',   'peakPos',   30,   250, 0.01,     pct],
-      ['Sheet Taper','sheetTaper',20,   200, 0.01,     pct],
+      ['Lens',       'lens',      50,   250, 0.01,     ParamValues.ratio],
+      ['Reach X',    'reachX',    0,    250, 0.01,     ParamValues.ratio],
+      ['Reach Y',    'reachY',    0,    250, 0.01,     ParamValues.ratio],
+      ['Reach Z',    'reachZ',    0,    250, 0.01,     ParamValues.ratio],
+      ['Path Freq',  'pathFreq',  50,   200, 0.01,     ParamValues.ratio],
+      ['Peak Pos',   'peakPos',   30,   250, 0.01,     ParamValues.ratio],
+      ['Sheet Taper','sheetTaper',20,   200, 0.01,     ParamValues.ratio],
       ['Beads',      'beads',     0,    90,  0.01,     pct],
       ['Bead Count', 'beadN',     1,    12,  1,     v=>String(Math.round(v))],
-      ['Flare',      'flare',    -90,   200, 0.01,     pct],
+      ['Flare',      'flare',    -90,   200, 0.01,     ParamValues.ratio],
       ['Plate Taper','plateTaper',-80,  90,  0.01,     pct],
       ['Plate Shear','plateShear',-100, 100, 0.01,     pct],
       ['Flutter',    'flutter',   0,    100, 0.01,     pct],
-      ['Stray Reach','strayReach',20,   300, 0.01,     pct],
-      ['Stray Size', 'straySize', 30,   300, 0.01,     pct],
+      ['Stray Reach','strayReach',20,   300, 0.01,     ParamValues.ratio],
+      ['Stray Size', 'straySize', 30,   300, 0.01,     ParamValues.ratio],
       ['Hatch Pitch','hatchPitch',3,    24,  1,     v=>String(Math.round(v))+'px'],
       ['Hue Var',    'hueVar',    0,    180, 0.01,     deg],
       ['Tone Var',   'toneVar',   0,    100, 0.01,     pct],
@@ -24772,6 +28874,98 @@ void mainImage(out vec4 o, in vec2 f){
       });
       row.appendChild(b); }
     this.bindEngineHints(root, WindFlock);
+  },
+  refreshPhotoShardsParams(){
+    const root = document.getElementById('photoshardsParams'); if(!root) return;
+    const E = (typeof PhotoShards !== 'undefined') ? PhotoShards : null;
+    if(!E || !E.initialized){ root.innerHTML = '<div class="help">PHOTO SHARDS を選ぶと初期化されます</div>'; return; }
+    root.innerHTML = '';
+    this._specEngineParams(root, E, 'photoshards', null);
+    this.bindEngineHints(root, E);
+  },
+  refreshSvgVertexParams(){
+    const root = document.getElementById('svgvertexParams'); if(!root) return;
+    const E = (typeof SvgVertex !== 'undefined') ? SvgVertex : null;
+    if(!E || !E.initialized){ root.innerHTML = '<div class="help">SVG VERTEX を選ぶと初期化されます</div>'; return; }
+    root.innerHTML = '';
+    this._specEngineParams(root, E, 'svgvertex', E.POSE_BEATS);
+    const status = document.createElement('div'); status.className = 'help';
+    status.textContent = E.loadState === 'ready' ? E.data.polys.length + ' paths / ' + E.data.polys.reduce((n, q)=>n + q.pts.length/2, 0) + ' vertices'
+      : E.loadState === 'missing' ? I18n.t('頂点データ (mode/svgvertex/) がありません') : I18n.t('頂点データを読み込み中…');
+    root.appendChild(status);
+    this.bindEngineHints(root, E);
+  },
+  // SYM TYPE 系 (symtype + バリアント) は 1 つの欄 (.symtype-mode) を使い回す: 見出しの Save / Reset / Random の data-kind と pill をアクティブなスロットの kind に合わせ、ほかの kind のブロックと 3D Mode の行を消す
+  _symTypeKind(){   // SYM TYPE は 1 つの Code: 欄と Save / Reset は選んでいるフレーム (Style) の kind
+    const s = (typeof GL !== 'undefined' && GL.slots) ? GL.slots[App.activeSlot] : null;
+    if(!s || typeof SymTypeKinds === 'undefined' || !SymTypeKinds[s.kind]) return null;
+    const E = SymTypeKinds[s.kind];
+    return E.isRoot ? E.frameKind() : s.kind;   // ルート (SYM TYPE / JED TYPE) は選んでいるフレーム
+  },
+  syncSymTypeSection(){
+    const kind = this._symTypeKind(); if(!kind) return;
+    const top = document.querySelector('.section.symtype-mode:not(.vj-block)'); if(!top) return;
+    top.querySelectorAll('.saveDefBtn, .resetDefBtn, .randDefBtn').forEach(b=>{ b.dataset.kind = kind; });
+    const tag = top.querySelector('.section-tag'); if(tag && SymTypeKinds[kind].label) tag.textContent = SymTypeKinds[kind].label;
+    document.querySelectorAll('.vj-block').forEach(el=>{ if(el.dataset.of !== kind && SymTypeKinds[el.dataset.of]) el.remove(); });
+    document.querySelectorAll('input.kind3DMode').forEach(cb=>{ if(cb.dataset.kind !== kind && SymTypeKinds[cb.dataset.kind]){ const r = cb.closest('.row'); if(r) r.remove(); } });
+  },
+  refreshSymTypeParams(){
+    const root = document.getElementById('symtypeParams'); if(!root) return;
+    this.syncSymTypeSection();   // 見出しの Save / Reset / Random と pill を選んでいるフレーム (Style) に合わせてから組む
+    const kind = this._symTypeKind() || 'symtype', E = (typeof SymTypeKinds !== 'undefined') ? SymTypeKinds[kind] : null;
+    if(E && !E.initialized && typeof GL !== 'undefined' && GL.gl) E.init(GL.gl);   // まだ描いていないフレームも欄を出す
+    if(!E || !E.initialized){ root.innerHTML = '<div class="help">SYM TYPE を選ぶと初期化されます</div>'; return; }
+    root.innerHTML = '';
+    this._specEngineParams(root, E, kind, E.BEATS);
+    const status = document.createElement('div'); status.className = 'help';
+    status.textContent = E.fontNote();
+    root.appendChild(status);
+    this.bindEngineHints(root, E);
+  },
+  // SPECS / COLORS を持つエンジン (SvgVertex / SymType) の Params。SPECS = [ラベル, キー, 最小, 最大, 種類, 欄]
+  //   種類: unit = 0〜1 / sbi = -1〜1 / beats = 拍の候補 (beats) / sel = 選択 (最小の位置に [[値, 表示], ...]) / text = 文字列 / int / deg / mul
+  _specEngineParams(root, E, kindName, beats){
+    const P = E.P;
+    const row = (label, key)=>{
+      const r = document.createElement('div'); r.className = 'row'; r.dataset.pkey = key;
+      const lab = document.createElement('label'); lab.textContent = label; r.appendChild(lab); root.appendChild(r); return r;
+    };
+    for(const [label, key, lo, hi, kind] of E.SPECS){
+      const r = row(label, key), def = App.resetValueFor(kindName, key, E.PDefaults[key]);
+      if(kind === 'unit' || kind === 'sbi'){
+        ParamValues.normRow(r, label, lo, hi, ()=>P[key], v=>{ P[key] = v; App._undoSchedule(); }, { signed: kind === 'sbi', def });
+      } else if(kind === 'beats'){
+        ParamValues.stepRow(r, label, beats, ()=>P[key], v=>{ P[key] = v; App._undoSchedule(); }, { def });
+      } else if(kind === 'sel'){
+        const el = document.createElement('select'); el.style.flex = '1';
+        for(const [v, t] of lo){ const o = document.createElement('option'); o.value = String(v); o.textContent = t; el.appendChild(o); }
+        el.value = String(P[key]); el.dataset.default = String(def);
+        if(hi === 'norand') el.dataset.norand = '1';
+        el.addEventListener('change', ()=>{ const v = el.value; P[key] = typeof E.PDefaults[key] === 'number' ? +v : v; App._undoSchedule(); if(E.onParam) E.onParam(key); });
+        r.appendChild(el);
+      } else if(kind === 'text'){
+        const el = document.createElement('input'); el.type = 'text'; el.style.flex = '1'; el.value = P[key] || ''; el.placeholder = hi || ''; el.dataset.norand = '1';
+        el.addEventListener('input', ()=>{ P[key] = el.value; App._undoSchedule(); if(E.onParam) E.onParam(key); });
+        r.appendChild(el);
+      } else {
+        const el = document.createElement('input'), val = document.createElement('div');
+        el.type = 'range'; el.min = lo; el.max = hi; el.step = kind === 'mul' ? 0.01 : 1; el.value = P[key]; val.className = 'val';
+        const fmt = kind === 'deg' ? ParamValues.deg : kind === 'mul' ? (x=>ParamValues.number(x).toFixed(2) + '×') : (x=>String(Math.round(x)));
+        const show = v=>kind === 'int' ? fmt(v) : App.effDisplay(v, fmt);
+        val.textContent = show(P[key]); el._paramDisplay = ()=>P[key];
+        ParamValues.bind(el, P, key);
+        el.addEventListener('input', ()=>{ P[key] = ParamValues.read(el); val.textContent = show(P[key]); App._undoSchedule(); });
+        r.appendChild(el); r.appendChild(val);
+      }
+    }
+    for(const [label, key] of E.COLORS){
+      const r = row(label, key), el = document.createElement('input'); el.type = 'color';
+      const hex = c=>'#' + c.map(v=>Math.round(v*255).toString(16).padStart(2, '0')).join('');
+      el.value = hex(P[key]); el.dataset.default = hex(App.resetValueFor(kindName, key, E.PDefaults[key]));
+      el.addEventListener('input', ()=>{ P[key] = [1, 3, 5].map(i=>parseInt(el.value.slice(i, i + 2), 16)/255); App._undoSchedule(); });
+      r.appendChild(el);
+    }
   },
   refreshTower4149Params(){
     const root = document.getElementById('tower4149Params'); if(!root) return;
@@ -24897,6 +29091,10 @@ void mainImage(out vec4 o, in vec2 f){
       P.typing = parseInt(v, 10);
       if(P.typing > 0 && !CT._words) CT.loadWords().then(()=>this.refreshChromeTypeParams());
     }, true, 'typing');
+    mkSel('Source', [['', 'md']].concat(typeof VJText !== 'undefined' ? VJText.options() : []), P.tySource || '', v=>{
+      P.tySource = v;
+      if(v && typeof VJText !== 'undefined') VJText.load(v).then(()=>this.refreshChromeTypeParams());
+    }, true, 'tySource');
     stepped({label:'Rate', key:'tyRate', vals:[0.25, 0.5, 1, 2], names:['1字/4拍', '1字/2拍', '1字/拍', '2字/拍']});
     stepped({label:'Hold', key:'tyHold', vals:[0, 1, 2, 4, 8, 16], names:['0拍', '1拍', '2拍', '4拍', '8拍', '16拍']});
     mkSel('Order', [[0, '順番'], [1, 'ランダム']], P.tyOrder > 0 ? 1 : 0, v=>{ P.tyOrder = parseInt(v, 10); }, true, 'tyOrder');
@@ -24914,58 +29112,58 @@ void mainImage(out vec4 o, in vec2 f){
     }
     const groups = [
       ['Shape', [
-        ['Stretch',   'stretch',  30, 400, 0.01, pct],
-        ['Smooth',    'smooth',   0,  300, 0.01, pct],
+        ['Stretch',   'stretch',  30, 400, 0.01, ParamValues.ratio],
+        ['Smooth',    'smooth',   0,  300, 0.01, ParamValues.ratio],
         ['Merge',     'merge',    0,  100, 0.01, pct],
-        ['Melt X',    'meltX',    30, 400, 0.01, pct],
+        ['Melt X',    'meltX',    30, 400, 0.01, ParamValues.ratio],
         ['Holes',     'holes',    0,  100, 0.01, pct],
-        ['Hole Size', 'holeSize', 20, 300, 0.01, pct],
-        ['Web',       'web',      20, 300, 0.01, pct],
-        ['Soft',      'soft',     0,  300, 0.01, pct],
+        ['Hole Size', 'holeSize', 20, 300, 0.01, ParamValues.ratio],
+        ['Web',       'web',      20, 300, 0.01, ParamValues.ratio],
+        ['Soft',      'soft',     0,  300, 0.01, ParamValues.ratio],
         ['Seed',      'seed',     0,  999, 1, int],
-        ['Taper',     'taper',    -250, 250, 0.01, pct],
-        ['Skew',      'skew',     -300, 300, 0.01, pct],
+        ['Taper',     'taper',    -250, 250, 0.01, ParamValues.ratio],
+        ['Skew',      'skew',     -300, 300, 0.01, ParamValues.ratio],
       ]],
       ['Fins & Roots', [
-        ['Fins',      'fins',     0,  300, 0.01, pct],
-        ['Fin Len',   'finLen',   10, 300, 0.01, pct],
-        ['Layers',    'layers',   0,  300, 0.01, pct],
-        ['Fin Thick', 'finThick', 5,  200, 0.01, pct],
-        ['Spread',    'spread',   0,  400, 0.01, pct],
-        ['Splay',     'splay',    0,  400, 0.01, pct],
-        ['Tendrils',  'tendrils', 0,  300, 0.01, pct],
-        ['Ten Len',   'tenLen',   10, 300, 0.01, pct],
+        ['Fins',      'fins',     0,  300, 0.01, ParamValues.ratio],
+        ['Fin Len',   'finLen',   10, 300, 0.01, ParamValues.ratio],
+        ['Layers',    'layers',   0,  300, 0.01, ParamValues.ratio],
+        ['Fin Thick', 'finThick', 5,  200, 0.01, ParamValues.ratio],
+        ['Spread',    'spread',   0,  400, 0.01, ParamValues.ratio],
+        ['Splay',     'splay',    0,  400, 0.01, ParamValues.ratio],
+        ['Tendrils',  'tendrils', 0,  300, 0.01, ParamValues.ratio],
+        ['Ten Len',   'tenLen',   10, 300, 0.01, ParamValues.ratio],
       ]],
       ['Volume', [
-        ['Thick',     'thick',    5,  400, 0.01, pct],
-        ['Round',     'round',    10, 400, 0.01, pct],
-        ['Puff',      'puff',     0,  300, 0.01, pct],
-        ['Lumps',     'lumps',    0,  150, 0.01, pct],
+        ['Thick',     'thick',    5,  400, 0.01, ParamValues.ratio],
+        ['Round',     'round',    10, 400, 0.01, ParamValues.ratio],
+        ['Puff',      'puff',     0,  300, 0.01, ParamValues.ratio],
+        ['Lumps',     'lumps',    0,  150, 0.01, ParamValues.ratio],
       ]],
       ['Deform', [
-        ['Twist',     'twist',    -300, 300, 0.01, pct],
-        ['Bend',      'bend',     -300, 300, 0.01, pct],
-        ['Liquid',    'liquid',   0,  300, 0.01, pct],
-        ['Liq Freq',  'liqFreq',  10, 400, 0.01, pct],
-        ['Wave',      'waveAmp',  0,  300, 0.01, pct],
-        ['Wave Freq', 'waveFreq', 20, 400, 0.01, pct],
+        ['Twist',     'twist',    -300, 300, 0.01, ParamValues.ratio],
+        ['Bend',      'bend',     -300, 300, 0.01, ParamValues.ratio],
+        ['Liquid',    'liquid',   0,  300, 0.01, ParamValues.ratio],
+        ['Liq Freq',  'liqFreq',  10, 400, 0.01, ParamValues.ratio],
+        ['Wave',      'waveAmp',  0,  300, 0.01, ParamValues.ratio],
+        ['Wave Freq', 'waveFreq', 20, 400, 0.01, ParamValues.ratio],
       ]],
       ['Motion', [
-        ['Spin',      'spin',     -400, 400, 0.01, pct],
+        ['Spin',      'spin',     -400, 400, 0.01, ParamValues.ratio],
         {sel:true, label:'Reverse', key:'spinRev', opts:[[0, 'Off'], [1, 'On (逆回転)']]},
         {sel:true, label:'Random Rev', key:'revAuto', opts:[[0, 'Off'], [1, 'On (ランダムな拍で反転)']]},
         {sel:true, label:'Attack Rev', key:'revAtk', opts:[[0, 'Off'], [1, 'On (アタックで反転)']]},
         {steps:true, label:'Spin Step', key:'spinStep', vals:[0, 45, 90, 180, 360], names:['連続', '45°', '90°', '180°', '360°']},
-        ['Tumble',    'tumble',   -300, 300, 0.01, pct],
+        ['Tumble',    'tumble',   -300, 300, 0.01, ParamValues.ratio],
         ['Tilt',      'tilt',     -90, 90, 0.01, deg],
         ['Roll',      'roll',     -180, 180, 0.01, deg],
-        ['Sway',      'sway',     0,  300, 0.01, pct],
-        ['Size',      'size',     10, 400, 0.01, pct],
+        ['Sway',      'sway',     0,  300, 0.01, ParamValues.ratio],
+        ['Size',      'size',     10, 400, 0.01, ParamValues.ratio],
         ['Pos Y',     'posY',     -100, 100, 0.01, pct],
         ['Pos X',     'posX',     -50, 50, 0.01, pct],
-        ['Lens',      'lens',     40, 180, 0.01, pct],
-        ['Speed',     'speed',    0,  400, 0.01, pct],
-        ['Kick',      'kick',     0,  300, 0.01, pct],
+        ['Lens',      'lens',     40, 180, 0.01, ParamValues.ratio],
+        ['Speed',     'speed',    0,  400, 0.01, ParamValues.ratio],
+        ['Kick',      'kick',     0,  300, 0.01, ParamValues.ratio],
       ]],
     ];
     for(const [title, specs] of groups){
@@ -24981,24 +29179,24 @@ void mainImage(out vec4 o, in vec2 f){
     for(const spec of [
       ['Metal',     'metal',    0,  100, 0.01, pct],
       ['Rough',     'rough',    0,  100, 0.01, pct],
-      ['Light',     'envBri',   0,  300, 0.01, pct],
+      ['Light',     'envBri',   0,  300, 0.01, ParamValues.ratio],
       ['Light Rot', 'envRot',   -180, 180, 0.01, deg],
-      ['Sparkle',   'sparkle',  0,  300, 0.01, pct],
+      ['Sparkle',   'sparkle',  0,  300, 0.01, ParamValues.ratio],
       ['Irid',      'irid',     0,  100, 0.01, pct],
-      ['Grain',     'grain',    0,  200, 0.01, pct],
-      ['Surface',   'surf',     0,  200, 0.01, pct],
+      ['Grain',     'grain',    0,  200, 0.01, ParamValues.ratio],
+      ['Surface',   'surf',     0,  200, 0.01, ParamValues.ratio],
       ['Contour',   'contour',  0,  100, 0.01, pct],
-      ['Contour Freq', 'contourDens', 20, 400, 0.01, pct],
+      ['Contour Freq', 'contourDens', 20, 400, 0.01, ParamValues.ratio],
     ]) slider(spec);
     mkColor('Tint', 'tint');
     head('Light');
     for(const spec of [
-      ['Top Box',   'topBox',   0,  300, 0.01, pct],
-      ['Side Strips', 'sideStrips', 0, 300, 0.01, pct],
+      ['Top Box',   'topBox',   0,  300, 0.01, ParamValues.ratio],
+      ['Side Strips', 'sideStrips', 0, 300, 0.01, ParamValues.ratio],
       ['Key Angle', 'keyRot',   -180, 180, 0.01, deg],
       ['Key Height', 'keyEl',   -40, 40, 0.01, deg],
-      ['Rim',       'rimLight', 0,  300, 0.01, pct],
-      ['Cavity',    'cavity',   0,  300, 0.01, pct],
+      ['Rim',       'rimLight', 0,  300, 0.01, ParamValues.ratio],
+      ['Cavity',    'cavity',   0,  300, 0.01, ParamValues.ratio],
       ['Depth Shade', 'depthShade', 0, 100, 0.01, pct],
     ]) slider(spec);
     mkColor('Light Color', 'lightCol');
@@ -25021,70 +29219,176 @@ void mainImage(out vec4 o, in vec2 f){
     }
     mkSel('Tex Mode', [[0, '正面に貼る'], [1, '三面から貼る'], [2, '映り込みに使う']], Math.round(P.texMode || 0), v=>{ P.texMode = parseInt(v, 10); }, true, 'texMode');
     slider(['Tex Amt',   'texAmt',   0,  100, 0.01, pct]);
-    slider(['Tex Scale', 'texScale', 10, 400, 0.01, pct]);
+    slider(['Tex Scale', 'texScale', 10, 400, 0.01, ParamValues.ratio]);
     head('Background');
     mkColor('BG (Slot A)', 'bgColor');
     mkSel('AA', [[0, 'Off'], [2, '2x'], [4, '4x']], Math.round(P.aa || 0), v=>{ P.aa = parseInt(v, 10); }, true, 'aa');
     this.bindEngineHints(root, ChromeType);
   },
+  // Presentation only: headings/dividers leave row parents, keys and Save/Reset scopes intact.
+  appendParamGroup(root, title, divider){
+    if(divider){
+      const line=document.createElement('hr'); line.className='param-group-divider'; root.appendChild(line);
+    }
+    const head=document.createElement('h4'); head.className='sub-label param-group-head'; head.style.margin='10px 0 4px';
+    head.textContent=title; root.appendChild(head);
+  },
+  // Shader Params の @group のブロックだけをランダムに (行の input に値を入れて input を発火 = 手で動かしたのと同じ経路)
+  randomizeShaderGroup(group){
+    const slot = GL.slots[App.activeSlot]; if(!slot) return;
+    const names = new Set((slot.params || []).filter(p=>p.group === group).map(p=>p.name));
+    let n = 0;
+    document.querySelectorAll('#params .par, .sparam-block .par, #pinnedParams .par').forEach(row=>{
+      if(!names.has(row.dataset.pkey)) return;
+      row.querySelectorAll('input[type=range], select').forEach(el=>{
+        if(el.dataset.norand) return;
+        if(el.tagName === 'SELECT'){ if(el.options.length < 2) return; el.selectedIndex = Math.floor(Math.random()*el.options.length); el.dispatchEvent(new Event('change', {bubbles:true})); n++; return; }
+        const mi = parseFloat(el.min), ma = parseFloat(el.max), st = parseFloat(el.step) || 0;
+        if(!isFinite(mi) || !isFinite(ma) || ma <= mi) return;
+        let v = mi + Math.random()*(ma - mi); if(st > 0) v = Math.round((v - mi)/st)*st + mi;
+        el.value = String(v); el.dispatchEvent(new Event('input', {bubbles:true})); n++;
+      });
+    });
+    App._undoSchedule();
+    toast('Random: ' + group + ' (' + n + ')');
+  },
   refreshImageConstructParams(){
     const root = document.getElementById('imgconstructParams'); if(!root || typeof ImageConstruct === 'undefined') return;
     const E=ImageConstruct, P=E.P;
+    E._migrate();
     root.innerHTML='';
-    const changed=()=>{ E.restart(); App._undoSchedule(); };
+    let groupCount=0;
+    const group=title=>this.appendParamGroup(root,title,groupCount++ > 0);
+    const changed=()=>{ E.restart(true); App._undoSchedule(); };   // 値を変えただけ: Look が Random でも引き直さない
+    // 各行の _icSync = いまの P の値を部品へ書き戻す (Look が替わったとき、欄を作り直さずに値だけ合わせる = syncImageConstructParams)
+    const syncRange=(r,inp,name)=>{ r._icSync=()=>{ inp.value=String(inp._paramToSlider(inp._paramDisplay())); inp.nextSibling.textContent=name(); }; };
     const row=(label,key)=>{
-      const r=document.createElement('div'); r.className='row'; r.dataset.pkey=key;
+      const r=document.createElement('div'); r.className='row'; r.dataset.pkey=key; r.classList.add('ic-row');
       const lab=document.createElement('label'); lab.textContent=label; r.appendChild(lab); root.appendChild(r); return r;
     };
     const select=(label,key,values,onchange)=>{
       const r=row(label,key), el=document.createElement('select');
       for(const [value,name] of values){const o=document.createElement('option');o.value=String(value);o.textContent=name;el.appendChild(o);}
       el.value=String(P[key]); el.dataset.norand='1';
+      r._icSync=()=>{ el.value=String(P[key]); };
       el.addEventListener('change',()=>{if(onchange) onchange(el.value);else {P[key]=+el.value;changed();}});
       r.appendChild(el); return r;
     };
     const button=(r,label,fn)=>{const b=document.createElement('button');b.textContent=label;b.addEventListener('click',fn);r.appendChild(b);};
+    const slider=([label,key,min,max,step])=>{
+      if(IC_UNIT.includes(key)){   // 度合い = 0.0〜1.0、中央が 0 の両振れ = -1.0〜1.0 (内部の値は min〜max のまま)
+        const r=row(label,key);
+        const inp=ParamValues.normRow(r,label,min,max,()=>P[key],v=>{P[key]=v;changed();},{signed:min<0,def:App.resetValueFor('imgconstruct',key,E.PDefaults[key])});
+        syncRange(r,inp,()=>inp._paramDisplay().toFixed(2));
+        return;
+      }
+      const r=row(label,key), el=document.createElement('input'), val=document.createElement('div');
+      el.type='range';el.min=min;el.max=max;el.step=step;el.value=P[key];val.className='val';
+      const fmt=key==='aspect' ? ParamValues.ratio : ['size','contrast','shapesSize'].includes(key) ? ParamValues.ratio : key==='heroScale' ? (x=>ParamValues.number(x).toFixed(2)+'×') : (x=>ParamValues.number(x).toFixed(2));
+      const show=v=>key==='count' ? String(Math.round(v)) : App.effDisplay(v, fmt);
+      val.textContent=show(P[key]);el._paramDisplay=()=>P[key];
+      r._icSync=()=>{ el.value=P[key]; val.textContent=show(P[key]); };
+      el.addEventListener('input',()=>{P[key]=ParamValues.read(el);val.textContent=show(P[key]);changed();});
+      r.appendChild(el);r.appendChild(val);
+    };
+    const IC_UNIT=[...E.VAR_KEYS,'heroVar','shapesAmount','shapesDensity','shapesAngleVar','cvOffX','cvOffY'];
+    const IC_BEATS=[0.25,0.5,1,2,3,4,6,8];   // 登場アニメーションの長さの候補 (拍)
+    const beatSlider=(label,key)=>{
+      const r=row(label,key);
+      const inp=ParamValues.stepRow(r,label,IC_BEATS,()=>P[key],v=>{P[key]=v;changed();},{def:App.resetValueFor('imgconstruct',key,E.PDefaults[key])});
+      syncRange(r,inp,()=>ParamValues.beatName(P[key],''));
+    };
+    group('Source');
     const folders=E.folders().map(f=>[f.dir,f.name || f.dir]);
     if(!folders.some(([dir])=>dir===P.folder)) folders.push([P.folder,P.folder || 'Auto']);
     const fr=select('Folder','folder',folders,v=>{P.folder=v;E._syncFolder();changed();});
     button(fr,'↻',()=>E.loadFolders(true));
-    const lr=select('Look','look',E.LOOKS.map((l,i)=>[i,l.name]),v=>{E.applyLook(+v);App._undoSchedule();});
+    // フォルダのサムネイル (Manga / Slideshow と同じタイル。single は除く)。押すとそのフォルダを組む
+    const fgrid=document.createElement('div'); fgrid.className='visGrid'; fgrid.style.margin='4px 0 6px';
+    for(const f of E.folders()) fgrid.appendChild(this._imageFolderTile(f, { cur:P.folder, noDel:true, click:(f)=>{
+      P.folder=f.dir; E._syncFolder(); changed(); this.refreshImageConstructParams(); toast('Image Construct: ' + (f.name || f.dir));
+    }}));
+    root.appendChild(fgrid);
+    const lr=select('Look','look',[...E.LOOKS.map(l=>[l.id,l.name]),[E.LOOK_RANDOM,'Random']],v=>{E.applyLook(+v);App._undoSchedule();});
     button(lr,'🎲',()=>{E.randomLook();App._undoSchedule();});
+    // Look の上書き保存: 今の配置 (Layout / Projection) を選んでいる Look に保存する。Clear で定義の値に戻す
+    const lsr=row('Look Save','lookVals');
+    button(lsr,'Save',()=>{E.saveLook();App._undoSchedule();this.refreshImageConstructParams();});
+    button(lsr,'Clear',()=>{E.clearLook();App._undoSchedule();this.refreshImageConstructParams();});
+    const savedLooks=E.LOOKS.filter(l=>(P.lookVals || {})[l.id]).map(l=>l.name), st=document.createElement('span');
+    st.className='help'; st.style.cssText='font-size:10px;opacity:.7';
+    st.textContent=P.look===E.LOOK_RANDOM ? I18n.t('Look を選ぶと上書きできます') : savedLooks.length ? 'Saved: '+savedLooks.join(', ') : '';
+    lsr.appendChild(st);
     const ar=row('Auto','lookAuto'), auto=document.createElement('input'); auto.type='checkbox';auto.checked=!!P.lookAuto;
     auto.addEventListener('change',()=>{P.lookAuto=auto.checked ? 1 : 0;changed();}); ar.appendChild(auto);
+    ar._icSync=()=>{ auto.checked=!!P.lookAuto; };
     const beats=[0.125,0.25,0.5,1,2,4,8,16,32];
     select('Auto Every','lookEvery',beats.map(v=>[v,String(v)]));
+    group('Layout');
     select('Pattern','pattern',ConstructLayout.PATTERNS.map(([label],i)=>[i,label]));
     select('Angle System','angleSys',[[0,'45°'],[1,'30°']]);
-    select('Projection','projection',[[0,'Flat'],[1,'Iso']]);
-    select('Faces','faces',[[0,'Floor + Walls'],[1,'Floor'],[2,'Left Wall'],[3,'Right Wall'],[4,'Walls'],[5,'Floor + Left'],[6,'Floor + Right']]);
     select('Snap','cvSnap',[[0,'Off'],[1,'Angle System'],[2,'90°']]);
     select('Mirror','cvMirror',[[0,'Off'],[1,'X'],[2,'Y'],[3,'XY'],[4,'Random']]);
-    const specs=[['Count','count',1,48,1],['Size','size',1,250,0.01],['Contrast','contrast',0,400,0.01],['Aspect','aspect',10,400,0.01],
-      ['Angle','cvAngle',-180,180,0.01],['Spread','cvSpread',0,250,0.01],['Offset X','cvOffX',-100,100,0.01],['Offset Y','cvOffY',-100,100,0.01],
-      ['Padding','padding',0,40,0.01],['Frame','frame',0,20,0.01],['Depth','depth',0,200,0.01]];
-    for(const [label,key,min,max,step] of specs){
-      const r=row(label,key), el=document.createElement('input'), val=document.createElement('div');
-      el.type='range';el.min=min;el.max=max;el.step=step;el.value=P[key];val.className='val';
-      const show=v=>key==='count' ? String(Math.round(v)) : App.effDisplay(v, x=>ParamValues.number(x).toFixed(2));
-      val.textContent=show(P[key]);el._paramDisplay=()=>P[key];
-      el.addEventListener('input',()=>{P[key]=ParamValues.read(el);val.textContent=show(P[key]);changed();});
-      r.appendChild(el);r.appendChild(val);
-    }
+    for(const spec of [['Angle','cvAngle',-180,180,0.01],['Spread','cvSpread',0,250,0.01],
+      ['Offset X','cvOffX',-100,100,0.01],['Offset Y','cvOffY',-100,100,0.01]]) slider(spec);
+    group('Projection');
+    select('Projection','projection',[[0,'Flat'],[1,'Iso']]);
+    select('Faces','faces',[[0,'Floor + Walls'],[1,'Floor'],[2,'Left Wall'],[3,'Right Wall'],[4,'Walls'],[5,'Floor + Left'],[6,'Floor + Right']]);
+    slider(['Depth','depth',0,200,0.01]);
+    group('Images');
+    for(const spec of [['Count','count',1,48,1],['Size','size',1,250,0.01],['Size Var','sizeVar',0,100,0.01],
+      ['Aspect','aspect',10,400,0.01],['Aspect Var','aspectVar',0,100,0.01],['Contrast','contrast',0,400,0.01],['Padding','padding',0,40,0.01],['Frame','frame',0,20,0.01]]) slider(spec);
     select('Fit','fit',[[0,'Crop'],[1,'Contain'],[2,'Stretch']]);
     select('Paper Margin','mat',[[0,'Transparent'],[1,'Paper']]);
+    group('Hero');
+    slider(['Hero Scale','heroScale',0.25,40,0.01]);
+    slider(['Hero Var','heroVar',0,100,0.01]);
+    group('Variation');
+    slider(['Angle Var','angleVar',0,100,0.01]);
+    slider(['Position Var','positionVar',0,100,0.01]);
+    group('Shapes');
+    const sr=row('On','shapesOn'), shapes=document.createElement('input'); shapes.type='checkbox'; shapes.checked=!!P.shapesOn;
+    shapes.addEventListener('change',()=>{P.shapesOn=shapes.checked ? 1 : 0;changed();}); sr.appendChild(shapes);
+    sr._icSync=()=>{ shapes.checked=!!P.shapesOn; };
+    slider(['Amount','shapesAmount',0,100,0.01]);
+    slider(['Density','shapesDensity',0,100,0.01]);
+    { const r=row('Line Width','shapesWidth');   // 0.0〜1.0 (内部は画面の高さの 0.1〜4 %)
+      const inp=ParamValues.normRow(r,'Line Width',0.1,4,()=>P.shapesWidth,v=>{P.shapesWidth=v;changed();},{def:App.resetValueFor('imgconstruct','shapesWidth',E.PDefaults.shapesWidth)});
+      syncRange(r,inp,()=>inp._paramDisplay().toFixed(2)); }
+    select('Color Mode','shapesColor',[[0,'Ink'],[1,'Accent'],[2,'Palette'],[3,'Constructivist']]);
+    select('Shape Set','shapesSet',[[0,'Mixed'],[1,'Constructivist'],[2,'Bars'],[3,'Round'],[4,'Triangles']]);
+    select('Shape Place','shapesPlace',[[0,'Axis'],[1,'Diagonal'],[2,'Orthogonal']]);
+    slider(['Shape Size','shapesSize',10,300,0.01]);
+    select('Shape Snap','shapesSnap',[[0,'Layout'],[1,'15°'],[2,'45°'],[3,'90°']]);
+    slider(['Shape Angle Var','shapesAngleVar',0,100,0.01]);
+    select('Shape Layer','shapesLayer',[[0,'Behind'],[1,'Front']]);
+    group('Color');
     for(const [label,key] of [['Background','bg'],['Paper','paper'],['Frame Color','frameColor']]){
       const r=row(label,key), el=document.createElement('input');el.type='color';
       const hex=c=>'#'+c.map(v=>Math.round(v*255).toString(16).padStart(2,'0')).join('');
       el.value=hex(P[key]);el.dataset.default=hex(App.resetValueFor('imgconstruct',key,E.PDefaults[key]));
       el.addEventListener('input',()=>{P[key]=[1,3,5].map(i=>parseInt(el.value.slice(i,i+2),16)/255);App._undoSchedule();});r.appendChild(el);
+      r._icSync=()=>{ el.value=hex(P[key]); };
     }
+    group('Timing');
     select('Timing','timing',[[0,'Place'],[1,'Redraw']]);
     select('Write Beats','noteWrite',beats.map(v=>[v,String(v)]));
     select('Hold Beats','noteHold',[0,...beats].map(v=>[v,String(v)]));
+    group('Animation');
+    select('Appear','appear',E.APPEAR_MODES);
+    beatSlider('Appear Time','appearTime');
+    select('Shape Appear','shapesAppear',E.SHAPE_APPEAR_MODES);
+    beatSlider('Shape Appear Time','shapesAppearTime');
     const status=document.createElement('div');status.className='help';
     status.textContent=E._loading ? I18n.t('画像を読み込み中…') : E.textures.filter(Boolean).length+' / '+E._urls.length+' '+I18n.t('画像');root.appendChild(status);
     this.bindEngineHints(root,E);
+  },
+  // Image Construct の欄を作り直さずに、いまの P の値だけを書き戻す (Look Random / Auto で Look が替わったとき)。欄がまだ無ければ false
+  syncImageConstructParams(){
+    const rows=document.querySelectorAll('.ic-row');
+    if(!rows.length) return false;
+    for(const r of rows) if(r._icSync) r._icSync();
+    return true;
   },
   refreshGlitchTypeParams(){
     const root = document.getElementById('glitchtypeParams'); if(!root) return;
@@ -25101,13 +29405,14 @@ void mainImage(out vec4 o, in vec2 f){
     const NO_DEAD = { seed:1, cols:1, weight:1, tracking:1 };
     const NO_RAND = { size:1, margin:1, cols:1, weight:1, rate:1 };   // Random で変えない (読めなくなる・大きさが飛ぶ)
     root.innerHTML = '';
-    // ブロック (欄) ごとに .section を作る。Save = 全体の保存 / Reset = そのブロックの値だけ保存値へ / Random = そのブロックだけ
+    // ブロック (欄) ごとに .section を作る。Save / Reset / Random = そのブロックの値だけ / Random = そのブロックだけ
     let cur = root, after = top;
     const block = (id, title)=>{
       const sec = document.createElement('div');
       sec.className = 'section glitchtype-mode gt-block';
       const h = document.createElement('h3');
-      h.innerHTML = title + ' <span class="default-actions"><button class="saveDefBtn" data-kind="glitchtype:' + id + '" title="現在の値をデフォルトとして保存 (Glitch Type 全体)">Save</button><button class="resetDefBtn" data-kind="glitchtype:' + id + '" title="この欄の値だけ保存したデフォルトに戻す">Reset</button><button class="randDefBtn" data-kind="glitchtype:' + id + '" title="この欄の値をランダムに変える">Random 🎲</button></span>';
+      h.innerHTML = title + ' <span class="default-actions"><button class="saveDefBtn" data-kind="glitchtype:' + id + '" title="現在の値をこの欄のデフォルトとして保存 (この欄の値だけ)">Save</button><button class="resetDefBtn" data-kind="glitchtype:' + id + '" title="保存したこのブロックの既定値へ戻す (保存が無ければ初期値)">Reset</button><button class="randDefBtn" data-kind="glitchtype:' + id + '" title="このブロックの値をランダムに変える">Random 🎲</button></span>';
+      h.querySelectorAll('[title]').forEach(b=>I18n.bind(b, b.getAttribute('title'), 'title'));
       const body = document.createElement('div'); body.style.marginTop = '6px';
       sec.appendChild(h); sec.appendChild(body);
       after.after(sec); after = sec; cur = body;
@@ -25147,6 +29452,7 @@ void mainImage(out vec4 o, in vec2 f){
     const LANGS = [['fr', 'Français'], ['en', 'English'], ['ja', '日本語']];
     // Text (最初の欄 = index.html の見出し Glitch Type)
     mkSel('Mode', 'flow', [[1, 'Flow'], [0, 'Quote']], v=>parseInt(v, 10), true);
+    mkSel('Source', 'source', Object.keys(GlitchType.SOURCES).map(k=>[k, GlitchType.SOURCES[k].label]).concat([['deleuze', 'Deleuze']]), null, true);
     mkSel('Lang', 'lang', LANGS, null, true);
     mkSel('Sub', 'sub', [['none', 'None']].concat(LANGS), null, true);
     mkSel('Order', 'order', [[0, 'Sequence'], [1, 'Random']], v=>parseInt(v, 10));
@@ -25163,7 +29469,7 @@ void mainImage(out vec4 o, in vec2 f){
       row.appendChild(lab); row.appendChild(inp);
     }
     {
-      const ta=document.createElement('textarea'); ta.value=P.custom; ta.rows=2; ta.spellcheck=false; I18n.bind(ta, "Custom (空ならドゥルーズの引用。貼った文章を段落ごとに打つ)", "placeholder");
+      const ta=document.createElement('textarea'); ta.value=P.custom; ta.rows=2; ta.spellcheck=false; I18n.bind(ta, "Custom (空なら Source の文。貼った文章を段落ごとに打つ)", "placeholder");
       ta.dataset.pkey = 'custom';
       ta.style.cssText='width:100%;box-sizing:border-box;resize:vertical;font:inherit;font-size:13px;padding:6px;margin:4px 0;background:rgba(255,255,255,.06);color:inherit;border:1px solid rgba(255,255,255,.15);border-radius:4px';
       let composing=false;
@@ -25173,7 +29479,7 @@ void mainImage(out vec4 o, in vec2 f){
       ta.addEventListener('change', ()=>{ P.custom=ta.value; App._undoSchedule && App._undoSchedule(); });
       cur.appendChild(ta);
     }
-    block('grid', 'Grid');
+    block('layout', 'Layout');
     // Layout を選ぶと、その Layout の保存値を読む。Auto は組み替えのたびに引いた Layout の保存値で描く
     mkSel('Layout', 'layout', [['auto', 'Auto']].concat(GT.LAYOUTS.map(n=>[n, n[0].toUpperCase() + n.slice(1)])), v=>{ if(v !== 'auto') GT.loadLayout(v); setTimeout(()=>this.refreshGlitchTypeParams(), 0); return v; }, true);
     {
@@ -25183,7 +29489,7 @@ void mainImage(out vec4 o, in vec2 f){
       const saved = Object.keys(P.layoutVals || {}).filter(n=>GT.LAYOUTS.includes(n));
       const one = P.layout !== 'auto';
       const btn = (text, fn, title)=>{ const b=document.createElement('button'); b.textContent=text; b.title=title; b.disabled=!one; b.addEventListener('click', ()=>{ fn(); App.saveEngineDefault('glitchtype'); this.refreshGlitchTypeParams(); }); box.appendChild(b); };
-      btn('Save Layout', ()=>GT.saveLayout(P.layout), '今の見た目 (Type / Grid の段数・余白など / Lines / Color / Terminal) を、選んでいる Layout の保存値にする (デフォルトにも保存)');
+      btn('Save Layout', ()=>GT.saveLayout(P.layout), '今の見た目 (Grid の段数・余白など / Lines / Terminal) を、選んでいる Layout の保存値にする (デフォルトにも保存)。Type と Color は全 Layout 共通で保存しない');
       btn('Clear', ()=>GT.clearLayout(P.layout), '選んでいる Layout の保存値を消す');
       const st=document.createElement('span'); st.className='help'; st.style.cssText='font-size:10px;opacity:.7';
       st.textContent = saved.length ? 'Saved: ' + saved.map(n=>n[0].toUpperCase() + n.slice(1)).join(', ') : (one ? '' : 'Layout を選ぶと保存できます');
@@ -25191,36 +29497,23 @@ void mainImage(out vec4 o, in vec2 f){
       row.appendChild(lab); row.appendChild(box);
     }
     mkSel('Layout Every', 'layoutEvery', [[0, 'Quote'], [0.25, '1/4'], [0.5, '1/2'], [1, '1'], [2, '2'], [4, '4'], [8, '8'], [16, '16'], [32, '32']], v=>parseFloat(v));
-    slider(['Cols', 'cols', 0, 24, 1, v=>v < 1 ? 'Auto' : int(v)]);
-    slider(['Margin', 'margin', 0, 300, 0.01, pct]);
+    slider(['Seed', 'seed', 0, 999, 1, int]);
     mkSel('Band Align', 'bandAlign', [['cell', 'Cell'], ['line', 'Line'], ['free', 'Free']]);
     mkSel('Rule Align', 'ruleAlign', [['column', 'Column'], ['gutter', 'Gutter'], ['center', 'Center']]);
     onoff('Baseline', 'baseline');
-    slider(['Baseline Shift', 'baseShift', -100, 100, 0.01, pct]);
-    onoff('Meta', 'meta');
-    onoff('Keyword', 'keyword');
-    slider(['Grid Lines', 'grid', 0, 100, 0.01, pct]);
-    slider(['Kinetic', 'kinetic', 0, 200, 0.01, pct]);
-    slider(['Seed', 'seed', 0, 999, 1, int]);
+    slider(['Top Rule', 'topRuleW', 0, 800, 0.01, ParamValues.ratio]);
+    slider(['Bottom Rule', 'botRuleW', 0, 800, 0.01, ParamValues.ratio]);
     block('type', 'Type');
     mkSel('Font', 'font', GT.FONTS.map((f, i)=>[i === 0 ? '' : f.ff, f.name]), null, true);
     slider(['Weight', 'weight', 200, 700, 100, int]);
     onoff('Upper', 'upper');
-    slider(['Size', 'size', 30, 250, 0.01, pct]);
-    slider(['Leading', 'leading', 60, 200, 0.01, pct]);
+    slider(['Size', 'size', 30, 250, 0.01, ParamValues.ratio]);
+    slider(['Leading', 'leading', 60, 200, 0.01, ParamValues.ratio]);
     slider(['Tracking', 'tracking', -120, 300, 5, int]);
     mkSel('Main Style', 'mainStyle', [[0, 'Fill'], [1, 'Outline'], [2, 'Key Fill']], v=>parseInt(v, 10));
     mkSel('Number Style', 'numStyle', [[0, 'Fill'], [1, 'Outline']], v=>parseInt(v, 10));
-    slider(['Stroke', 'stroke', 10, 400, 0.01, pct]);
-    slider(['Number Stroke', 'numStroke', 5, 400, 0.01, pct]);
-    block('lines', 'Lines');
-    slider(['Top Rule', 'topRuleW', 0, 800, 0.01, pct]);
-    slider(['Bottom Rule', 'botRuleW', 0, 800, 0.01, pct]);
-    slider(['Rule', 'ruleW', 0, 800, 0.01, pct]);
-    slider(['Accent Rule', 'accentW', 0, 800, 0.01, pct]);
-    slider(['Gauge Line', 'gaugeW', 0, 800, 0.01, pct]);
-    slider(['Grid Width', 'gridW', 25, 800, 0.01, pct]);
-    slider(['Cursor Width', 'cursorW', 25, 800, 0.01, pct]);
+    slider(['Stroke', 'stroke', 10, 400, 0.01, ParamValues.ratio]);
+    slider(['Number Stroke', 'numStroke', 5, 400, 0.01, ParamValues.ratio]);
     block('color', 'Color');
     mkColor('Text', 'ink');
     mkColor('Background', 'paper');
@@ -25233,18 +29526,40 @@ void mainImage(out vec4 o, in vec2 f){
     slider(['Lead', 'lead', 0, 40, 1, int]);
     slider(['Scramble Hz', 'scrHz', 1, 60, 1, int]);
     mkSel('Charset', 'charset', Object.keys(GT.CHARSETS).map(k=>[k, k[0].toUpperCase() + k.slice(1)]));
-    slider(['Flash', 'flash', 0, 400, 0.01, pct]);
+    slider(['Flash', 'flash', 0, 400, 0.01, ParamValues.ratio]);
     slider(['Hold', 'hold', 0, 32, 1, int]);
     mkSel('Erase', 'erase', [['scramble', 'Scramble'], ['wipe', 'Wipe'], ['cut', 'Cut']]);
-    slider(['Erase Beats', 'eraseBeats', 0.25, 8, 0.25, v=>(+v).toFixed(2)]);
-    mkSel('Cursor', 'cursor', [[0, 'Off'], [1, 'Block'], [2, 'Bar'], [3, 'Underscore']], v=>parseInt(v, 10));
-    block('terminal', 'Terminal');
-    onoff('Gauge', 'gauge');
-    onoff('Ticker', 'ticker');
+    { const r = mkRow('eraseBeats');
+      ParamValues.stepRow(r, 'Erase Beats', [0.25, 0.5, 1, 2, 3, 4, 6, 8], ()=>P.eraseBeats, v=>{ P.eraseBeats = v; }, {def:GT.PDefaults && GT.PDefaults.eraseBeats}); }
     slider(['Ticker Rate', 'tickRate', 0.5, 32, 0.5, f1]);
     block('d3', '3D');
     onoff('3D Mode', 'depth3D');
     slider(['Depth', 'depth', 0, 100, 0.01, pct]);
+    block('wire', 'Wireframe');
+    { const row = mkRow('wire'), lab = document.createElement('label'), cb = document.createElement('input');   // Wireframe はチェックボックス
+      lab.textContent = 'Wireframe'; cb.type = 'checkbox'; cb.checked = !!P.wire; cb.dataset.norand = '1';
+      cb.addEventListener('change', ()=>{ P.wire = cb.checked ? 1 : 0; App._undoSchedule && App._undoSchedule(); });
+      row.appendChild(lab); row.appendChild(cb); }
+    slider(['Wire Min', 'wireMin', 10, 400, 0.01, v=>(+v).toFixed(2) + 'px']);
+    slider(['Wire Width', 'wireW', 25, 800, 0.01, ParamValues.ratio]);
+    block('grid', 'Grid');
+    slider(['Cols', 'cols', 0, 24, 1, v=>v < 1 ? 'Auto' : int(v)]);
+    slider(['Margin', 'margin', 0, 300, 0.01, ParamValues.ratio]);
+    slider(['Baseline Shift', 'baseShift', -100, 100, 0.01, pct]);
+    slider(['Grid Lines', 'grid', 0, 100, 0.01, pct]);
+    slider(['Kinetic', 'kinetic', 0, 200, 0.01, ParamValues.ratio]);
+    onoff('Meta', 'meta');
+    onoff('Keyword', 'keyword');
+    block('lines', 'Lines');
+    slider(['Rule', 'ruleW', 0, 800, 0.01, ParamValues.ratio]);
+    slider(['Accent Rule', 'accentW', 0, 800, 0.01, ParamValues.ratio]);
+    slider(['Gauge Line', 'gaugeW', 0, 800, 0.01, ParamValues.ratio]);
+    slider(['Grid Width', 'gridW', 25, 800, 0.01, ParamValues.ratio]);
+    slider(['Cursor Width', 'cursorW', 25, 800, 0.01, ParamValues.ratio]);
+    block('terminal', 'Terminal');
+    onoff('Gauge', 'gauge');
+    onoff('Ticker', 'ticker');
+    mkSel('Cursor', 'cursor', [[0, 'Off'], [1, 'Block'], [2, 'Bar'], [3, 'Underscore']], v=>parseInt(v, 10));
     this.bindEngineHintsSections('.glitchtype-mode', GlitchType);
   },
   // Glitch Type のブロック単位の Reset: 全体を保存値へ戻してから、ほかのブロックの値は今のまま戻す
@@ -25268,44 +29583,44 @@ void mainImage(out vec4 o, in vec2 f){
     const int = v=>String(Math.round(v));
     const deg = ParamValues.deg;
     const specs = [
-      ['Speed',     'speed',    0, 300, 0.01, pct],
-      ['Depth',     'depth',    0, 300, 0.01, pct],
-      ['Drift',     'drift',    0, 300, 0.01, pct],
-      ['Spin',      'spin',     0, 300, 0.01, pct],
-      ['Morph',     'morph',    0, 300, 0.01, pct],
+      ['Speed',     'speed',    0, 300, 0.01, ParamValues.ratio],
+      ['Depth',     'depth',    0, 300, 0.01, ParamValues.ratio],
+      ['Drift',     'drift',    0, 300, 0.01, ParamValues.ratio],
+      ['Spin',      'spin',     0, 300, 0.01, ParamValues.ratio],
+      ['Morph',     'morph',    0, 300, 0.01, ParamValues.ratio],
       ['Count',     'count',    1, 36,  1, int],
-      ['Size',      'size',     20, 300, 0.01, pct],
-      ['Size Var',  'sizeVar',  0, 200, 0.01, pct],
-      ['Weird',     'weird',    0, 300, 0.01, pct],
-      ['Debris',    'debris',   0, 200, 0.01, pct],
-      ['Oddity',    'oddity',   0, 250, 0.01, pct],
-      ['Tanguy',    'tanguy',   0, 250, 0.01, pct],
-      ['Pan',       'pan',      0, 300, 0.01, pct],
-      ['Cloud',     'cloud',    0, 200, 0.01, pct],
-      ['Cloud Spd', 'cloudSpd', 0, 300, 0.01, pct],
-      ['Dunes',     'dunes',    0, 200, 0.01, pct],
-      ['Haze',      'haze',     0, 300, 0.01, pct],
-      ['Shadow',    'shadow',   0, 200, 0.01, pct],
-      ['Brush',     'brush',    0, 300, 0.01, pct],
-      ['Kick',      'kick',     0, 200, 0.01, pct],
+      ['Size',      'size',     20, 300, 0.01, ParamValues.ratio],
+      ['Size Var',  'sizeVar',  0, 200, 0.01, ParamValues.ratio],
+      ['Weird',     'weird',    0, 300, 0.01, ParamValues.ratio],
+      ['Debris',    'debris',   0, 200, 0.01, ParamValues.ratio],
+      ['Oddity',    'oddity',   0, 250, 0.01, ParamValues.ratio],
+      ['Tanguy',    'tanguy',   0, 250, 0.01, ParamValues.ratio],
+      ['Pan',       'pan',      0, 300, 0.01, ParamValues.ratio],
+      ['Cloud',     'cloud',    0, 200, 0.01, ParamValues.ratio],
+      ['Cloud Spd', 'cloudSpd', 0, 300, 0.01, ParamValues.ratio],
+      ['Dunes',     'dunes',    0, 200, 0.01, ParamValues.ratio],
+      ['Haze',      'haze',     0, 300, 0.01, ParamValues.ratio],
+      ['Shadow',    'shadow',   0, 200, 0.01, ParamValues.ratio],
+      ['Brush',     'brush',    0, 300, 0.01, ParamValues.ratio],
+      ['Kick',      'kick',     0, 200, 0.01, ParamValues.ratio],
       ['Pitch',     'pitch',    -12, 25, 0.01, deg],
       ['Roll',      'roll',     -30, 30, 0.01, deg],
       ['Eye Height','eyeH',     -15, 120, 1, int],
-      ['Lane',      'lane',     50, 250, 0.01, pct],
-      ['Float H',   'floatH',   20, 250, 0.01, pct],
+      ['Lane',      'lane',     50, 250, 0.01, ParamValues.ratio],
+      ['Float H',   'floatH',   20, 250, 0.01, ParamValues.ratio],
       ['Sun Az',    'sunAz',    -180, 180, 0.01, deg],
       ['Sun Elev',  'sunEl',    -40, 40, 0.01, deg],
-      ['Key Gain',  'keyGain',  0, 250, 0.01, pct],
-      ['Ambient',   'ambient',  0, 250, 0.01, pct],
-      ['Dune Scale','duneScale',40, 300, 0.01, pct],
-      ['Speckle',   'speckle',  0, 400, 0.01, pct],
+      ['Key Gain',  'keyGain',  0, 250, 0.01, ParamValues.ratio],
+      ['Ambient',   'ambient',  0, 250, 0.01, ParamValues.ratio],
+      ['Dune Scale','duneScale',40, 300, 0.01, ParamValues.ratio],
+      ['Speckle',   'speckle',  0, 400, 0.01, ParamValues.ratio],
       ['Shade Floor','shadeFloor',0, 70, 0.01, pct],
-      ['Cloud Scale','cloudScale',30, 300, 0.01, pct],
+      ['Cloud Scale','cloudScale',30, 300, 0.01, ParamValues.ratio],
       ['Cloud Base','cloudBase',0, 60, 0.01, pct],
-      ['Cloud Soft','cloudSoft',20, 400, 0.01, pct],
-      ['Gloss',     'gloss',    0, 300, 0.01, pct],
-      ['Brush Scale','brushScale',30, 300, 0.01, pct],
-      ['Weave',     'weave',    0, 400, 0.01, pct],
+      ['Cloud Soft','cloudSoft',20, 400, 0.01, ParamValues.ratio],
+      ['Gloss',     'gloss',    0, 300, 0.01, ParamValues.ratio],
+      ['Brush Scale','brushScale',30, 300, 0.01, ParamValues.ratio],
+      ['Weave',     'weave',    0, 400, 0.01, ParamValues.ratio],
       ['Seed',      'seed',     0, 100, 1, int],
     ];
     const disp = (v, fmt)=> (App.effDisplay ? App.effDisplay(v, fmt) : fmt(v));
@@ -25362,7 +29677,7 @@ void mainImage(out vec4 o, in vec2 f){
       ['Canvas', [
         {sel:true, label:'Canvas', key:'noteOn', opts:['Off', 'On (書き置きで画面を埋める)']},
         ['Simultaneous','noteSimul',1,   8,   1,    int],
-        ['Note Write', 'noteWrite', 0.25,32,  0.25, beats],
+        {steps:true, label:'Note Write', key:'noteWrite', vals:ParamValues.BEAT_STEPS, names:ParamValues.BEAT_STEPS.map(v=>ParamValues.beatName(v))},
         ['Note Gap',   'noteGap',   0,   16,  0.25, beats],
         ['Canvas Hold','noteHold',  0,   64,  1,    beats],
         {sel:true, label:'When Full', key:'noteFull', opts:['白紙に戻す', '上書きし続ける (古い書き置きを薄める)']},
@@ -25394,7 +29709,7 @@ void mainImage(out vec4 o, in vec2 f){
         ['Circle Var',  'nbCircleVar', 0,     1,    0.01,  f2],
         {sel:true, label:'Main Axis', key:'nbMainAxis', opts:['H (水平)', 'V (垂直)', 'HV random', 'Free (軸と同じ斜め)']},
         ['Main Offset', 'nbMainOffset',0,     0.4,  0.01,  f2],
-        ['Thickness',   'nbThick',     0.001, 0.05, 0.001, v=>v.toFixed(3)],
+        {unit:true, label:'Thickness', key:'nbThick', lo:0.001, hi:0.05},
         ['Thick Mul',   'nbThickMul',  1,     8,    0.1,   f2],
         ['Thick Ratio', 'nbThickRatio',0,     1,    0.01,  f2],
         ['Thickness Var','nbThickVar', 0,     1,    0.01,  f2],
@@ -25495,7 +29810,7 @@ void mainImage(out vec4 o, in vec2 f){
         ['Rough',     'rough',     0,    1,   0.02, f2],
         ['Bristle Lean','bristleLean',-2, 2,  0.02, f2],
         ['Fine Hair', 'fineHair',  0,    100, 0.01,    ParamValues.pct],
-        ['Rim Dry',   'rimDry',    0,    150, 0.01,    ParamValues.pct],
+        ['Rim Dry',   'rimDry',    0,    150, 0.01,    ParamValues.ratio],
       ]],
       ['Ink', [
         ['Density',   'density',   0,    1,   0.02, f2],
@@ -25511,7 +29826,7 @@ void mainImage(out vec4 o, in vec2 f){
         ['Bleed Scale','bleedScale',1,   60,  0.5,  f1],
         ['Bleed Fiber','bleedFiber',0,   1,   0.02, f2],
         ['Bleed Taps','bleedTaps', 4,    12,  1,    int],
-        ['Bleed Halo','bleedHalo', 0,    200, 0.01,    ParamValues.pct],
+        ['Bleed Halo','bleedHalo', 0,    200, 0.01,    ParamValues.ratio],
         ['Bleed Radius','bleedRadius',0.2, 3,   0.02, f2],
         ['Bleed Var', 'bleedVar',  0,    1,   0.02, f2],
         ['Speed Bleed','bleedSpeed',0,   1,   0.02, f2],
@@ -25531,7 +29846,7 @@ void mainImage(out vec4 o, in vec2 f){
       ]],
       ['Paper', [
         ['Grain',     'grain',     0,    1,   0.02, f2],
-        ['Grain Size','grainSize', 20,   400, 0.01,    ParamValues.pct],
+        ['Grain Size','grainSize', 20,   400, 0.01,    ParamValues.ratio],
         ['Paper Mottle','paperMottle',0, 1,   0.02, f2],
         ['Paper Vignette','paperVignette',0,1,0.02, f2],
         ['Paper Alpha','paperAlpha',0,   1,   0.02, f2],
@@ -25576,6 +29891,7 @@ void mainImage(out vec4 o, in vec2 f){
       ['Color', [
         {sel:true, label:'Color',     key:'colorMode', opts:['指定色 (Ink / Paper)', 'セットから選ぶ', 'セットからランダム', '完全ランダム']},
         {sel:true, label:'Color Set', key:'colorSet',  opts:Fude.COLORS.map(c=>c.name)},
+        {sel:true, label:'Paper Color', key:'paperABg', opts:['Paper / セットの色', 'A BG に合わせる']},
       ]],
     ];
     const disp = (v, fmt)=> (App.effDisplay ? App.effDisplay(v, fmt) : fmt(v));
@@ -25622,7 +29938,7 @@ void mainImage(out vec4 o, in vec2 f){
       sel.addEventListener('change', ()=>{ P.fontFamily = sel.value; App._undoSchedule && App._undoSchedule(); });
       row.appendChild(lab); row.appendChild(sel); }
     // 欄 (グループ) ごとに行を作り、欄の定義 (Fude.PARAM_GROUPS) は作った行のキーから取る。ブロックへの分割は bindEngineHints (engineBlocks)
-    const NO_RAND = { noteOn:1, noteGeo:1, hold:1, write:1, reseed:1, colorMode:1 };   // Random で変えない (表示の有無・動き方そのものが変わる)
+    const NO_RAND = { noteOn:1, noteGeo:1, hold:1, write:1, reseed:1, colorMode:1, paperABg:1 };   // Random で変えない (表示の有無・動き方そのものが変わる)
     const pgroups = [];
     for(const [title, specs] of groups){
       const n0 = root.children.length;
@@ -25651,6 +29967,10 @@ void mainImage(out vec4 o, in vec2 f){
           sel.value = String(Math.round(P.setTransStyle ?? -1)); if(sel.selectedIndex < 0) sel.selectedIndex = 0;
           sel.addEventListener('change', ()=>{ P.setTransStyle = parseInt(sel.value, 10); App._undoSchedule && App._undoSchedule(); });
           row.appendChild(lab); row.appendChild(sel);
+          continue;
+        }
+        if(spec.unit){                                // 0.0〜1.0 に正規化して見せるスライダー (内部の値は lo〜hi のまま)
+          ParamValues.normRow(mkRow(spec.key), spec.label, spec.lo, spec.hi, ()=>P[spec.key], v=>{ P[spec.key] = v; }, {def:Fude.PDefaults && Fude.PDefaults[spec.key]});
           continue;
         }
         if(spec.steps){                               // 決まった値だけを取るスライダー
@@ -25737,7 +30057,7 @@ void mainImage(out vec4 o, in vec2 f){
       {sel:true, label:'Body Link', tip:'本体色: Body Color を使うか、インク (破片) と連動させる', key:'bodyLink', opts:['Body Color を使う', 'インク (破片) と連動']},
       {sel:true, label:'Edge (縁の線)', key:'edgeOn', opts:['なし', 'あり']},
       {sel:true, label:'Shading (陰影)', key:'lit', opts:['なし', 'あり']},
-      ['Speed',      'speed',     0,    300, 0.01,     ParamValues.pct],
+      ['Speed',      'speed',     0,    300, 0.01,     ParamValues.ratio],
       ['Morph',      'morph',     0,    3,   0.02,  f2],
       ['Blobs',      'blobs',     1,    6,   1,     v=>String(Math.round(v))],
       ['Size',       'size',      0.3,  2,   0.02,  f2],
@@ -25760,7 +30080,7 @@ void mainImage(out vec4 o, in vec2 f){
       ['Drift',      'drift',     0,    1,   0.02,  f2],
       ['Tumble',     'tumble',    0,    3,   0.02,  f2],
       ['Tilt',       'tilt',      0,    1.4, 0.02,  f2],
-      ['Spin',       'spin',      0,    300, 0.01,     ParamValues.pct],
+      ['Spin',       'spin',      0,    300, 0.01,     ParamValues.ratio],
       ['Swell',      'swell',     0,    1.5, 0.02,  f2],
       ['Depth',      'depth',     0,    1,   0.02,  f2],
       ['Persp',      'persp',     0.3,  2,   0.02,  f2],
@@ -25774,18 +30094,18 @@ void mainImage(out vec4 o, in vec2 f){
       ['Pos X',      'posX',     -40,   40,  0.01,     ParamValues.pct],
       ['Pos Y',      'posY',     -30,   30,  0.01,     ParamValues.pct],
       ['Roll',       'roll',     -180,  180, 0.01,     ParamValues.deg],
-      ['Lens',       'lens',      50,   250, 0.01,     ParamValues.pct],
+      ['Lens',       'lens',      50,   250, 0.01,     ParamValues.ratio],
       ['Yaw',        'yaw',      -180,  180, 0.01,     ParamValues.deg],
       ['Light Dir',  'lightA',   -180,  180, 0.01,     ParamValues.deg],
-      ['Light Front','lightZ',    20,   300, 0.01,     ParamValues.pct],
+      ['Light Front','lightZ',    20,   300, 0.01,     ParamValues.ratio],
       ['Piece Shade','pShade',    0,    100, 0.01,     ParamValues.pct],
       ['Rim',        'rim',      -100,  100, 0.01,     ParamValues.pct],
       ['Round',      'round',     0,    100, 0.01,     ParamValues.pct],
       ['Taper',      'taper',    -60,   90,  0.01,     ParamValues.pct],
-      ['Twist',      'twist',    -150,  150, 0.01,     ParamValues.pct],
-      ['Gap',        'gap',       0,    500, 0.01,     ParamValues.pct],
-      ['Len Var',    'lenVar',    0,    200, 0.01,     ParamValues.pct],
-      ['Wid Var',    'widVar',    0,    200, 0.01,     ParamValues.pct],
+      ['Twist',      'twist',    -150,  150, 0.01,     ParamValues.ratio],
+      ['Gap',        'gap',       0,    500, 0.01,     ParamValues.ratio],
+      ['Len Var',    'lenVar',    0,    200, 0.01,     ParamValues.ratio],
+      ['Wid Var',    'widVar',    0,    200, 0.01,     ParamValues.ratio],
       ['Fall Curve', 'fallCurve', 1,    4,   0.05,  f2],
       ['Fall Dir',   'fallDir',  -180,  180, 0.01,     ParamValues.deg],
       ['Fade Start', 'fadeStart', 0,    95,  0.01,     ParamValues.pct],
@@ -25794,8 +30114,8 @@ void mainImage(out vec4 o, in vec2 f){
       ['Peel Phase', 'peelPhase', 0,    100, 0.01,     ParamValues.pct],
       ['Tone Var',   'toneVar',   0,    100, 0.01,     ParamValues.pct],
       ['Hue Var',    'hueVar',    0,    180, 0.01,     ParamValues.deg],
-      ['Body Line',  'bodyLine',  0,    300, 0.01,     ParamValues.pct],
-      ['Noise Y',    'noiseY',    25,   400, 0.01,     ParamValues.pct],
+      ['Body Line',  'bodyLine',  0,    300, 0.01,     ParamValues.ratio],
+      ['Noise Y',    'noiseY',    25,   400, 0.01,     ParamValues.ratio],
     ];
     const disp = (v, fmt)=> (App.effDisplay ? App.effDisplay(v, fmt) : fmt(v));
     root.innerHTML = '';
@@ -25949,39 +30269,39 @@ void mainImage(out vec4 o, in vec2 f){
       ['Lines',      'lineCount',  1, 40,  1,   v=>(v|0)+'ln', true],
       ['Tracking',   'letterSpace',0, 3,   0.05,v=>v.toFixed(2), true],
       ['Leading',    'lineSpace',  0, 3,   0.05,v=>v.toFixed(2), true],
-      ['Size %',     'fontScale',  10, 400,0.01,   ParamValues.pct, true],
+      ['Size %',     'fontScale',  10, 400,0.01,   ParamValues.ratio, true],
       ['Margin %',   'marginPct',  0, 30,  0.01,   ParamValues.pct, true],
       ['Type Speed', 'typeCps',    0, 60, 0.2, v=>v<=0?'cut':Math.round(v*60)+'/min', true],
       ['Type Hold',  'typeHold',   0, 8,   0.5, v=>v.toFixed(2)+'s', false],
       ['Cut Beats',  'cutBeats',   0.25, 32, 0.25, v=>v+' beat', false],
-      ['Sway',       'amp',        0, 40,  0.5, v=>v.toFixed(2)+'%', false],
+      ['Sway',       'amp',        0, 40,  0.5, ParamValues.pct, false],
       ['Rotate',     'rot',        0, 45,  0.5, v=>v.toFixed(2)+'°', false],
       ['Scale',      'scale',      0, 60,  0.01,   ParamValues.pct, false],
       ['Blink',      'blink',      0, 100, 0.01,   ParamValues.pct, false],
       ['Cut V',      'cutV',       0, 100, 0.01,   ParamValues.pct, false],
       ['Cut H',      'cutH',       0, 100, 0.01,   ParamValues.pct, false],
       ['Cut Diag',   'cutD',       0, 100, 0.01,   ParamValues.pct, false],
-      ['Float',      'float',      0, 150, 0.01,   ParamValues.pct, false],
+      ['Float',      'float',      0, 150, 0.01,   ParamValues.ratio, false],
       ['Beam',       'beam',       0, 100, 0.01,   ParamValues.pct, false],
       ['Beam Dist',  'beamDist',   0, 100, 1,   v=>(v|0)+'px', false],
       ['Echo',       'echo',       0, 100, 0.01,   ParamValues.pct, false],
       ['Echo Gap',   'echoLen',    0, 1000,5,   v=>String(v|0), false],
-      ['Aspect',     'aspect',     0, 120, 0.01,   ParamValues.pct, false],
+      ['Aspect',     'aspect',     0, 120, 0.01,   ParamValues.ratio, false],
       ['Double',     'dbl',        0, 100, 0.01,   ParamValues.pct, false],
       ['Glitch',     'glitch',     0, 100, 0.01,   ParamValues.pct, false],
-      ['Wave',       'wave',       0, 120, 0.01,   ParamValues.pct, false],
+      ['Wave',       'wave',       0, 120, 0.01,   ParamValues.ratio, false],
       ['Hue Shift',  'hue',        0, 100, 0.01,   ParamValues.pct, false],
       ['Blur',       'blur',       0, 80,  0.01,   ParamValues.pct, false],
       ['Flip H',     'flipH',      0, 100, 0.01,   ParamValues.pct, false],
       ['Flip V',     'flipV',      0, 100, 0.01,   ParamValues.pct, false],
-      ['Serial/Par', 'mix',        0, 100, 1,   v=>v<=0?'Serial':(v>=100?'Parallel':'Par '+(v|0)+'%'), false],
+      ['Serial/Par', 'mix',        0, 100, 1,   v=>v<=0?'Serial':(v>=100?'Parallel':'Par '+((v|0)/100).toFixed(2)), false],
       ['Ease',       'tame',      -100,100, 1,  v=>v===0?'Even':(v<0?'In '+(-v|0):'Out '+(v|0)), false],
       ['Duration',   'dur',        1, 30,  1,   v=>(v|0)+'s', false],
       ['FPS',        'fps',        1, 60,  1,   v=>String(v|0), false],
-      ['Body Kanji', 'bodyKanji',  20, 120, 0.01,  ParamValues.pct, false],
-      ['Body Hira',  'bodyHira',   20, 120, 0.01,  ParamValues.pct, false],
-      ['Body Kana',  'bodyKana',   20, 120, 0.01,  ParamValues.pct, false],
-      ['Body Latin', 'bodyLatin',  20, 120, 0.01,  ParamValues.pct, false],
+      ['Body Kanji', 'bodyKanji',  20, 120, 0.01,  ParamValues.ratio, false],
+      ['Body Hira',  'bodyHira',   20, 120, 0.01,  ParamValues.ratio, false],
+      ['Body Kana',  'bodyKana',   20, 120, 0.01,  ParamValues.ratio, false],
+      ['Body Latin', 'bodyLatin',  20, 120, 0.01,  ParamValues.ratio, false],
       ['Beat Pulse', 'beatPulse',  0, 1,   0.05,v=>v.toFixed(2), false],
     ];
     const sliderMap = {};
@@ -25997,6 +30317,11 @@ void mainImage(out vec4 o, in vec2 f){
     for(const [label,key,mi,ma,step,fmt,relayout] of specs){
       const row=document.createElement('div'); row.className='row'; row.dataset.pkey = key;
       const lab=document.createElement('label'); lab.textContent=label;
+      if(key === 'cutBeats'){   // 拍数は候補だけを選ぶ
+        row.appendChild(lab);
+        ParamValues.stepRow(row, label, ParamValues.BEAT_STEPS, ()=>T.P[key], v=>{ T.P[key] = v; }, {def:T.PDefaults && T.PDefaults[key]});
+        root.appendChild(row); continue;
+      }
       const inp=document.createElement('input'); inp.type='range'; inp.min=mi; inp.max=ma; inp.step=step; inp.value=P[key];
       ParamValues.bind(inp, P, key);
       const val=document.createElement('div'); val.className='val'; val.textContent=fmt(P[key]);
@@ -26035,8 +30360,8 @@ void mainImage(out vec4 o, in vec2 f){
       ['Shadow Angle','shadowAngle',0, 360, 0.01,   ParamValues.deg],
       ['Shadow Blur','shadowBlur', 0, 40,   0.01,   ParamValues.pct],
       ['Vignette',   'vignette',   0, 100,  0.01,   ParamValues.pct],
-      ['Sway X',     'ampX',       0, 200,  0.01,   ParamValues.pct],
-      ['Sway Y',     'ampY',       0, 200,  0.01,   ParamValues.pct],
+      ['Sway X',     'ampX',       0, 200,  0.01,   ParamValues.ratio],
+      ['Sway Y',     'ampY',       0, 200,  0.01,   ParamValues.ratio],
       ['Char Delay', 'charDelay',  0, 300,  1,   v=>(v|0)+'ms'],
       ['Cut Slices', 'cutSlices',  2, 8,    1,   v=>String(v|0)],
     ];
@@ -26191,19 +30516,19 @@ void mainImage(out vec4 o, in vec2 f){
       ['Sway Freq',  'swayFreq',   0.2, 6,  0.1,  v=>v.toFixed(2), false],
       ['Droop',      'droop',      0, 100,  0.01,    ParamValues.pct, false],
       ['Twist',      'twist',      0, 90,   0.01,    ParamValues.deg, false],
-      ['Glyph Width','glyphW',     50, 300, 0.01,    ParamValues.pct, false],
+      ['Glyph Width','glyphW',     50, 300, 0.01,    ParamValues.ratio, false],
       ['Size Variance','sizeVar',  0, 100,  0.01,    ParamValues.pct, false],
       ['Weight',     'weight',    -30, 40,  0.01,    ParamValues.pct, false],
       ['Opacity',    'opacity',    20, 100, 0.01,    ParamValues.pct, false],
-      ['Spread X',   'spreadX',    30, 250, 0.01,    ParamValues.pct, false],
-      ['Spread Y',   'spreadY',    30, 250, 0.01,    ParamValues.pct, false],
-      ['Spread Z',   'spreadZ',    30, 180, 0.01,    ParamValues.pct, false],
+      ['Spread X',   'spreadX',    30, 250, 0.01,    ParamValues.ratio, false],
+      ['Spread Y',   'spreadY',    30, 250, 0.01,    ParamValues.ratio, false],
+      ['Spread Z',   'spreadZ',    30, 180, 0.01,    ParamValues.ratio, false],
       ['Fog',        'fog',        0, 100,  0.01,    ParamValues.pct, false],
       ['Far Tint',   'farTint',    0, 100,  0.01,    ParamValues.pct, false],
       ['Fog Distance','fogDist',   4, 60,   1,    v=>String(v|0), false],
-      ['Wave Skew',  'waveSkew',   0, 120,  0.01,    ParamValues.pct, false],
-      ['Ring Twist', 'ringTwist',  0, 120,  0.01,    ParamValues.pct, false],
-      ['Counter Spin','counterSpin',-100, 200, 0.01, ParamValues.pct, false],
+      ['Wave Skew',  'waveSkew',   0, 120,  0.01,    ParamValues.ratio, false],
+      ['Ring Twist', 'ringTwist',  0, 120,  0.01,    ParamValues.ratio, false],
+      ['Counter Spin','counterSpin',-100, 200, 0.01, ParamValues.ratio, false],
       ['Radius',     'radius',     0.3, 3,  0.05, v=>v.toFixed(2), false],
       ['Row Gap',    'rowGap',     0.3, 3,  0.05, v=>v.toFixed(2), true],
       ['Tracking',   'tracking',   0.3, 2.5,0.05, v=>v.toFixed(2), true],
@@ -26278,7 +30603,7 @@ void mainImage(out vec4 o, in vec2 f){
   bindInkelly(){
     if(typeof Inkelly === 'undefined') return;
     const P = Inkelly.P;
-    const slid = (id, key, fmt)=>{
+    const slid = (id, key, fmt)=>{ fmt = ParamValues.fmtFor(id, fmt);
       const el = $('#'+id), val = $('#'+id+'Val');
       if(!el) return;
       ParamValues.bind(el, P, key);
@@ -26288,15 +30613,15 @@ void mainImage(out vec4 o, in vec2 f){
     slid('ikSpawnBeats', 'spawnBeats', v=>String(v));
     slid('ikDelay',      'delay',      v=>v.toFixed(1));
     slid('ikSpawnR',     'spawnR',     v=>v.toFixed(2));
-    slid('ikSpawnW',     'spawnW',     v=>v.toFixed(3));
+    slid('ikSpawnW',     'spawnW',     v=>v.toFixed(2));
     slid('ikSize',       'size',       v=>v.toFixed(2));
     slid('ikSharp',      'sharp',      v=>v.toFixed(2));
-    slid('ikCurl',       'curlScale',  v=>v.toFixed(3));
-    slid('ikDisplace',   'displace',   v=>v.toFixed(4));
+    slid('ikCurl',       'curlScale',  v=>v.toFixed(2));
+    slid('ikDisplace',   'displace',   ParamValues.frac('ikDisplace'));
     slid('ikFade',       'fade',       v=>v.toFixed(1));
     slid('ikFlow',       'flow',       v=>v.toFixed(2));
     slid('ikBreathBars', 'breathBars', v=>String(v));
-    slid('ikFeather',    'feather',    v=>v.toFixed(3));
+    slid('ikFeather',    'feather',    v=>v.toFixed(2));
     slid('ikLine',       'line',       v=>v.toFixed(2));
     const bs = $('#ikBeatSync');
     if(bs){ bs.checked = !!P.beatSync; bs.addEventListener('change', ()=>{ P.beatSync = bs.checked; }); }
@@ -26304,7 +30629,7 @@ void mainImage(out vec4 o, in vec2 f){
     if(bk){ bk.checked = !!P.black; bk.addEventListener('change', ()=>{ P.black = bk.checked; }); }
     const ah = $('#ikAutoHue');
     if(ah){ ah.checked = !!P.autoHue; ah.addEventListener('change', ()=>{ P.autoHue = ah.checked; }); }
-    slid('ikBgHue', 'bgHue', v=>v.toFixed(3));
+    slid('ikBgHue', 'bgHue', v=>v.toFixed(2));
     slid('ikRingX', 'ringX', v=>String(Math.round(v)));
     slid('ikRingY', 'ringY', v=>String(Math.round(v)));
     slid('ikRingStretch', 'ringStretch', v=>String(Math.round(v)));
@@ -26337,24 +30662,24 @@ void mainImage(out vec4 o, in vec2 f){
   refreshInkelly(){
     if(typeof Inkelly === 'undefined') return;
     const P = Inkelly.P;
-    const set = (id, v, fmt)=>{ const el=$('#'+id), val=$('#'+id+'Val'); if(el) el.value=v; if(val && fmt) val.textContent=fmt(v); };
+    const set = (id, v, fmt)=>{ fmt = ParamValues.fmtFor(id, fmt); const el=$('#'+id), val=$('#'+id+'Val'); if(el) el.value=v; if(val && fmt) val.textContent=fmt(v); };
     set('ikSpawnBeats', P.spawnBeats, v=>String(v));
     set('ikDelay',      P.delay,      v=>v.toFixed(1));
     set('ikSpawnR',     P.spawnR,     v=>v.toFixed(2));
-    set('ikSpawnW',     P.spawnW,     v=>v.toFixed(3));
+    set('ikSpawnW',     P.spawnW,     v=>v.toFixed(2));
     set('ikSize',       P.size,       v=>v.toFixed(2));
     set('ikSharp',      P.sharp,      v=>v.toFixed(2));
-    set('ikCurl',       P.curlScale,  v=>v.toFixed(3));
-    set('ikDisplace',   P.displace,   v=>v.toFixed(4));
+    set('ikCurl',       P.curlScale,  v=>v.toFixed(2));
+    set('ikDisplace',   P.displace,   ParamValues.frac('ikDisplace'));
     set('ikFade',       P.fade,       v=>v.toFixed(1));
     set('ikFlow',       P.flow,       v=>v.toFixed(2));
     set('ikBreathBars', P.breathBars, v=>String(v));
-    set('ikFeather',    P.feather,    v=>v.toFixed(3));
+    set('ikFeather',    P.feather,    v=>v.toFixed(2));
     set('ikLine',       (P.line != null ? P.line : 2.0), v=>v.toFixed(2));
     const bs=$('#ikBeatSync'); if(bs) bs.checked=!!P.beatSync;
     const bk=$('#ikBlack'); if(bk) bk.checked=!!P.black;
     const ah=$('#ikAutoHue'); if(ah) ah.checked=!!P.autoHue;
-    set('ikBgHue', P.bgHue||0, v=>v.toFixed(3));
+    set('ikBgHue', P.bgHue||0, v=>v.toFixed(2));
     set('ikRingX', P.ringX, v=>String(Math.round(v)));
     set('ikRingY', P.ringY, v=>String(Math.round(v)));
     set('ikRingStretch', P.ringStretch, v=>String(Math.round(v)));
@@ -26453,7 +30778,7 @@ void mainImage(out vec4 o, in vec2 f){
     rescan();
 
     // パラメータ slider helper
-    const slid = (id, key, fmt, rebuild)=>{
+    const slid = (id, key, fmt, rebuild)=>{ fmt = ParamValues.fmtFor(id, fmt);
       const el = $('#'+id); const val = $('#'+id+'Val');
       if(!el) return;
       ParamValues.bind(el, S, key);
@@ -26467,7 +30792,7 @@ void mainImage(out vec4 o, in vec2 f){
         if(rebuild) Slicer.markDirty();
       });
     };
-    const fi = v=>String(v|0), f2 = v=>v.toFixed(2), f3 = v=>v.toFixed(3);
+    const fi = v=>String(v|0), f2 = v=>v.toFixed(2), f3 = v=>v.toFixed(2);
     slid('slPieces',   'pieces',  fi, true);
     slid('slSides',    'sides',   fi, true);
     slid('slMaxSides', 'maxSides',fi, true);
@@ -26510,7 +30835,7 @@ void mainImage(out vec4 o, in vec2 f){
     slid('slFov',      'fov',     fi, false);
     slid('slShadowStr','shadowStr',f2, false);
     slid('slShadowRad','shadowRadius', v=>v.toFixed(1), false);
-    slid('slShadowBias','shadowBias',  v=>ParamValues.format(v, {step:0.0005}, f3), false);
+    slid('slShadowBias','shadowBias',  ParamValues.frac('slShadowBias'), false);
     slid('slPostScale', 'postScale',   f2, false);
     const pc = ParamValues.pct, pd = ParamValues.deg;
     // 断片の形を作り直すもの: つまみを止めて 0.15 秒後に組み直す
@@ -26579,12 +30904,12 @@ void mainImage(out vec4 o, in vec2 f){
           el.style.outlineOffset = on ? '-2px' : '';
         });
       } }
-    const set = (id, v, fmt)=>{
+    const set = (id, v, fmt)=>{ fmt = ParamValues.fmtFor(id, fmt);
       const el = $('#'+id); const out = $('#'+id+'Val');
       if(el){ if(el.type==='checkbox') el.checked = !!v; else el.value = v; }
       if(out && fmt) out.textContent = fmt(v);
     };
-    const fi = v=>String(v|0), f2 = v=>v.toFixed(2), f3 = v=>v.toFixed(3);
+    const fi = v=>String(v|0), f2 = v=>v.toFixed(2), f3 = v=>v.toFixed(2);
     set('slPieces',   S.pieces,   fi);
     set('slSides',    S.sides,    fi);
     set('slMaxSides', S.maxSides, fi);
@@ -26603,7 +30928,7 @@ void mainImage(out vec4 o, in vec2 f){
     set('slOverlapShadow', S.overlapShadow);
     set('slShadowStr', S.shadowStr, f2);
     set('slShadowRad', S.shadowRadius, v=>v.toFixed(1));
-    set('slShadowBias', S.shadowBias, v=>ParamValues.format(v, {step:0.0005}, f3));
+    set('slShadowBias', S.shadowBias, ParamValues.frac('slShadowBias'));
     set('slPostScale',  S.postScale,  f2);
     { const pc = ParamValues.pct, pd = ParamValues.deg;
       set('slShardScale', S.shardScale, pc); set('slSmallShare', S.smallShare, pc); set('slLargeShare', S.largeShare, pc);
@@ -26624,9 +30949,10 @@ void mainImage(out vec4 o, in vec2 f){
   },
 
 	  refreshManga(){
+    if(this._deferPanelRefresh('refreshManga', 'mix')) return;
 	    if(typeof Manga === 'undefined') return;
     const M = Manga.P;
-    const set = (id, v, fmt)=>{
+    const set = (id, v, fmt)=>{ fmt = ParamValues.fmtFor(id, fmt);
       const el = $('#'+id); const out = $('#'+id+'Val');
       if(el){
         if(el.type === 'checkbox') el.checked = !!v;
@@ -26673,6 +30999,7 @@ void mainImage(out vec4 o, in vec2 f){
       $('#mgBg').value = toHex(M.bgColor);
     }
     this.bindEngineHintsSections('.manga-mode', Manga);
+    this._refreshMangaFolders();
     if($('#mangaStatus')){
       $('#mangaStatus').textContent = Manga.images.length > 0
         ? `${Manga.images.length} images loaded`
@@ -26835,9 +31162,9 @@ void mainImage(out vec4 o, in vec2 f){
       if(!/^(canvas|cv[A-Z]|tdCanvas)/.test(n.dataset.pkey || '') || n.dataset.pkey === 'canvasOn') return;
       n.classList.toggle('td-off-hidden', !P.canvasOn);
     });
-    const pct = v=>Math.round(v * 100) + '%';
+    const pct = v=>(+v).toFixed(2);   // 内部が 0..1 の度合い = そのまま 0.00〜1.00
     const FMT = {
-      pct, pcti: v=>Math.round(v) + '%', int: v=>String(Math.round(v)), f2: v=>v.toFixed(2), f3: v=>v.toFixed(3),
+      pct, pcti: v=>((+v) / 100).toFixed(2), int: v=>String(Math.round(v)), f2: v=>v.toFixed(2), f3: v=>v.toFixed(2),
       deg: v=>Math.round(v) + 'deg', deg1: v=>v.toFixed(1).replace(/\.0$/, '') + 'deg', px: v=>v.toFixed(1).replace(/\.0$/, '') + 'px',
       em: v=>Math.round(v) + 'em', auto: v=>v > 0 ? String(Math.round(v)) : 'Auto',
       dz: v=>Math.abs(v) < 0.1 && v !== 0 ? '0.0 (' + v.toFixed(2) + ')' : v.toFixed(2)   // デッドゾーン表示 (規約)
@@ -26883,7 +31210,7 @@ void mainImage(out vec4 o, in vec2 f){
       const c = TDComp.get();
       const compSel = $('#tdCompType');
       if(compSel) compSel.value = c.enabled ? c.type : 'off';
-      const setComp = (id, v, fmt)=>{
+      const setComp = (id, v, fmt)=>{ fmt = ParamValues.fmtFor(id, fmt);
         const el = $('#'+id), out = $('#'+id+'Val');
         if(el) el.value = String(v);
         if(out) out.textContent = fmt(v);
@@ -27049,6 +31376,8 @@ void mainImage(out vec4 o, in vec2 f){
 
   // 深度を出す Code エンジン (GL.KIND_DEPTH) の Params の見出しのすぐ下に 3D Mode を置く (シェーダの 3D Mode と同じ。OFF = 平面として扱う)
   refreshKind3D(){
+    if(this._deferPanelRefresh('refreshKind3D', 'mix')) return;
+    if(this.syncSymTypeSection) this.syncSymTypeSection();   // SYM TYPE 系は 1 つの欄を使い回す (見出しの data-kind を先に合わせる)
     for(const kind in GL.KIND_DEPTH){
       const eng = GL.KIND_DEPTH[kind](); if(!eng || !eng.P) continue;
       const btn = document.querySelector('.saveDefBtn[data-kind="' + ({ spacetype:'spacetypeMd', slicer:'slicerImg' }[kind] || kind) + '"]');   // md / 画像ごとに保存するエンジンは見出しの Save の名前が違う
@@ -27067,20 +31396,22 @@ void mainImage(out vec4 o, in vec2 f){
     }
   },
   refreshAll(){
+    if(this._deferPanelRefresh('refreshAll', '')) return;
     if(typeof GL !== 'undefined' && GL._compileHoldsUI && GL._compileHoldsUI()){ this._refreshAllPending = true; return; }
     this._refreshAllPending = false;
     this.refreshKind3D();
     this.refreshMidiRelative();
+    this.refreshFxMidi();
     this.refreshAudioTransport();
     this.refreshSlot();
     this.refreshMix();
     this.refreshBPM();
     this.refreshInputs();
-    this.refreshActiveThumb();
     this.refreshPresetLib({ifChanged:true});
   },
 
   refreshChannels(){
+    if(this._deferPanelRefresh('refreshChannels', 'shader')) return;
     const slot = GL.slots[App.activeSlot];
     const root = $('#chans'); if(!root) return; root.innerHTML='';
     const sources = [
@@ -27123,6 +31454,7 @@ void mainImage(out vec4 o, in vec2 f){
   },
 
   refreshInputs(){
+    if(this._deferPanelRefresh('refreshInputs', 'shader')) return;
     const root = $('#inputList'); if(!root) return;
     root.innerHTML='';
     for(const e of Inputs.list()){
@@ -27201,27 +31533,51 @@ void mainImage(out vec4 o, in vec2 f){
     root.classList.add('fold-skip');   // 自動のカテゴリ折りたたみ (_initParamFold) はしない
     root.querySelectorAll(':scope > .fold-head, :scope > [data-grouphead]').forEach(h=>h.remove());   // 欄の見出しはブロックの見出しになる
     const modeCls = [...top.classList].filter(c=>/-mode$/.test(c)).join(' ');
-    const esc = s=>String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
     let after = top;
     const bodies = [];
     for(const [title, keys] of mod.PARAM_GROUPS){
       const rows = [...new Set(keys.map(k=>{ const el = root.querySelector('[data-pkey="' + k + '"]'); return el && (el.closest('.row') || el); }).filter(Boolean))];
       if(!rows.length) continue;
-      const sec = document.createElement('div');
-      sec.className = 'section ' + modeCls + ' vj-block';
-      sec.dataset.of = kind;
-      sec.style.display = top.style.display;
-      const k = esc('block:' + kind + ':' + title);
-      const h = document.createElement('h3');
-      h.innerHTML = esc(title) + ' <span class="default-actions"><button class="saveDefBtn" data-kind="' + k + '" title="このブロックの値をデフォルトとして保存">Save</button><button class="resetDefBtn" data-kind="' + k + '" title="このブロックの値だけ保存したデフォルトに戻す">Reset</button><button class="randDefBtn" data-kind="' + k + '" title="このブロックの値をランダムに変える">Random 🎲</button></span>';
-      const body = document.createElement('div'); body.style.marginTop = '6px'; body.className = 'fold-skip';
-      rows.forEach(r=>{ r.classList.remove('fold-child', 'fold-hidden'); body.appendChild(r); });
-      sec.appendChild(h); sec.appendChild(body);
-      after.after(sec); after = sec;
+      const decor = this._blockDecor(rows);
+      const { sec, body } = this._makeBlock(top, after, kind, title, 'block:' + kind + ':' + title, modeCls);
+      rows.forEach(r=>{ r.classList.remove('fold-child', 'fold-hidden'); (decor.get(r) || []).forEach(d=>body.appendChild(d)); body.appendChild(r); });
+      after = sec;
       bodies.push(body);
     }
     this.bindEngineHints(root, mod, true);
     bodies.forEach(b=>this.bindEngineHints(b, mod, true));
+  },
+  // ブロック (.section.vj-block) を after の直後に作る (見出し + Save / Reset / Random と行の入れ物)。
+  //   of = 属する欄の kind (作り直しで掃除する印) / dataKind = ボタンの data-kind / cls = 欄の class に足すもの / bodyCls = 行の入れ物の class
+  _makeBlock(top, after, of, title, dataKind, cls, bodyCls){
+    const esc = s=>String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+    const sec = document.createElement('div');
+    sec.className = ('section ' + (cls || '') + ' vj-block').replace(/\s+/g, ' ');
+    sec.dataset.of = of;
+    sec.style.display = top.style.display;
+    const k = esc(dataKind);
+    const h = document.createElement('h3');
+    h.innerHTML = esc(title) + ' <span class="default-actions"><button class="saveDefBtn" data-kind="' + k + '" title="このブロックの現在値を既定値として保存">Save</button><button class="resetDefBtn" data-kind="' + k + '" title="保存したこのブロックの既定値へ戻す (保存が無ければ初期値)">Reset</button><button class="randDefBtn" data-kind="' + k + '" title="このブロックの値をランダムに変える">Random 🎲</button></span>';
+    h.querySelectorAll('[title]').forEach(b=>I18n.bind(b, b.getAttribute('title'), 'title'));
+    const body = document.createElement('div'); body.style.marginTop = '6px'; body.className = ('fold-skip ' + (bodyCls || '')).trim();
+    sec.appendChild(h); sec.appendChild(body);
+    after.after(sec);
+    return { sec, body };
+  },
+  // ブロックへ移す行の直前にある小見出し (appendParamGroup の見出しと横線) を、その行と一緒に運ぶ (行 → 運ぶ要素)。
+  //   ブロックの先頭の横線は境目なので運ばず外す。小見出しだけの群は先頭の行に付く
+  _blockDecor(rows){
+    const isDecor = el=>el && /\bparam-group-(head|divider)\b/.test(el.className || '');
+    const out = new Map();
+    rows.forEach((row, i)=>{
+      const sib = row.parentElement ? [...row.parentElement.children] : [];
+      let j = sib.indexOf(row);
+      const d = [];
+      while(j > 0 && isDecor(sib[j - 1])) d.unshift(sib[--j]);
+      if(i === 0) while(d.length && /\bparam-group-divider\b/.test(d[0].className)) d.shift().remove();
+      out.set(row, d);
+    });
+    return out;
   },
   // 複数の .section に分かれた静的パネル用: 各 section に bindEngineHints し、どれかの操作で全 section を付け直す (ボタンの click も拾う)
   bindEngineHintsSections(selector, mod){
@@ -27255,8 +31611,17 @@ void mainImage(out vec4 o, in vec2 f){
     window.addEventListener('scroll', hide, true);
   },
   refreshParams(){
+    if(this._deferPanelRefresh('refreshParams', 'mix')) return;
     const slot = GL.slots[App.activeSlot];
+    const focused = document.activeElement && (slot.params || []).find(p=>p._uiSelect === document.activeElement);
     const root = $('#params'); if(!root) return; root.innerHTML='';
+    // @group のブロック (#shaderParamsSec の直後) は作り直す。畳んでいたブロックは畳んだまま戻す
+    const foldedBlocks = new Set();
+    document.querySelectorAll('.vj-block[data-of="sparam"]').forEach(el=>{ if(el.classList.contains('collapsed')) foldedBlocks.add(el.dataset.group); el.remove(); });
+    root.style.display = '';
+    const pinRoot = $('#pinnedParams'), pinSec = $('#pinnedParamsSec');
+    if(pinRoot) pinRoot.innerHTML = '';
+    if(pinSec) pinSec.style.display = 'none';
     const sec = $('#shaderParamsSec');
     // シェーダ(kind='shader' or 未設定) かつ @param があるときだけ表示。
     //   モード/エンジン系(none/layer/video 等)は旧 params が残っていても非表示にする。
@@ -27266,18 +31631,65 @@ void mainImage(out vec4 o, in vec2 f){
       return;
     }
     if(sec) sec.style.display = '';
+    // ピン: 左のチェックボックスを入れた行は Mix の下の Pinned 欄へ出す (シェーダ名ごとに保存 = vj.def.paramPins、全端末共通)
+    const shaderName = slot._presetName || '';
+    const pins = new Set(App.paramPins()[shaderName] || []);
+    // @group を持つシェーダは、群ごとに独立のブロック (記述順) へ。行はそのブロックの中に置く
+    const blockMode = slot.params.some(p=>p.group);
+    const boxes = [];
+    const groupBody = new Map();
+    let after = sec;
+    if(blockMode) root.style.display = 'none';
+    const bodyFor = p=>{
+      if(!blockMode) return root;
+      let body = groupBody.get(p.group);
+      if(!body){
+        const b = this._makeBlock(sec, after, 'sparam', p.group, 'sparam:' + p.group, 'sparam-block', 'params');
+        b.sec.dataset.group = p.group;
+        if(foldedBlocks.has(p.group)) b.sec.classList.add('collapsed');
+        after = b.sec; body = b.body; groupBody.set(p.group, body); boxes.push(body);
+      }
+      return body;
+    };
     for(const p of slot.params){
+      const pinned = !!pinRoot && !!shaderName && pins.has(p.name);
       const row = document.createElement('div'); row.className='par';
       row.dataset.pkey = p.name;
       const lab = document.createElement('label'); lab.textContent = p.label || p.name;
       row.appendChild(lab);
-      if(p.type==='float'){
+      if(shaderName && pinRoot){
+        this._pinBox(row, pinned, "ピン留め (Pinned 欄に表示)", on=>{
+          if(on) pins.add(p.name); else pins.delete(p.name);
+          App.setParamPins(shaderName, [...pins]);
+          this.refreshParams();
+        });
+      }
+      if(p.type==='float' && p.options){
+        const sel = document.createElement('select');
+        sel.style.cssText = 'grid-column:2 / span 2;min-width:0;width:100%';
+        sel.dataset.norand = '1';   // Random は選んだ作品を保って調整値だけ変える。
+        sel.dataset.default = String(p.defaultValue ?? p.value);
+        sel.setAttribute('aria-label', p.label || p.name);
+        p.options.forEach((name, i)=>{
+          const option = document.createElement('option'); option.value = String(p.min+i); option.textContent = name;
+          sel.appendChild(option);
+        });
+        sel.value = String(ParamValues.shader(p));
+        sel.addEventListener('change',()=>{
+          const focused = document.activeElement === sel;
+          App.setShaderParamValue(slot, p, Number(sel.value));
+          if(focused) p._uiSelect.focus();   // 値を復元して行を作り直したあともキーボード操作を続けられる。
+        });
+        row.appendChild(sel);
+        p._uiSelect = sel;
+      } else if(p.type==='float'){
         const r = document.createElement('input'); r.type='range'; r.min=p.min; r.max=p.max;
         r.step = ParamValues.shaderSpec(p).step;
         r.value = p.value;
         r.dataset.default = String(p.defaultValue ?? p.value);
         // 生値を保存 (デッドゾーンは描画時 deadParam)。パラメータ欄は |値|<0.1 を "0.0" 表示。
-        const pf3 = x=>String(ParamValues.shader(p, x));
+        const unit = ParamValues.shaderUnit(p);
+        const pf3 = x=>unit ? (ParamValues.shader(p, x)/100).toFixed(2) : ParamValues.d2(ParamValues.shader(p, x));
         const pdisp = (v)=> App.effDisplay(v, pf3);
         r.addEventListener('input',()=>{ p.value = ParamValues.shader(p, ParamValues.read(r)); val.textContent = pdisp(p.value); });
         row.appendChild(r);
@@ -27311,7 +31723,8 @@ void mainImage(out vec4 o, in vec2 f){
       }
       // midi badge
       const key = App.activeSlot+':'+p.name;
-      if(p._uiRange) p._uiRange.dataset.midiKey = key;   // スライダー右クリックでも MIDI Learn
+      if(p._uiRange) p._uiRange.dataset.midiKey = key;   // スライダー長押しでも MIDI Learn
+      if(p._uiSelect) p._uiSelect.dataset.midiKey = key;
       const badge = document.createElement('div'); badge.className='midi'; badge.title='MIDI Learn';
       const m = MIDI.map[key];
       badge.textContent = m ? `CC${m.cc}` : 'MIDI';
@@ -27321,20 +31734,30 @@ void mainImage(out vec4 o, in vec2 f){
         toast(I18n.t("MIDI Learn → {0}: CCを動かして", {0: p.name}));
       });
       row.appendChild(badge);
-      root.appendChild(row);
+      (pinned ? pinRoot : bodyFor(p)).appendChild(row);
     }
+    if(pinSec && pinRoot.children.length) pinSec.style.display = '';
     // @param の @when (例: // @param uFoo 0..1 = 0.5 @when uMode > 0.5): 式が偽の間はグレー。式は他の @param 名を変数として使う
     const ps = slot.params;
+    if(!blockMode) boxes.push(root);
+    if(pinRoot) boxes.push(pinRoot);
+    this._paramBoxes = boxes;
     if(ps.some(p => p.when)){
       const names = ps.map(p => p.name);
       for(const p of ps) if(p.when && !p._whenFn){ try{ p._whenFn = new Function(...names, 'return (' + p.when + ');'); }catch(e){ p._whenFn = ()=>true; } }
-      this.bindParamWhen(root, key=>{ const p = ps.find(q => q.name === key); return !p || !p._whenFn || p._whenFn(...ps.map(q => q.value)); });
-    } else root._paramIsOn = null;
-    this.bindParamHelp(root, key=>{ const p = ps.find(q => q.name === key); return p && p.desc; });
+      const isOn = key=>{ const p = ps.find(q => q.name === key); return !p || !p._whenFn || p._whenFn(...ps.map(q => q.value)); };
+      boxes.forEach(b=>this.bindParamWhen(b, isOn));
+      // どれかの欄の操作で、ほかの欄 (ブロック・Pinned) の @when も引き直す
+      boxes.forEach(a=>{ if(a._paramWhenPeer) return; a._paramWhenPeer = true; const f = ()=>(this._paramBoxes || []).forEach(b=>{ if(b !== a) this.applyParamWhen(b); }); a.addEventListener('input', f); a.addEventListener('change', f); });
+    } else boxes.forEach(b=>{ b._paramIsOn = null; });
+    const helpOf = key=>{ const p = ps.find(q => q.name === key); return p && p.desc; };
+    boxes.forEach(b=>this.bindParamHelp(b, helpOf));
+    if(focused && focused._uiSelect) focused._uiSelect.focus();
   },
   updateParamUI(slotKey, p){
     if(slotKey!==App.activeSlot) return;
     if(p._uiRange) p._uiRange.value = p.value;
+    if(p._uiSelect) p._uiSelect.value = String(ParamValues.shader(p));
     if(p._uiVal) p._uiVal.textContent = p._uiDisp ? p._uiDisp(p.value) : ParamValues.shaderText(p);
     if(p._uiBox) p._uiBox.checked = p.value>0.5;
   },
@@ -27392,8 +31815,8 @@ void mainImage(out vec4 o, in vec2 f){
     const tsy = $('#transStyle'); if(tsy) tsy.value = String(App.transStyle || 0);
     const pfd = $('#transParamFade'); if(pfd) pfd.value = String(App.paramFadeBeats || 0);
     const pfs = $('#transParamFadeScope'); if(pfs) pfs.value = App.paramFadeScope || 'all';
-    // 下段 Slot A/B プレビューの editing 枠も再評価
-    $$('.slotPrev').forEach(tile=>tile.classList.toggle('editing', tile.dataset.slot === App.activeSlot));
+    // 下段 Slot A/B プレビューの editing 枠も再評価 (A+B のときは上の合成プレビューに枠)
+    $$('.slotPrev').forEach(tile=>tile.classList.toggle('editing', !App.slotBoth && tile.dataset.slot === App.activeSlot));
     this.refreshSlotVisibility();
   },
 
@@ -27458,7 +31881,8 @@ void mainImage(out vec4 o, in vec2 f){
     const lib = App._loadPresetLib();
     // refreshAll からの呼び出し (ifChanged) は、一覧 (名前・サムネ・Visual の並び) が前回と同じなら作り直さない (約 12ms)。
     //   一覧を変える操作 (追加・上書き・削除・並べ替え・改名・サムネ・サーバー同期) は ifChanged なしで呼ぶ
-    const sig = lib.length + '|' + lib.map(p => (p && p.name || '') + ':' + (p && p.thumb ? p.thumb.length : 0)).join(',') + '|' + PRESETS.map(p => p && p.name).join(',');
+    const sig = lib.length + '|' + lib.map(p => (p && p.name || '') + ':' + (p && p.thumb ? p.thumb.length : 0)).join(',') + '|' + PRESETS.map(p => p && p.name).join(',')
+              + '|' + JSON.stringify(App.folders('preset'));   // フォルダの構成 (他の端末から同期で届いた変更も作り直す)
     if(opts && opts.ifChanged && sig === this._presetLibSig && wrap.childElementCount) return;
     this._presetLibSig = sig;
     { const pc = $('#presetCount'); if(pc) pc.textContent = String(lib.length); }
@@ -27490,11 +31914,11 @@ void mainImage(out vec4 o, in vec2 f){
     lib.forEach((p, i) => {
       const tile = document.createElement('div');
       tile.className = 'thumb-tile';
+      if(p.id) tile.dataset.fkey = p.id;   // フォルダの鍵
       I18n.bind(tile, "クリック=呼出 / Shift+クリック=上書き保存", "title");
       const r = repr(p.state);
       const isShaderPreset = !!(r && r.src && (!r.kind || r.kind === 'shader'));
       const isVideo = !!(r && r.kind === 'video' && r.video);
-      tile.dataset.cat = isVideo ? 'movie' : (isShaderPreset ? 'shader' : 'mode');   // Visual と同じカテゴリ分け
       const ph = document.createElement('div');
       ph.className = 'placeholder';
       ph.style.fontSize = '9px'; ph.style.padding = '2px'; ph.style.textAlign = 'center'; ph.style.whiteSpace = 'pre';
@@ -27547,16 +31971,17 @@ void mainImage(out vec4 o, in vec2 f){
       const psid = 'P' + String(i+1).padStart(3, '0');
       const lbl = document.createElement('div'); lbl.className = 'label'; lbl.textContent = psid + ' ' + (p.name || ('Preset '+(i+1)));
       tile.appendChild(lbl);
-      // 削除 / 名前変更 (左上の小ボタン)
+      // 名前変更 / 上書き / フォルダ (左上の小ボタン)、削除 (右上)
       const mkBtn = (icon, slot, title, fn)=>{
         const b = document.createElement('div'); b.className = 'ico-btn'; b.title = title;
-        b.style.cssText = 'top:2px;left:calc(2px + (var(--ico) + 2px) * '+slot+')'; VJIcon.set(b, icon);
+        b.style.cssText = slot == null ? 'top:2px;right:2px' : 'top:2px;left:calc(2px + (var(--ico) + 2px) * '+slot+')'; VJIcon.set(b, icon);
         b.addEventListener('click', e=>{ e.stopPropagation(); fn(); });
         tile.appendChild(b);
       };
-      mkBtn('close', 0, '削除', ()=>App.presetDelete(i));
-      mkBtn('edit', 1, '名前変更', ()=>{ App._prompt(I18n.t("プリセット名"), p.name || ('Preset '+(i+1)), (nn)=>{ App.presetRename(i, nn); UI.refreshPresetLib(); }); });
-      mkBtn('refresh', 2, I18n.t("現在の状態で上書き保存(更新)"), ()=>App.presetOverwrite(i, p.name));
+      mkBtn('close', null, '削除', ()=>App.presetDelete(i));
+      mkBtn('edit', 0, '名前変更', ()=>{ App._prompt(I18n.t("プリセット名"), p.name || ('Preset '+(i+1)), (nn)=>{ App.presetRename(i, nn); UI.refreshPresetLib(); }); });
+      mkBtn('refresh', 1, I18n.t("現在の状態で上書き保存(更新)"), ()=>App.presetOverwrite(i, p.name));
+      if(p.id) tile.appendChild(UI._folderBtn('preset', p.id, 2));
       tile.addEventListener('click', e=>{ if(e.shiftKey) App.presetOverwrite(i, p.name); else App.presetApply(i); });
       UI._precompileOnHover(tile, ()=>App.precompileState(p.state));
       // ホバー = 毎フレーム優先描画 (シェーダプリセットは常時ラウンドロビンでアニメ。animatePresetThumbs)
@@ -27567,7 +31992,10 @@ void mainImage(out vec4 o, in vec2 f){
       tile.addEventListener('dragstart', e=>{ UI._dragFrom = i; tile.style.opacity = '0.4'; try{ e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(i)); }catch(_){} });
       tile.addEventListener('dragend', ()=>{ tile.style.opacity = ''; UI._clearPrDrop(); UI._dragFrom = null; });
       tile.addEventListener('dragover', e=>{
-        if(UI._dragFrom == null || UI._dragFrom === i) return;
+        const itemDrag = UI._dragFrom != null && UI._dragFrom !== i;
+        const fd = UI._folderDrag;
+        const folderDrag = !itemDrag && fd && fd.cat === 'preset';
+        if(!itemDrag && !folderDrag) return;
         e.preventDefault(); try{ e.dataTransfer.dropEffect = 'move'; }catch(_){}
         const rect = tile.getBoundingClientRect();
         const before = (e.clientX - rect.left) < rect.width / 2;   // 左半分=手前へ / 右半分=後ろへ
@@ -27579,26 +32007,30 @@ void mainImage(out vec4 o, in vec2 f){
         e.preventDefault();
         const before = UI._prDropBefore; UI._clearPrDrop();
         const from = UI._dragFrom; UI._dragFrom = null;
-        if(from != null && from !== i) App.presetReorder(from, i, before);
+        const fd = UI._folderDrag; UI._folderDrag = null;
+        if(from != null && from !== i){
+          App.folderMove('preset', (lib[from] || {}).id, App.folderOf('preset', p.id), true);   // 落とした先のタイルと同じフォルダ (フォルダの外) へ移す
+          App.presetReorder(from, i, before);
+        } else if(fd && fd.cat === 'preset'){
+          App.folderSetPos('preset', fd.id, before ? tile.dataset.fkey : UI._nextItemKey(tile));
+        }
       });
       wrap.appendChild(tile);
     });
-    this.applyPresetFilter();     // 検索/カテゴリの絞り込みを再適用
+    this._applyFolders(wrap, 'preset');
+    this.applyPresetFilter();     // 検索の絞り込みを再適用
     this.repaintPresetThumbs();   // 既に描画済みのサムネを即反映
   },
 
-  // Preset タブ: 検索ボックス + カテゴリ(タグ)ボタンで一覧を絞り込む (Visual と同仕様)
+  // Preset タブ: 検索ボックスで一覧を絞り込む
   applyPresetFilter(){
     const inp = $('#presetSearch');
     const q = (inp ? inp.value : '').toLowerCase().trim();
-    const onBtn = document.querySelector('.preFilter.on');
-    const cat = onBtn ? onBtn.dataset.cat : 'all';
     $$('#presetList .thumb-tile').forEach(t=>{
       const name = ((t.querySelector('.label')||{}).textContent || t.title || '').toLowerCase();
-      const okQ = !q || name.includes(q);
-      const okCat = (cat === 'all') || (t.dataset.cat === cat);
-      t.style.display = (okQ && okCat) ? '' : 'none';
+      t.style.display = (!q || name.includes(q)) ? '' : 'none';
     });
+    this._filterFolders($('#presetList'), !!q);
   },
   // Shader タブの描画済みサムネ canvas を Preset タイルへコピー (通常は一度 / ホバー中は毎フレーム=ライブ)
   repaintPresetThumbs(){
@@ -27668,10 +32100,11 @@ void mainImage(out vec4 o, in vec2 f){
   // マイク/画面音声が ON のとき該当ボタンを点灯
   refreshAudioButtons(){
     const mode = (typeof Audio !== 'undefined') ? Audio.mode : 'off';
-    const m = $('#btnAudioMic'), d = $('#btnAudioDisp'), n = $('#btnAudioNone');
+    const m = $('#btnAudioMic'), d = $('#btnAudioDisp'), f = $('#btnAudioFile'), n = $('#btnAudioNone');
     if(n) n.classList.toggle('on', mode === 'off');
     if(m) m.classList.toggle('audio-on', mode === 'mic');
     if(d) d.classList.toggle('audio-on', mode === 'display');
+    if(f) f.classList.toggle('audio-on', mode === 'file');
   },
 
   refreshHUD(){

@@ -30,7 +30,7 @@ const document = {
 const ctx = vm.createContext({
   I18n: {t: text => text}, // UI translation is independent of parameter rounding.
   document, window: {addEventListener() {}, matchMedia: () => ({matches:false})}, matchMedia: () => ({matches:false}),
-  navigator: {}, performance: {now: () => 0}, requestAnimationFrame() {}, setTimeout() {}, clearTimeout() {}, Event,
+  navigator: {}, performance: {now: () => 0}, requestAnimationFrame() {}, setTimeout() {}, clearTimeout() {}, setInterval() {}, Event,
   localStorage: {getItem: k => storage.get(k) ?? null, setItem: (k,v) => storage.set(k,String(v)), key: i => [...storage.keys()][i], get length() { return storage.size; }},
   URL: {createObjectURL(blob) { blobs.push(blob); return 'blob:test'; }, revokeObjectURL() {}}, Blob, console,
 });
@@ -65,7 +65,10 @@ assert.equal(N.shaderSpec({name:'uReroll',type:'float',min:0,max:1,defaultValue:
 assert.equal(N.shaderSpec({name:'uWarpPhase',type:'float',min:-180,max:180,defaultValue:0,desc:'位相のずれ (度)'}).keep,true);
 assert.equal(N.shaderSpec({name:'uWarpPhase',type:'float',min:-180,max:180,defaultValue:0,desc:'位相のずれ (度)'}).step,.01);
 assert.equal(N.shaderSpec({name:'uYaw',type:'float',min:-2,max:2,defaultValue:1}).step,.002);
-assert.equal(N.pct(12.345),'12.35%'); assert.equal(N.deg(-90),'-90.00°');
+assert.equal(N.pct(12.345),'0.12'); assert.equal(N.pct(-50),'-0.50'); assert.equal(N.ratio(140),'140.00%'); assert.equal(N.deg(-90),'-90.00°');
+// シェーダ @param の表示単位: 0..100 / -100..100 は ÷100、0..N (既定 100) は ×、それ以外はそのまま
+assert.equal(N.shaderUnit({type:'float',min:0,max:100,defaultValue:50}),'n'); assert.equal(N.shaderUnit({type:'float',min:-100,max:100,defaultValue:0}),'n');
+assert.equal(N.shaderUnit({type:'float',min:0,max:300,defaultValue:100}),''); assert.equal(N.shaderUnit({type:'float',min:-180,max:180,defaultValue:0}),''); assert.equal(N.shaderUnit({type:'float',min:1,max:64,defaultValue:8}),'');
 assert.equal(N.shader({name:'uTiny',type:'float',min:0,max:.05,defaultValue:.0065,value:.0065}),.0065);
 // ブラウザを起動せず、range の step 丸めと実際の直接入力ハンドラを検証する。
 const p = Shader.preprocess('// @param uScale 0.3..2.5 = 1\nvoid main(){}').params[0];
@@ -136,9 +139,9 @@ MIDI._continuousValue=(_,v)=>v; UI.updateParamUI=()=>{};
 MIDI._applyMapping('A','uScale','cc:1',29,true); assert.equal(p.value,N.shader(p,.3+2.2*(29/127)));
 assert.equal(App.snapPost('bri',.7994),.8); assert.equal(App.snapPost('hue',.805),.805);
 // Defaults Export の実際の Blob を読んで確認。
-App.exportDefaults(false);
-assert.equal(blobs.length,1);
 (async()=>{
+  await App.exportBackup();
+  assert.equal(blobs.length,1);
   const data=JSON.parse(await blobs[0].text());
   assert.equal(data.defs.textdeform.zoom,.8); assert.equal(data.defs['sparam.Rounding Test'].uScale,.8);
   assert.equal(data.defs['post.color'].bri,.8);

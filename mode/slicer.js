@@ -1075,9 +1075,13 @@ void main(){
     if(this._needsRebuild && this.imageReady) this.buildScene();
   },
 
+  spikeProgram(gl){ return Fx3d.prog(gl, 'slicerSpike', this.SPK_VS, this.SPK_FS); },
   render({fbo, w, h, slot, opaque}){
     if(!this.initialized) return;
     const gl = this.gl;
+    const nvOn = this._fx && this.spkN > 0 && typeof Fx3d !== 'undefined' && !!Fx3d.spikeFrame;   // Needle: 断片の代わりに針の面を描く
+    const sp = nvOn ? this.spikeProgram(gl) : null;
+    if(nvOn && sp === Fx3d.PENDING) return Fx3d.PENDING;
     const transparentBg = (slot === 'B') || opaque === false;   // Slot B / 3D FX の紙抜きは背景色を塗らず最初から透過で描画
     // postScale 適用: シーン/ポストは低解像度で計算 → blit で目的 FBO へアップスケール
     const ps = Math.max(0.25, Math.min(1.0, this.P.postScale || 1.0));
@@ -1130,7 +1134,7 @@ void main(){
       gl.uniformMatrix4fv(this.locs.u_proj, false, proj);
       gl.uniformMatrix4fv(this.locs.u_view, false, view);
       // 3D FX の最後の段のときだけ Fx3d.foldFrame が立つ (紙の距離 = w=0 の正面距離)。Code の Slicer は常に OFF
-      if(this._fx && typeof Fx3d !== 'undefined') Fx3d.fold(gl, this.prog, proj, 1 / Math.tan(fovRad * 0.5), view, 1);
+      if(this._fx && typeof Fx3d !== 'undefined'){ Fx3d.fold(gl, this.prog, proj, 1 / Math.tan(fovRad * 0.5), view, 1); Fx3d.noteProj(proj, 1 / Math.tan(fovRad * 0.5)); }
       else { GL.fx3dShapeUniforms(this.prog, null, 0, null); GL.fx3dUniforms(this.prog, proj, 0, null); }
       gl.uniform1f(this.locs.u_time, this._t);
       gl.uniform1f(this.locs.u_warpAmp,  this.P.warpAmp || 0);
@@ -1181,10 +1185,8 @@ void main(){
       // ポップ (3D FX のときだけ。Code の Slicer はプログラムを共有するので明示的に切る)
       if(this._fx && typeof Fx3d !== 'undefined') Fx3d.popUniforms(gl, this.prog, 'slicer'); else gl.uniform1f(this.locs.u_popM, 0);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.idxBuf);
-      const nvOn = this._fx && this.spkN > 0 && typeof Fx3d !== 'undefined' && !!Fx3d.spikeFrame;   // Needle: 断片の代わりに針の面を描く
       if(!nvOn) gl.drawElements(gl.TRIANGLES, this.numIdx, gl.UNSIGNED_INT, 0);
       if(nvOn){
-        const sp = Fx3d.prog(gl, 'slicerSpike', this.SPK_VS, this.SPK_FS);
         if(sp){
           const U = (n)=>gl.getUniformLocation(sp, n);
           gl.useProgram(sp);
@@ -1232,11 +1234,18 @@ void main(){
     gl.enableVertexAttribArray(this.pLocs.a_xy);
     gl.vertexAttribPointer(this.pLocs.a_xy, 2, gl.FLOAT, false, 0, 0);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
+    // 有効にした頂点属性は描き終えたら切る (既定の頂点配列に残すと、組み直しでバッファを消したあと
+    //   ほかの描画 (Movie など) が「no buffer is bound to enabled attribute」で失敗して映らなくなる)
+    for(const L of [this.locs, this.pLocs]) for(const k in L) if(k.startsWith('a_') && L[k] >= 0) gl.disableVertexAttribArray(L[k]);
 
     // ── pass3: postFbo を blit で目的 FBO へアップスケール (バイリニア) ──
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.postFbo);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, fbo);
     gl.blitFramebuffer(0, 0, sw, sh, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.LINEAR);
+    if(this._fx && typeof Fx3d !== 'undefined' && Fx3d.finishDepth){   // 3D 仕上げ段: シーンの深度を目的 FBO (T の深度テクスチャ) へ
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.sceneFbo);
+      gl.blitFramebuffer(0, 0, sw, sh, 0, 0, w, h, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.activeTexture(gl.TEXTURE0);
   },

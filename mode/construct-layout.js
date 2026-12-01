@@ -89,6 +89,33 @@ const ConstructLayout = {
     const st = this._angleStep()*Math.PI/180, c = Math.cos(st), s = Math.sin(st);
     return face === 't' ? [c, s, -c, s] : face === 'l' ? [c, -s, 0, 1] : [c, s, 0, 1];
   },
+  // 図形の組: first = 最初の 1 つ (主軸)、rest = 以降を順に繰り返す
+  SHAPE_SETS:[
+    {first:'band', rest:['line','bar','circle','arc','dot']},
+    {first:'band', rest:['bar','triangle','circle','arc','line']},
+    {first:'band', rest:['line','bar']},
+    {first:'circle', rest:['circle','arc','dot']},
+    {first:'triangle', rest:['triangle']},
+  ],
+  // opts = { set, size (1 = 既定), angleVar (0..1。回転を ±90° 振る) }。既定の opts は従来と同じ乱数列・同じ絵
+  imageShapes(axis, images, count, width, snap, aspect, opts={}){
+    const R=(lo,hi)=>lo+Math.random()*(hi-lo), rad=axis.ang*Math.PI/180;
+    const ux=Math.cos(rad)/aspect, uy=Math.sin(rad), vx=-Math.sin(rad)/aspect, vy=Math.cos(rad);
+    const set=this.SHAPE_SETS[opts.set || 0] || this.SHAPE_SETS[0], size=opts.size ?? 1, angleVar=opts.angleVar || 0, out=[];
+    for(let i=0;i<count;i++){
+      const type=i ? set.rest[(i-1)%set.rest.length] : set.first;
+      const t=i ? axis.side*R(-0.2,0.8) : 0, off=i ? R(-0.3,0.3) : axis.side*0.13;
+      let rot=axis.ang+(type==='bar' ? 90 : 0);
+      const circular=['circle','arc','dot'].includes(type), solid=circular || type==='triangle';
+      const h=(type==='dot' ? width*2.5 : solid ? R(0.12,0.3) : width*(type==='band' ? 4 : type==='bar' ? 2 : 1))*(solid || type==='bar' ? size : 1);
+      const w=solid ? (type==='triangle' ? h*R(0.8,1.4) : h) : type==='band' ? 1.1 : type==='bar' ? R(0.08,0.2)*size : R(0.25,0.65);
+      if(angleVar) rot+=R(-1,1)*90*angleVar;
+      out.push({x:axis.hx+ux*t+vx*off,y:axis.hy+uy*t+vy*off,s:h/0.42,aspect:w/h,
+        rot:snap ? Math.round(rot/snap)*snap : rot,face:images[i%images.length].face,z:(opts.front ? 0.3 : 0.8)-i/Math.max(1,count)*0.1,
+        shape:type,stroke:Math.min(0.45,width/h),color:i%3});
+    }
+    return out;
+  },
   _cvAdjust(plan){
     const P = this.P, asp = Math.max(0.3, this._aspect || 16/9);
     const ang = +P.cvAngle || 0, sp = +(P.cvSpread ?? 1), ox = +P.cvOffX || 0, oy = +P.cvOffY || 0;

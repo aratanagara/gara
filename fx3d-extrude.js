@@ -10,7 +10,13 @@
    Mode = Depth: 一律の厚みでなく、表示中のシェーダ / Code の深度 (3D Depth と同じもの) に応じて押し出す (高さの地形)。
    深度が無いフレームは形の濃さ (alpha / 地との差) で代用。
    Round (角丸): 前面と側面の境 (形の縁) を丸める。縁までの距離を輪を広げて探し、縁を 4 分円に落とす (Flat のときだけ)。
-   Depth・Round のときは前面の近道を使わず、全部をレイの判定で描く。 */
+   Depth・Round のときは前面の近道を使わず、全部をレイの判定で描く。
+   Mode = Rock: 縦軸まわりに回るカメラで、表と裏のある塊を見せる。表示中のシェーダで 3 通りに分かれる。
+   (A) SDF を持つシェーダ (S035 Flowing Metal) = RockMesh がその形をポリゴンに / 帯の関数を持つシェーダ (S091) = BandMesh の板。
+   (B) それ以外 = 映っている形から岩のメッシュを組み立てる (_rock)。1) 形を 1/4 解像度に焼いてミップを作る。
+   2) ミップ 2〜7 の被覆を重ねた値 = その場所の塊の幅 (太い所ほど厚く、細い先端で 0)。3) 前と後ろの 2 枚の格子をその幅に比例した厚みで
+   前後へ押し出す (2 枚は輪郭で厚み 0 になって閉じる)。前後で違うゆがみと尾根で不規則な面に、面ごとの法線で角を出し、横向きの面は輪郭の少し内側の色で塗る。
+   背景は画面に固定した元の絵で、形の部分だけ量に応じて地 (透過のフレームは透明) へ溶かす = k = 0 で元画面と一致。画面外の形は 3D Overscan の余白の分だけ拾う (自動では広げない: 余白 20% はスロットの描画が約 2 倍になり、重いシェーダで +10ms)。 */
 (function(){
 const VS = `#version 300 es
 precision highp float;
@@ -98,7 +104,96 @@ void main(){
   // 最大厚み 0.5 を既存 relief の最大 0.3 に合わせる。k / Depth / Pop は uT に含む。
   frag = vec4(0.6 * H, C, 0.0, 1.0);
 }`;
+// Rock (B): 形を焼くパス (絵の範囲 = 余白込みの各点が形の中か。深度があれば高さも少し効かせる)
+const BAKE_FS = SHAPE + `
+void main(){
+  float h = hgtD(fx3dAB(vNdc * 0.5 + 0.5));
+  frag = vec4(h >= 0.0 ? 0.75 + 0.25 * h : 0.0, 0.0, 0.0, 1.0);
+}`;
+// Rock (B): 背景 = 画面に固定した元の絵。形の部分は uFade で地 (透過のフレームは透明) へ溶かす
+const ROCKBG_FS = SHAPE + `
+uniform float uFade;
+void main(){
+  vec2 uv = vNdc * 0.5 + 0.5;
+  vec4 s = src(uv);
+  float g = uFade * smoothstep(0.2, 0.5, maskV(uv));
+  frag = uUseAlpha > 0.5 ? s * (1.0 - g) : vec4(mix(s.rgb, vBg, g), 1.0);
+}`;
+// Rock (B) の岩のメッシュ: 前 (side = +1) と後ろ (-1) の 2 枚の格子 (GX × GY マス)。頂点は gl_VertexID から作る
+const GX = 160, GY = 90, PER_SHEET = GX * GY * 6;
+const ROCK_VS = `#version 300 es
+precision highp float;
+uniform sampler2D uThick;
+uniform mat4 uView, uProj;
+uniform float uAsp, uT;
+out vec2 vUv;
+out vec3 vW;
+out float vIn;
+float hs(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hs(i), hs(i + vec2(1.0, 0.0)), f.x), mix(hs(i + vec2(0.0, 1.0)), hs(i + vec2(1.0, 1.0)), f.x), f.y); }
+void main(){
+  int id = gl_VertexID, sheet = id / ${PER_SHEET}, r = id - sheet * ${PER_SHEET};
+  int quad = r / 6, c = r - quad * 6;
+  int iy = quad / ${GX}, ix = quad - iy * ${GX};
+  vec2 ab = (c == 0 || c == 3) ? vec2(0.0) : (c == 1) ? vec2(1.0, 0.0) : (c == 2 || c == 4) ? vec2(1.0, 1.0) : vec2(0.0, 1.0);
+  if(sheet == 1) ab = (c == 1) ? vec2(1.0, 1.0) : (c == 2) ? vec2(1.0, 0.0) : (c == 4) ? vec2(0.0, 1.0) : (c == 5) ? vec2(1.0, 1.0) : ab;   // 後ろの面は巻き順を逆に
+  vec2 tc = (vec2(float(ix), float(iy)) + ab) / vec2(${GX}.0, ${GY}.0);   // 焼いた画像の座標 (余白込みの範囲 0..1)
+  float side = sheet == 0 ? 1.0 : -1.0;
+  // その場所の塊の幅: ぼかした段の被覆を重ねる (太い塊ほど大きい段まで埋まる → 厚い。細い先端は小さい段も薄い → 0 へ)
+  float w = 0.0;
+  for(int L = 2; L <= 7; L++) w += textureLod(uThick, tc, float(L)).r;
+  w = clamp(w / 6.0 * 1.25, 0.0, 1.0);
+  float g = vn(tc * 4.0 + side * 3.1);                                       // 前と後ろで違うゆがみ (左右非対称な塊)
+  float ridge = 1.0 - abs(vn(tc * 11.0 + side * 7.3) - 0.5) * 2.0;           // 尾根 (ごつごつした面と角)
+  float th = pow(w, 0.8) * (0.7 + 0.5 * g) * (0.9 + 0.2 * ridge);
+  // 輪郭 (vIn = 0.5) で厚み 0 = 前後の 2 枚が閉じる。外側の頂点は負の厚み (下限なし) にして、マスの補間でも輪郭でちょうど 0 になるように
+  vIn = textureLod(uThick, tc, 1.0).r;
+  th *= min(1.0, (vIn - 0.5) * 4.0);
+  vUv = fx3dAB(tc);                                                          // 画面の座標 (余白込み)
+  vec3 P = vec3((vUv * 2.0 - 1.0) * vec2(uAsp, 1.0), side * 0.5 * uT * th);
+  vW = P;
+  gl_Position = uProj * uView * vec4(P, 1.0);
+}`;
+const ROCK_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+in vec3 vW;
+in float vIn;
+uniform sampler2D uTex, uThick;
+uniform vec3 uEye;
+uniform float uAsp, uShade, uUseAlpha;
+uniform vec2 uRes;
+out vec4 frag;
+vec3 colAt(vec2 uv){ vec4 c = texture(uTex, fx3dSrc(clamp(uv, -uOvM, 1.0 + uOvM))); return uUseAlpha > 0.5 ? c.rgb / max(c.a, 1e-3) : c.rgb; }
+float shapeAt(vec2 uv){ return texture(uThick, (uv + uOvM) / (1.0 + 2.0 * uOvM)).r; }
+// 横向きの面の色: 面の外向き (画面上) と逆へ、輪郭から 6〜18px 内側を 3 点平均 (奥行きで色が流れる縞と、輪郭の暗い縁取りを拾わない)
+vec3 sideCol(vec3 n){
+  vec2 d = vec2(n.x / uAsp, n.y);
+  if(dot(d, d) < 1e-8) return colAt(vUv);
+  d = normalize(d) / uRes;
+  vec3 c = vec3(0.0); float w = 0.0;
+  for(int i = 0; i < 3; i++){ vec2 q = vUv - d * (6.0 + 6.0 * float(i)); float m = step(0.35, shapeAt(q)); c += colAt(q) * m; w += m; }
+  return w > 0.0 ? c / w : colAt(vUv);
+}
+void main(){
+  if(vIn < 0.47) discard;   // 形の外は描かない (輪郭は格子のマスで角ばる = 岩の面)。0.5 より少し外まで描き、前後の 2 枚を交差させて継ぎ目の隙間を埋める
+  vec3 n = normalize(cross(dFdx(vW), dFdy(vW)));                            // 面ごとの法線 (角ばった面)
+  vec3 V = normalize(uEye - vW);
+  if(dot(n, V) < 0.0) n = -n;
+  // 正面向きの面は元の絵、横向きの面は奥行きを絵の横 / 縦に読み替える (トライプラナー)
+  vec3 a = abs(n); a = a * a * a * a; a /= a.x + a.y + a.z + 1e-5;
+  vec3 col = a.z > 0.999 ? colAt(vUv) : colAt(vUv) * a.z + sideCol(n) * (a.x + a.y);
+  vec3 L = normalize(vec3(-0.45, 0.8, vW.z >= 0.0 ? 0.45 : -0.45));          // 裏側は反対側から照らす (真っ黒にならない)
+  float lit = clamp(0.35 + 0.85 * max(dot(n, L), 0.0), 0.25, 1.3);
+  float spec = pow(max(dot(reflect(-L, n), V), 0.0), 20.0) * 0.3;
+  frag = vec4(mix(col, col * lit + spec, uShade), 1.0);
+}`;
 const FS = SHAPE + `
+float gT = -1.0;   // 物体に当たった所の視点からの距離 (-1 = 当たらない)。仕上げ段の深度 (VJ_FDEPTH) だけが使う
+#ifdef VJ_FDEPTH
+uniform vec2 uProjCD;
+#endif
 // 前面からの奥行き z の所で、断面 uv が中身か (Depth / Round 用)
 float zIn(vec3 d, float t){ return -(uEye.z + d.z * t); }
 bool solidAt(vec3 d, float t){
@@ -138,9 +233,11 @@ vec4 shapedMain(vec3 d, float t0, float t1, vec2 uv0){
   }
   if(tb < 0.0){
     if(uUseAlpha < 0.5){ vec2 uv1 = uvAt(d, t1); return inB(uv1) ? vec4(src(uv1).rgb, 1.0) : vec4(0.0); }
+    if(inB(uv0) && src(uv0).a > 0.5) gT = t0;   // 仕上げ段の深度: 厚み 0 付近は前面 (z = 0) が物体
     return (inB(uv0) ? src(uv0) : vec4(0.0)) * (1.0 - smoothstep(0.0, 0.02, uT));   // 厚み 0 付近は形の縁のにじみも元のまま
   }
   if(tb > t0) for(int j = 0; j < 5; j++){ float tm = 0.5 * (ta + tb); if(solidAt(d, tm)) tb = tm; else ta = tm; }
+  gT = tb;
   vec2 uvH = tuv(d, tb), e = 1.5 / uRes;
   float z = zIn(d, tb), sh = uShade * min(1.0, uT / 0.02);
   vec4 c; vec3 nW;
@@ -162,7 +259,7 @@ vec4 shapedMain(vec3 d, float t0, float t1, vec2 uv0){
   float lit = clamp(dot(normalize(nW), L) / L.z, 0.25, 1.35);                    // 正面向きの面 = 1 (厚み 0 で元の色)
   return vec4(col * mix(1.0, lit, sh), 1.0);
 }
-void main(){
+void mainRay(){
   vec3 d = normalize(uXc * (vNdc.x * uAsp / 1.35) + uYc * (vNdc.y / 1.35) - uZc);
   float t0 = -uEye.z / min(d.z, -1e-4), t1 = (-uT - uEye.z) / min(d.z, -1e-4);
   vec2 uv0 = uvAt(d, t0);
@@ -174,6 +271,7 @@ void main(){
   vec4 F; float cov;
   if(uUseAlpha > 0.5){ F = s0; cov = s0.a; }
   else { cov = smoothstep(0.5 - 2.0 * w, 0.5, m0); F = vec4(s0.rgb, 1.0) * cov; }   // 0.5 以上は全部前面 (側面の判定 >= 0.5 と揃え、厚み 0 で元画面と一致)
+  if(cov > 0.5) gT = t0;
   vec4 B = vec4(0.0);
   if(cov < 0.999){
     // 厚みの中を奥へ進み、最初に形へ入った所 = 側面
@@ -186,6 +284,7 @@ void main(){
     }
     if(tb > 0.0){
       for(int j = 0; j < 5; j++){ float tm = 0.5 * (ta + tb); if(maskV(tuv(d, tm)) >= 0.35) tb = tm; else ta = tm; }
+      if(cov <= 0.5) gT = tb;
       vec2 uvH = tuv(d, tb), e = 1.5 / uRes;
       vec2 n2 = sideN(uvH);                                                      // 形の外向き
       vec4 c = sideCol(uvH, n2);                                                 // 縁の色を内側から拾う (厚み 0 付近はその場の色 = 元画面と一致)
@@ -200,6 +299,19 @@ void main(){
     }
   }
   frag = F + B * (1.0 - cov);
+}
+void main(){
+#ifdef VJ_FDEPTH
+  gl_FragDepth = 1.0;
+#endif
+  mainRay();
+#ifdef VJ_FDEPTH
+  if(gT >= 0.0){   // 3D 仕上げ段: 物体に当たった所の深度 (視点からの距離 → 投影の深度)
+    vec3 dv = normalize(uXc * (vNdc.x * uAsp / 1.35) + uYc * (vNdc.y / 1.35) - uZc);
+    float zv = max(-gT * dot(dv, uZc), 1e-4);
+    gl_FragDepth = clamp(0.5 * (-uProjCD.x + uProjCD.y / zv) + 0.5, 0.0, 1.0);
+  }
+#endif
 }`;
 const U = {};
 function uloc(gl, p, n){ const m = U[n] || (U[n] = new WeakMap()); let l = m.get(p); if(l === undefined){ l = gl.getUniformLocation(p, n); m.set(p, l); } return l; }
@@ -207,28 +319,39 @@ const num = (v, d)=>{ v = +v; return isFinite(v) ? v : d; };
 
 Fx3d.EXTRA.extrude = {
   ov: true,
+  programs(gl, o = {}){
+    let fd = !o.heightOnly && Fx3d.finishDepth;   // 3D 仕上げ段が深度を使うフレームだけ、物体の深度も gl_FragDepth で T の深度へ書く別プログラム
+    const normal = ()=>Fx3d.prog(gl, 'extrude', VS, this._fs || (this._fs = FS.replace('//RELIEF', GL.reliefGLSL())));   // 深度 (vjRelief) は FS で読む
+    let pr;
+    if(o.heightOnly) pr = Fx3d.prog(gl, 'extrudeHeight', VS, this._hfs || (this._hfs = HEIGHT_FS.replace('//RELIEF', GL.reliefGLSL())));
+    else {
+      if(fd) pr = Fx3d.prog(gl, 'extrudeDepth', VS, this._fsd || (this._fsd = FS.replace('#version 300 es', '#version 300 es\n#define VJ_FDEPTH 1').replace('//RELIEF', GL.reliefGLSL())));
+      if(!pr){ fd = false; pr = normal(); }   // 深度版がリンクできなくても物体は消さない (仕上げだけ Extrude の分が掛からない)
+    }
+    const p = { pr, fd };
+    if(pr && !o.heightOnly && o.post && o.post.fx3dExtrudeMode === 'rock'){
+      const pk = this._rockPick(o.post);
+      if(!pk) Object.assign(p, this._rockPrograms(gl));
+      else if(!pk.bands) p.gp = this._bgProgram(gl);
+    }
+    return p;
+  },
   render(gl, o){
+    const programs = this.programs(gl, o), { pr, fd } = programs;
+    if(Object.values(programs).includes(Fx3d.PENDING)) return Fx3d.PENDING;
+    if(!pr) return false;
     const H = o.heightOnly ? GL._fx3dHeightTarget(o.w, o.h) : null;
     if(H){ H.valid = false; if(!H.ready) return false; }
-    const pr = o.heightOnly
-      ? Fx3d.prog(gl, 'extrudeHeight', VS, this._hfs || (this._hfs = HEIGHT_FS.replace('//RELIEF', GL.reliefGLSL())))
-      : Fx3d.prog(gl, 'extrude', VS, this._fs || (this._fs = FS.replace('//RELIEF', GL.reliefGLSL())));   // 深度 (vjRelief) は FS で読む
-    if(!pr) return false;
     const post = o.post || {}, asp = o.asp, k = o.k, t = o.clock || 0;
     const dep = o.dz(num(post.fx3dExtrudeDepth, 0.5)), tilt = o.dz(num(post.fx3dExtrudeTilt, 0.5));
     const spin = o.dz(num(post.fx3dExtrudeSpin, 0.3)), shade = o.dz(num(post.fx3dExtrudeShade, 0.5));
     const tw = k * o.dz(num(post.fx3dExtrudeTwist, 0)) * Math.PI / 2;   // ひねり (厚み全体で最大 ±90°)
-    if(!o.heightOnly && post.fx3dExtrudeMode === 'rock' && typeof RockMesh !== 'undefined'){
-      // Rock: 表示中のシェーダが SDF を持つ (S035 Flowing Metal) なら、その形をポリゴンに。帯の配置と模様を関数で持つ (S091 SigInt Bands) なら、帯を厚みのある板に。
-      //   見えているスロットを優先し (A → B。3D Slot で指定があればそのスロットだけ)、見えていないスロットのシェーダは使わない。どちらでもなければ Depth と同じ
-      const keys = post.fx3dSlot === 'A' ? ['A'] : post.fx3dSlot === 'B' ? ['B'] : ['A', 'B'];
-      const cf = Math.max(0, Math.min(1, App.crossfade != null ? +App.crossfade : 0));
-      const seen = k=> App.slotVisibleAmount(k) > 0 && (keys.length === 1 || (k === 'A' ? cf < 0.999 : cf > 0.001));
-      for(const sk of keys.filter(seen).sort((a, b)=> (a === 'B' ? cf : 1 - cf) > (b === 'B' ? cf : 1 - cf) ? -1 : 1)){
-        const sl = GL.slots[sk];
-        if(RockMesh.supports(sl) && this._rockMesh(gl, o, post, k, t, sl)) return true;
-        if(typeof BandMesh !== 'undefined' && BandMesh.supports(sl) && this._rockMesh(gl, o, post, k, t, sl, true)) return true;
-      }
+    if(!o.heightOnly && post.fx3dExtrudeMode === 'rock'){
+      // Rock: SDF を持つシェーダ (S035) はその形をポリゴンに、帯の関数を持つシェーダ (S091) は帯を厚みのある板に。どちらでもなければ映っている形から岩を組む (B)
+      const pk = this._rockPick(post);
+      const rock = pk ? this._rockMesh(gl, o, post, k, t, pk.sl, pk.bands) : this._rock(gl, o, post, k, t);
+      if(rock === Fx3d.PENDING) return rock;
+      if(rock) return true;
     }
     const T = k * (0.03 + 0.47 * dep) * Fx3d.popAt('extrude', 0);   // 厚み (画面の高さ = 2)。3D Pop で弾んで出る
     const mode = (post.fx3dExtrudeMode === 'depth' || post.fx3dExtrudeMode === 'rock') ? 1 : 0;
@@ -244,9 +367,11 @@ Fx3d.EXTRA.extrude = {
     const stepPx = mode ? 2 : 1, steps = mode ? 160 : 256;
     gl.bindFramebuffer(gl.FRAMEBUFFER, H ? H.fbo : o.fbo);
     gl.viewport(0, 0, o.w, o.h);
-    gl.disable(gl.SCISSOR_TEST); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
+    gl.disable(gl.SCISSOR_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
+    if(fd){ gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.ALWAYS); gl.depthMask(true); gl.clearDepth(1); }   // gl_FragDepth を T の深度へ書くだけ (描画順の判定には使わない)
+    else gl.disable(gl.DEPTH_TEST);
     gl.clearColor(0, 0, 0, 0);
-    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.clear(fd ? gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT : gl.COLOR_BUFFER_BIT);
     gl.useProgram(pr);
     if(!GL._emptyVAO) GL._emptyVAO = gl.createVertexArray();
     gl.bindVertexArray(GL._emptyVAO);
@@ -260,6 +385,7 @@ Fx3d.EXTRA.extrude = {
       gl.uniform3f(uloc(gl, pr, 'uXc'), v[0], v[4], v[8]);
       gl.uniform3f(uloc(gl, pr, 'uYc'), v[1], v[5], v[9]);
       gl.uniform3f(uloc(gl, pr, 'uZc'), v[2], v[6], v[10]);
+      if(fd) gl.uniform2f(uloc(gl, pr, 'uProjCD'), cam.proj[10], cam.proj[14]);
     }
     gl.uniform2f(uloc(gl, pr, 'uRes'), o.w, o.h);
     gl.uniform1f(uloc(gl, pr, 'uAsp'), asp);
@@ -276,6 +402,7 @@ Fx3d.EXTRA.extrude = {
     Fx3d.ovUniforms(gl, pr, o);
     Fx3d.reliefUniforms(gl, pr);   // 表示中のシェーダの深度 (Depth で使う)
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if(fd) gl.depthFunc(gl.LESS);   // ALWAYS を後の描画 (Slicer など既定の LESS に頼るエンジン) へ持ち越さない
     gl.bindVertexArray(null);
     if(H){
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -290,15 +417,159 @@ Fx3d.EXTRA.extrude = {
     }
     return true;
   },
+  // Rock で使うスロット: 見えているスロットを優先し (A → B。3D Slot で指定があればそのスロットだけ)、見えていないスロットのシェーダは使わない。
+  //   SDF (RockMesh) か帯 (BandMesh) を持つスロットがあれば { sl, bands }、無ければ null (= 形から岩を組む)
+  _rockPick(post){
+    if(typeof RockMesh === 'undefined' || !GL.slots) return null;
+    const keys = post.fx3dSlot === 'A' ? ['A'] : post.fx3dSlot === 'B' ? ['B'] : ['A', 'B'];
+    const cf = Math.max(0, Math.min(1, App.crossfade != null ? +App.crossfade : 0));
+    const bNone = !GL.slots.B || GL.slots.B.kind === 'none' || App.slotVisibleAmount('B') <= 0;   // B が無ければ Crossfade = 1 (既定) でも A が見えている
+    const seen = k=> App.slotVisibleAmount(k) > 0 && (keys.length === 1 || (k === 'A' ? (cf < 0.999 || bNone) : cf > 0.001));
+    for(const sk of keys.filter(seen).sort((a, b)=> (a === 'B' ? cf : 1 - cf) > (b === 'B' ? cf : 1 - cf) ? -1 : 1)){
+      const sl = GL.slots[sk];
+      if(RockMesh.supports(sl)) return { sl, bands:false };
+      if(typeof BandMesh !== 'undefined' && BandMesh.supports(sl)) return { sl, bands:true };
+    }
+    return null;
+  },
+  _rockPrograms(gl){
+    const rel = s=>s.replace('//RELIEF', GL.reliefGLSL());
+    const bp = Fx3d.prog(gl, 'extrudeRockBake', VS, this._bfs || (this._bfs = rel(BAKE_FS)));
+    const gp = this._bgProgram(gl);
+    const rp = Fx3d.prog(gl, 'extrudeRock', ROCK_VS, ROCK_FS);
+    return { bp, gp, rp };
+  },
+  _bgProgram(gl){ return Fx3d.prog(gl, 'extrudeRockBg', VS, this._gfs || (this._gfs = ROCKBG_FS.replace('//RELIEF', GL.reliefGLSL()))); },
+  // Rock (B): 形を焼いてミップを作り、前後 2 枚の格子を塊の幅に比例した厚みで押し出した岩のメッシュを描く
+  _rock(gl, o, post, k, t){
+    const { bp, gp, rp } = this._rockPrograms(gl);
+    if(bp === Fx3d.PENDING || gp === Fx3d.PENDING || rp === Fx3d.PENDING) return Fx3d.PENDING;
+    if(!bp || !gp || !rp) return false;
+    const asp = o.asp, useA = (GL._matte || GL._fx3dBgNeed) ? 1 : 0;
+    const dep = o.dz(num(post.fx3dExtrudeDepth, 0.5)), tilt = o.dz(num(post.fx3dExtrudeTilt, 0.5));
+    const spin = o.dz(num(post.fx3dExtrudeSpin, 0.3)), shade = o.dz(num(post.fx3dExtrudeShade, 0.5));
+    const T = k * (0.4 + 3.2 * dep) * Fx3d.popAt('extrude', 0);   // 最大の厚み (画面の高さ = 2)。Depth 0.5 で約 2 = キャンバスの短辺くらい
+    if(!GL._emptyVAO) GL._emptyVAO = gl.createVertexArray();
+    const shapeUni = pr=>{
+      gl.useProgram(pr);
+      gl.uniform1i(uloc(gl, pr, 'uTex'), 0);
+      gl.uniform1i(uloc(gl, pr, 'uSamples'), 8);
+      gl.uniform2f(uloc(gl, pr, 'uRes'), o.w, o.h);
+      gl.uniform1f(uloc(gl, pr, 'uAsp'), asp);
+      gl.uniform1f(uloc(gl, pr, 'uMode'), 1);
+      gl.uniform1f(uloc(gl, pr, 'uUseAlpha'), useA);
+      Fx3d.ovUniforms(gl, pr, o);
+      Fx3d.reliefUniforms(gl, pr);
+    };
+    // 1) 形を 1/4 解像度に焼く (余白込み) → ミップ
+    const tw = Math.max(16, Math.ceil(o.w / 4)), th = Math.max(16, Math.ceil(o.h / 4));
+    let tk = this._thick;
+    if(!tk || tk.w !== tw || tk.h !== th){
+      if(tk){ gl.deleteTexture(tk.tex); gl.deleteFramebuffer(tk.fbo); }
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(Math.max(tw, th))) + 1, gl.RGBA8, tw, th);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      const fbo = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+      tk = this._thick = { tex, fbo, w:tw, h:th };
+    }
+    gl.disable(gl.SCISSOR_TEST); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
+    gl.bindVertexArray(GL._emptyVAO);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, o.srcTex);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, tk.fbo);
+    gl.viewport(0, 0, tw, th);
+    shapeUni(bp);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.bindTexture(gl.TEXTURE_2D, tk.tex); gl.generateMipmap(gl.TEXTURE_2D);
+    gl.bindTexture(gl.TEXTURE_2D, o.srcTex);
+    // 2) 背景 (深度は書かない = 仕上げ段の物体に入らない) → 3) 岩のメッシュ (MSAA + 深度)
+    let ph;
+    if(o.beatMode){ const b = o.beat || 0, f = b - Math.floor(b), y = 1 - f; ph = (Math.floor(b) + 1 - y * y * y) * spin * Math.PI / 2; }
+    else ph = t * spin * 1.2;
+    const az = k * (ph + 0.8), el = k * tilt * 0.75 * (0.45 + 0.25 * Math.cos(ph * 0.7));   // 縦軸まわりに回り続けて裏側も見せる
+    // 岩の中に入らない距離: 正面寄りは厚み (前へ最大 0.6T)、横向きは絵の幅の分だけ離れる (足りているときは通常の距離のまま)
+    const cam = Fx3d.camera(asp, az, el, Math.max(1.35 + 0.3 * k * tilt, 0.6 * T * Math.abs(Math.cos(az)) + asp * Math.abs(Math.sin(az)) + 0.5));
+    const M = Fx3d.msaa(gl, o.w, o.h);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, M.fbo);
+    gl.viewport(0, 0, o.w, o.h);
+    gl.clearColor(0, 0, 0, 0); gl.clearDepth(1); gl.depthMask(true);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    shapeUni(gp);
+    gl.uniform1f(uloc(gl, gp, 'uFade'), Math.min(1, k / 0.25));
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
+    gl.useProgram(rp);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tk.tex);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(uloc(gl, rp, 'uTex'), 0);
+    gl.uniform1i(uloc(gl, rp, 'uThick'), 1);
+    gl.uniformMatrix4fv(uloc(gl, rp, 'uView'), false, cam.view);
+    gl.uniformMatrix4fv(uloc(gl, rp, 'uProj'), false, cam.proj);
+    gl.uniform3fv(uloc(gl, rp, 'uEye'), cam.eye);
+    gl.uniform1f(uloc(gl, rp, 'uAsp'), asp);
+    gl.uniform2f(uloc(gl, rp, 'uRes'), o.w, o.h);
+    gl.uniform1f(uloc(gl, rp, 'uT'), T);
+    gl.uniform1f(uloc(gl, rp, 'uShade'), shade * Math.min(1, k / 0.35));
+    gl.uniform1f(uloc(gl, rp, 'uUseAlpha'), useA);
+    Fx3d.ovUniforms(gl, rp, o);
+    gl.drawArrays(gl.TRIANGLES, 0, 2 * PER_SHEET);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, null); gl.activeTexture(gl.TEXTURE0);
+    gl.bindVertexArray(null);
+    Fx3d.resolve(gl, o.fbo, o.w, o.h);
+    return true;
+  },
+  // 元の絵 (素材) を o.fbo の上に不透明度 a で重ねる (深度は書かない)
+  _srcOver(gl, o, a){
+    const pr = this._bgProgram(gl);
+    if(pr === Fx3d.PENDING) return Fx3d.PENDING;
+    if(!pr) return;
+    if(!GL._emptyVAO) GL._emptyVAO = gl.createVertexArray();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, o.fbo);
+    gl.viewport(0, 0, o.w, o.h);
+    gl.disable(gl.DEPTH_TEST); gl.depthMask(false);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA); gl.blendColor(0, 0, 0, a);
+    gl.useProgram(pr);
+    gl.bindVertexArray(GL._emptyVAO);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, o.srcTex);
+    gl.uniform1i(uloc(gl, pr, 'uTex'), 0);
+    gl.uniform1i(uloc(gl, pr, 'uSamples'), 8);
+    gl.uniform2f(uloc(gl, pr, 'uRes'), o.w, o.h);
+    gl.uniform1f(uloc(gl, pr, 'uAsp'), o.asp);
+    gl.uniform1f(uloc(gl, pr, 'uUseAlpha'), (GL._matte || GL._fx3dBgNeed) ? 1 : 0);
+    gl.uniform1f(uloc(gl, pr, 'uFade'), 0);
+    Fx3d.ovUniforms(gl, pr, o);
+    Fx3d.reliefUniforms(gl, pr);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.disable(gl.BLEND); gl.depthMask(true);
+    gl.bindVertexArray(null);
+  },
   // Rock (SDF のポリゴン): RockMesh で形を作り直し、縦軸まわりに回るカメラで描く (横・裏も本物の形)
   _rockMesh(gl, o, post, k, t, slot, bands){
-    if(!bands && !RockMesh.update(gl, slot)) return false;
+    if(!bands && this._bgProgram(gl) === Fx3d.PENDING) return Fx3d.PENDING;
+    // 岩 (S035): 球の中心から C より内は球で切り抜いた岩、外は画面に沿った格子。量 0〜0.3 で C = 0 → 球の半径 R (中心から順に置き換わる)、
+    //   0.3〜0.7 で C → 遠く (外の格子が外へ剥がれ、球の岩だけが残る)
+    let C = 0;
+    if(!bands){
+      C = RockMesh.ballR * Math.min(1, k / 0.3) + 48 * Math.pow(Math.max(0, Math.min(1, (k - 0.3) / 0.4)), 2);
+      const grids = [];
+      if(C < RockMesh.FAR + 8) grids.push('view');
+      if(C > 0) grids.push('ball');
+      const relatch = !(GL.frame - (this._rockFrame || -9) <= 2);   // Rock を入れ直したら (前のフレームで描いていなければ) 球の中心を取り直す
+      this._rockFrame = GL.frame;
+      if(!RockMesh.update(gl, slot, false, grids, relatch)) return false;
+    }
     const asp = o.asp, tilt = o.dz(num(post.fx3dExtrudeTilt, 0.5)), spin = o.dz(num(post.fx3dExtrudeSpin, 0.3));
     let ph;
     if(o.beatMode){ const b = o.beat || 0, f = b - Math.floor(b), y = 1 - f; ph = (Math.floor(b) + 1 - y * y * y) * spin * Math.PI / 2; }
     else ph = t * spin * 1.2;
     const az = k * ph, el = k * tilt * 0.75 * (0.45 + 0.25 * Math.cos(ph * 0.7));
-    const cam = Fx3d.camera(asp, az, el, 1.35 + k * (1.2 + 0.8 * tilt));   // 回すぶん離れて、岩の中に入らない
+    const cam = bands ? Fx3d.camera(asp, az, el, 1.35 + k * (1.2 + 0.8 * tilt)) : null;   // 回すぶん離れて、板の中に入らない
+    let srcA = 0;
     const M = Fx3d.msaa(gl, o.w, o.h);
     gl.bindFramebuffer(gl.FRAMEBUFFER, M.fbo);
     gl.viewport(0, 0, o.w, o.h);
@@ -309,8 +580,18 @@ Fx3d.EXTRA.extrude = {
     if(bands){
       const dep = o.dz(num(post.fx3dExtrudeDepth, 0.5)), shade = o.dz(num(post.fx3dExtrudeShade, 0.5));
       BandMesh.draw(gl, slot, M.fbo, o.w, o.h, cam.view, cam.proj, k, asp, 0.05 + 0.5 * dep, shade * Math.min(1, k / 0.35));   // 板の厚み = Depth
-    } else RockMesh.draw(gl, slot, M.fbo, o.w, o.h, cam.view, cam.proj, k, asp);
+    } else {
+      // 岩はワールドの形のまま、シェーダのカメラを注視点のまわりに回して引く (量 1 で球の岩全体が画面に収まる距離)。縦は Tilt の分だけ
+      const dolly = k * (4.0 + 2.0 * tilt) * RockMesh.ballR / 5;
+      RockMesh.draw(gl, slot, M.fbo, o.w, o.h, [az, el, dolly], C);
+      srcA = 1 - Math.min(1, k / 0.15);   // 量 0.10〜0.25 (k 0〜0.15) で元の絵 (レイマーチ) からポリゴンの絵へ溶かす (段差なく出る)
+      // 仕上げ段の投影: シェーダの画角 (uFov、45° × uFov / 100) から
+      const fp = slot.params && slot.params.find(q=>q.name === 'uFov');
+      const py = 1 / Math.tan(Math.PI / 8 * (fp && +fp.value ? +fp.value / 100 : 1)), n = RockMesh.NEAR * 0.5, f = RockMesh.FAR + dolly + 4;
+      Fx3d.noteProj([py / asp, 0, 0, 0, 0, py, 0, 0, 0, 0, -(f + n) / (f - n), -1, 0, 0, -2 * f * n / (f - n), 0], RockMesh.ballD + dolly);
+    }
     Fx3d.resolve(gl, o.fbo, o.w, o.h);
+    if(srcA > 0.001) this._srcOver(gl, o, srcA);
     return true;
   },
 };

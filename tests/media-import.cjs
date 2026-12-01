@@ -162,7 +162,7 @@ async function clientTests(api){
   const source = fs.readFileSync(path.join(repo, 'app.js'), 'utf8');
   vm.runInContext(source.slice(source.indexOf('const MediaImport = {'), source.indexOf('\n/* ===', source.indexOf('const MediaImport = {'))), ctx);
   ctx.GL = {gl:null, slots:{A:{kind:'image'}}};
-  ctx.App = {activeSlot:'A', _confirm:(text, fn)=>{ messages.push(text); return fn(); }};
+  ctx.App = {activeSlot:'A', _showLoadedSlot(){}, _confirm:(text, fn)=>{ messages.push(text); return fn(); }};
   ctx.toast = msg=>messages.push(msg);
   ctx.$ = selector=>document.querySelector(selector);
   ctx.UI = {refreshMix(){}, refreshAll(){}, _imgFx:()=>[], bindEngineHints(){}};
@@ -183,16 +183,34 @@ async function clientTests(api){
   ]);
   const grid = element('div'); elements.set('#imageFolderGrid', grid);
   assert.equal(await imp.acceptDrop({items:[{kind:'file', webkitGetAsEntry:()=>nested, getAsFile:()=>null}], files:[]}), 2);
+  // Other hosts (github.io etc.) keep drops for the session only: no "(臨時)" mark, no error toast.
   const session = mode.folders[0];
-  assert.equal(session.name, '写真 (臨時)');
+  assert.equal(session.name, '写真');
+  assert.equal(session._unsaved, true);
+  assert.ok(!messages.some(msg=>msg.includes('保存できません')));
+  assert.ok(messages.at(-1).includes('このセッション限り'));
   assert.deepEqual(plain(session.images), ['a.png', 'a-2.png']);
   assert.equal(await imp.acceptDirectoryFiles([file('p.png', '', '選択/sub/p.png'), file('no.png', '', '選択/.cache/no.png'), file('text.txt', '', '選択/text.txt')]), 1);
-  assert.equal(mode.folders[0].name, '選択 (臨時)');
+  assert.equal(mode.folders[0].name, '選択');
   assert.equal(await imp.acceptFolder([file('b.png')], '写真'), 1);
-  assert.equal(mode.folders[0].name, '写真-2 (臨時)');
+  assert.equal(mode.folders[0].name, '写真-2');
   assert.equal(await imp.acceptDrop({files:[file('fallback.png')]}), 1, 'FileList fallback without entries');
   assert.equal(await imp.acceptDrop({items:[nested, directory('別フォルダ', [[fileEntry(file('x.png'))]])].map(entry=>({kind:'file', webkitGetAsEntry:()=>entry, getAsFile:()=>null})), files:[]}), 3);
-  assert.ok(mode.folders.some(f=>f.name === '別フォルダ (臨時)' && f.count === 1));
+  assert.ok(mode.folders.some(f=>f.name === '別フォルダ' && f.count === 1));
+  // One host rule decides browser persistence (production and local dev only; override via localStorage).
+  const MS = vm.runInContext('MediaStore', ctx);
+  for(const [h, want] of [['vj.aratanagara.com', true], ['127.0.0.1', true], ['localhost', true], ['192.168.1.5', true],
+                          ['aratanagara.github.io', false], ['example.com', false], ['www.vj.aratanagara.com', false]]) assert.equal(MS.enabled(h), want, h);
+  storage.set('vj.mediaPersist', 'off'); assert.equal(MS.enabled('vj.aratanagara.com'), false);
+  storage.set('vj.mediaPersist', 'on'); assert.equal(MS.enabled('example.com'), true);
+  storage.delete('vj.mediaPersist');
+  assert.ok(MS.isDropVideo('(drop)vabc/clip.mp4') && !MS.isDropVideo('movies/clip.mp4'));
+  // Production without IndexedDB (VM): saving fails visibly and the drop stays usable as "(臨時)".
+  ctx.location.hostname = 'vj.aratanagara.com';
+  assert.equal(await imp.acceptFolder([file('prod.png')], '本番'), 1);
+  assert.equal(mode.folders[0].name, '本番 (臨時)');
+  assert.ok(messages.some(msg=>msg.includes('保存できません')));
+  ctx.location.hostname = 'example.com';
   assert.equal(await imp.accept([file('one.png')]), 1);
   assert.equal(mode.folders[0].single, true);
   assert.ok(mode.folders[0]._urls.length === 1);

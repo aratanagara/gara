@@ -191,8 +191,14 @@ Fx3d.EXTRA.blinds = {
   ov: true,
   foldHook: true,
   spikes: true,
-  render(gl, o){
+  programs(gl, spike = !!Fx3d.spikeFrame){
     const pr = Fx3d.prog(gl, 'blinds', VS, FS);
+    const nvp = pr && spike ? Fx3d.prog(gl, 'blindsNeedle', NV_VS, FS) : null;
+    return { pr, nvp };
+  },
+  render(gl, o){
+    const { pr, nvp } = this.programs(gl);
+    if(pr === Fx3d.PENDING || nvp === Fx3d.PENDING) return Fx3d.PENDING;
     if(!pr) return false;
     const post = o.post || {};
     const heightOn = !!(App.post.fx3dStack !== 'chain' && GL._fx3dHeight && GL._fx3dHeight.valid && GL._fx3dHeight.frame === GL.frame);
@@ -271,7 +277,6 @@ Fx3d.EXTRA.blinds = {
       }
       Fx3d.fold(gl, pr, cam.proj, 1.35, cam.view);   // 最後の段なら折りを物体へ (それ以外は uFx3dOn = 0)
     };
-    const nvp = Fx3d.spikeFrame ? Fx3d.prog(gl, 'blindsNeedle', NV_VS, FS) : null;
     if(nvp){
       // Needle: 帯ごとに長さ方向は画面の高さを 14 分割した間隔、幅方向は 2
       const len = vert ? 2 : 2 * asp, gx = Math.max(2, Math.round(Fx3d.nvScale(len / (2 / 14)))), gy = heightOn ? WIDTH : 2;

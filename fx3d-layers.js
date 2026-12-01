@@ -123,8 +123,14 @@ Fx3d.EXTRA.layer = {
   foldHook: true,
   spikes: true,
   _spin: 0, _t: null,
-  render(gl, o){
+  programs(gl, spike = !!Fx3d.spikeFrame){
     const pr = Fx3d.prog(gl, 'layers', VS, FS);
+    const nvp = pr && spike ? Fx3d.prog(gl, 'layersNeedle', NV_VS, FS) : null;
+    return { pr, nvp };
+  },
+  render(gl, o){
+    const { pr, nvp } = this.programs(gl);
+    if(pr === Fx3d.PENDING || nvp === Fx3d.PENDING) return Fx3d.PENDING;
     if(!pr) return false;
     const post = o.post || {};
     const asp = o.asp, k = o.k, t = o.clock || 0;
@@ -175,7 +181,6 @@ Fx3d.EXTRA.layer = {
       Fx3d.reliefUniforms(gl, pr, [1 / SUB, 1 / SUB]);   // 立体シェーダの深度で面を持ち上げる
       Fx3d.fold(gl, pr, cam.proj, 1.35, cam.view);   // 最後の段なら折りを物体へ (それ以外は uFx3dOn = 0)
     };
-    const nvp = Fx3d.spikeFrame ? Fx3d.prog(gl, 'layersNeedle', NV_VS, FS) : null;
     if(nvp){
       // Needle: 板ごとに針の面で覆う。短辺は最低 6 格子 (画面の高さの 1/14 が目安)
       const gy = Math.max(Math.round(Fx3d.nvScale(6)), Math.round(Fx3d.nvScale(14 * size))), gx = Math.max(1, Math.round(gy * asp));

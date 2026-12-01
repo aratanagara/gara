@@ -22,7 +22,7 @@ const section = html.slice(html.indexOf('<h3>3D '),html.indexOf('<h3>Pattern'));
 const source = fs.readFileSync(path.join(root,'app.js'),'utf8');
 const ids = new Map([...source.matchAll(/slid\('([^']+)',\s*'([^']+)'/g)].map(m=>[m[1],m[2]]));
 const mainKeys = [...section.matchAll(/<input\b[^>]*type="range"[^>]*>/g)]
-  .filter(m=>!m[0].includes('data-sub-of')).map(m=>ids.get(m[0].match(/id="([^"]+)"/)[1])).filter(k=>App.POST_AMOUNT_KEYS.has(k));
+  .filter(m=>!m[0].includes('data-sub-of')).map(m=>ids.get(m[0].match(/id="([^"]+)"/)[1])).filter(k=>App.POST_AMOUNT_KEYS.has(k) && !k.startsWith('fx3dFinish'));   // Finish の量は 3D Amount の対象外 (tests/fx3d-finish.cjs)
 assert.deepEqual(mainKeys.sort(),[...keys].sort(),'inventory includes every 3D main amount in HTML');
 assert.deepEqual([...App.FX3D_AMOUNT_KEYS].sort(),[...keys].sort());
 assert.deepEqual([...Object.values(Fx3d.KEY),'origami','kaiser','kaiserOld','fx3dRoll','uzumaki','river'].sort(),[...keys].sort());

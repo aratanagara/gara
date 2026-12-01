@@ -15,3 +15,6 @@ presets/history/
 
 # Basic 認証のパスワードファイル (ハッシュのみ。本番には deploy.sh で上がる)
 .htpasswd
+
+# 個人の Claude 指示 (共有は CLAUDE.md)
+CLAUDE.local.md

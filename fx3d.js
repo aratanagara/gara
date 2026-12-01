@@ -101,6 +101,9 @@ const Fx3d = {
     const s = frame || this.spikeFrame || { a: 0, beat: 0, bm: 0, hit: 0, t: 0, scat: 0 };
     gl.uniform1f(gl.getUniformLocation(pr, 'uSpLen'), (s.len != null ? s.len : 1) / (s.thick || 1));   // 高さは面の大きさ (太さ) に比例するので、長さは太さで割って独立にする
     gl.uniform1f(gl.getUniformLocation(pr, 'uSpTri'), s.sides != null && s.sides < 4 ? 1 : 0);
+    gl.uniform1f(gl.getUniformLocation(pr, 'uSpBev'), s.bev || 0);   // 稜線の面取り (折り系の統合パスだけが渡す)
+    gl.uniform1f(gl.getUniformLocation(pr, 'uSpBevW'), s.bevW != null ? s.bevW : 0.16);
+    gl.uniform1f(gl.getUniformLocation(pr, 'uSpBevD'), s.bevD != null ? s.bevD : 0.3);
     gl.uniform1f(gl.getUniformLocation(pr, 'uSpA'), s.a);
     gl.uniform1f(gl.getUniformLocation(pr, 'uSpBeat'), s.beat);
     gl.uniform1f(gl.getUniformLocation(pr, 'uSpBM'), s.bm);
@@ -235,10 +238,24 @@ float fx3dPop(float idx){
   },
 
   // ── 自前レンダラ共有ヘルパ ──
-  // プログラムをリンクしてキャッシュ。失敗時は null (失敗も覚えて再試行しない)
+  // 準備中は PENDING、完了後はプログラム。失敗時は null (失敗も覚えて再試行しない)
+  PENDING: Symbol('fx3d pending'),
   prog(gl, id, vs, fs){
     const c = this._progs || (this._progs = {});
     if(id in c) return c[id];
+    const pending = this._pendingProgs || (this._pendingProgs = {});
+    if(id in pending){
+      const r = pending[id];
+      if(gl.getProgramParameter(r.p, r.ext.COMPLETION_STATUS_KHR) !== true) return this.PENDING;
+      delete pending[id];
+      const ok = gl.getProgramParameter(r.p, gl.LINK_STATUS);
+      if(!ok){
+        console.error('fx3d program failed:', id, gl.getProgramInfoLog(r.p), gl.getShaderInfoLog(r.v), gl.getShaderInfoLog(r.f));
+        gl.deleteProgram(r.p);
+      }
+      gl.deleteShader(r.v); gl.deleteShader(r.f);
+      return (c[id] = ok ? r.p : null);
+    }
     vs = this._withHooks(vs, 'fx3dNeedleH(', GL.needleCellGLSL());
     vs = this._withHooks(vs, 'fx3dPop(', this.POP_GLSL);
     vs = this._withHooks(vs, 'fx3dShape(', GL.fx3dShapeGLSL());
@@ -248,10 +265,58 @@ float fx3dPop(float idx){
     fs = this._withHooks(fs, 'fx3dSrc', this.OV_GLSL);
     fs = this._withHooks(fs, 'fx3dFoldShade(', GL.fx3dShadeGLSL());
     fs = this._withHooks(fs, 'fx3dShapeShade(', GL.fx3dShapeShadeGLSL());
+    const ext = GL._parallelCompileExt;
+    if(ext){
+      const v = gl.createShader(gl.VERTEX_SHADER), f = gl.createShader(gl.FRAGMENT_SHADER), p = gl.createProgram();
+      if(!v || !f || !p){
+        gl.deleteShader(v); gl.deleteShader(f); gl.deleteProgram(p);
+        console.error('fx3d program failed:', id, 'create failed');
+        return (c[id] = null);
+      }
+      gl.shaderSource(v, vs); gl.compileShader(v);
+      gl.shaderSource(f, fs); gl.compileShader(f);
+      gl.attachShader(p, v); gl.attachShader(p, f); gl.linkProgram(p);
+      pending[id] = { p, v, f, ext };
+      return this.PENDING;   // 初回は状態を照会せず、次のフレーム以降に完了を確かめる
+    }
     const v = GL._compile(gl.VERTEX_SHADER, vs), f = GL._compile(gl.FRAGMENT_SHADER, fs);
     const p = GL._link(v, f);
     if(!p || p.err){ console.error('fx3d program failed:', id, p && p.err); return (c[id] = null); }
     return (c[id] = p);
+  },
+  // 深度や Pop の状態を変える前に、その段で使うプログラムを揃える。
+  ready(name, o = {}){
+    const x = this.EXTRA[name];
+    if(x && x.programs){
+      const p = x.programs(GL.gl, name === 'extrude' ? { post: App.post, ...o } : !!this.spikeFrame);
+      return !Object.values(p).includes(this.PENDING);
+    }
+    if(name === 'slicer' && this.spikeFrame){
+      const base = this.base(name);
+      return !base || base.spikeProgram(GL.gl) !== this.PENDING;
+    }
+    return true;
+  },
+  // 起動後の空き時間に既定のプログラムだけを先読み。描画・FBO 確保・Pop の更新はしない。
+  warmup(){
+    const gl = GL.gl;
+    if(this._warmupStarted || !gl || !GL._parallelCompileExt) return;
+    this._warmupStarted = true;
+    const queue = Object.values(this.EXTRA).filter(x=>x.programs);
+    const schedule = ()=>requestAnimationFrame(()=>{
+      if(typeof requestIdleCallback === 'function') requestIdleCallback(step, { timeout: 1000 });
+      else setTimeout(step, 0);
+    });
+    const step = ()=>{
+      if(GL.gl !== gl || gl.isContextLost()) return;
+      if(GL._initProgPending && GL._initProgPending.length){ schedule(); return; }
+      const x = queue[0];
+      if(!x) return;
+      const p = x.programs(gl, x === this.EXTRA.extrude ? {} : false);
+      if(!Object.values(p).includes(this.PENDING)) queue.shift();
+      if(queue.length) schedule();
+    };
+    setTimeout(schedule, 4000);
   },
   // ── 3D Overscan: 素材 (o.srcTex) が余白付き (GL._ovSrc) のとき ──
   //   エンジンに ov: true を立てると、GL は余白付きの素材と o.ovM (= 余白 / 画面。x, y) を渡す。
@@ -277,10 +342,18 @@ vec2 fx3dSrcC(vec2 uv){ return (uOvM.x > 0.0 || uOvM.y > 0.0) ? fx3dSrc(uv) : cl
     const view = [xc[0],yc[0],zc[0],0, xc[1],yc[1],zc[1],0, xc[2],yc[2],zc[2],0, -d(xc,eye),-d(yc,eye),-d(zc,eye),1];
     const f = 1.35, zn = 0.03, zf = 30.0;
     const proj = [f/asp,0,0,0, 0,f,0,0, 0,0,(zf+zn)/(zn-zf),-1, 0,0,2*zf*zn/(zn-zf),0];
+    this.noteProj(proj, dist);   // 仕上げ段 (GL._applyFx3dFinish) が深度から法線・距離を戻すための投影
     return { view: (typeof GL !== 'undefined' && GL._stretchView) ? GL._stretchView(view) : view, proj, eye };   // 3D Stretch X / Y / Z
   },
+  // 仕上げ段 (GL._applyFx3dFinish) 用: 最後に描いた 3D 段の投影 (px, py, C, D = 投影行列の [0] [5] [10] [14]) と、紙が画面を満たす距離 zref。
+  //   GL が段の描画前に null へ戻し、エンジンのカメラ (camera() / Slicer / PhotoPlane) が書く。書かなければ GL が camera() と同じ既定を使う
+  finishProj: null,
+  // 3D 段の最後に仕上げを掛けるフレームだけ true。MSAA の resolve が色と一緒に深度も T.fbo の深度テクスチャへ写す
+  finishDepth: false,
+  noteProj(proj, zref){ this.finishProj = { px:proj[0], py:proj[5], c:proj[10], d:proj[14], zref:zref > 0 ? zref : 1.35 }; },
   // MSAA の色 + 深度 RBO (全レンダラで 1 つを共有)。描画後は resolve() で渡された fbo へ blit
   msaa(gl, w, h){
+    GL._touch('Fx3d._msaa');
     let M = this._msaa;
     if(M && M.w === w && M.h === h) return M;
     if(M){ gl.deleteRenderbuffer(M.color); gl.deleteRenderbuffer(M.depth); gl.deleteFramebuffer(M.fbo); }
@@ -302,6 +375,7 @@ vec2 fx3dSrcC(vec2 uv){ return (uOvM.x > 0.0 || uOvM.y > 0.0) ? fx3dSrc(uv) : cl
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this._msaa.fbo);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, dstFbo);
     gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    if(this.finishDepth) gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.DEPTH_BUFFER_BIT, gl.NEAREST);   // 仕上げ段の深度 (T.fbo の深度テクスチャへ。MSAA → 単サンプルの resolve)
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   },
   // 紙のライティング (折り系 FS と同じ。dFdx / dFdy の面法線)。使う側は FS 先頭 (precision の後) へ連結し、
@@ -324,15 +398,17 @@ vec3 fx3dLit(vec3 alb, vec3 wp, vec3 eye, float shade){ return fx3dLitN(alb, nor
 
   // e = 0..1 の量。戻り値: 描けたか
   render(name, o){
+    if(!this.ready(name, o)) return this.PENDING;
     const x = this.EXTRA[name];
     if(x){
       const gl = GL.gl;
-      return !!x.render(gl, Object.assign({
+      const result = x.render(gl, Object.assign({
         k: this.smooth(o.e), asp: o.w / o.h,
         hit: Math.max(0, Math.min(1, (typeof Audio !== 'undefined' && Audio.hit) || 0)),
         beatMode: App.beatMode === 'beat', post: App.post,
         dz: (v)=>App.deadParam(v),   // Twist / Spin など詳細 0..1 のデッドゾーン (量 e は渡す時点で適用済み)
       }, o));
+      return result === this.PENDING ? result : !!result;
     }
     if(!this.BUILTIN[name]) return false;
     const { srcTex, fbo, w, h, e, clock, beat } = o;

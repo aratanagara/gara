@@ -209,7 +209,7 @@ vec3 bg_sinedeform(vec2 fc){
 
   vec2 q = I / resolution.xy;
   float vk = uVigDepth / 100.0;
-  col *= 1.0 - vk*0.5 + vk*0.5*pow( 16.0*q.x*q.y*(1.0-q.x)*(1.0-q.y), 0.2 );
+  col *= 1.0 - vk*0.5 + vk*0.5*pow( max(16.0*q.x*q.y*(1.0-q.x)*(1.0-q.y), 0.0), 0.2 );
   if(uGrain != 0.0){
     float gh = fract(sin(dot(fc, vec2(12.9898, 78.233))) * 43758.5453);
     col = max(col + (gh - 0.5) * (uGrain / 100.0) * 0.3 * bgAlpha, 0.0);

@@ -110,10 +110,15 @@ void main(){
     ov: true,
     foldHook: true,
     spikes: true,
+    programs(gl, spike = !!Fx3d.spikeFrame){
+      const nvp = spike ? Fx3d.prog(gl, 'pointsNeedle', NV_VS, NV_FS) : null;
+      const p = nvp || Fx3d.prog(gl, 'points', VS, FS);
+      return { p, nvp };
+    },
     render(gl, o){
       const sf = Fx3d.spikeFrame;
-      const nvp = sf ? Fx3d.prog(gl, 'pointsNeedle', NV_VS, NV_FS) : null;
-      const p = nvp || Fx3d.prog(gl, 'points', VS, FS);
+      const { p, nvp } = this.programs(gl);
+      if(p === Fx3d.PENDING) return Fx3d.PENDING;
       if(!p) return false;
       let D = Math.max(60, Math.min(1200, Math.round(+(o.post && o.post.fx3dPointsDensity) || 400)));
       const om = o.ovM || [0, 0];

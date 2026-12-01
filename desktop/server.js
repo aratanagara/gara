@@ -8,12 +8,16 @@
 //     → Finder でファイルを置いてアプリをリロードするだけで一覧に反映される。
 //   - /__media : ローカル素材の取り込み。画像 → images/drop/ 、動画 → movies/ へ実ファイルとして
 //     保存し、manifest を再生成する (mediaRoot 設定時はそちらへ保存 = 再ビルドでも消えない)。
+//   - /__localfont/<id>.otf : 端末の書体を縦に伸ばして配る (desktop/fontstretch.js。FFCairo)
+//   - /__claude : Console パネルの依頼を Claude Code に渡す (desktop/claude.js。opts.claude = アプリ版だけ)
 //   file:// だと fetch(manifest.json 等) が失敗するため、ローカルでも必ず HTTP で配信する。
 'use strict';
 const http = require('http');
 const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
+const { stretchedFont } = require('./fontstretch');
+const claude = require('./claude');
 
 const MIME = {
   '.html':'text/html; charset=utf-8', '.js':'text/javascript; charset=utf-8',
@@ -86,6 +90,12 @@ function regenImages(root, fallbackRoot){
     // フォルダ manifest は書ける側 (primary) へ。primary に無いフォルダは fallback の manifest をそのまま使う
     if(inP){ try{ writeJson(path.join(base, name, 'manifest.json'), imgs); }catch(_){} }
     const imported = inP && isImportFolder(path.join(base, name));
+    // drop/ (1 枚ずつ取り込んだ画像) はまとめず、1 枚ずつ single エントリにする
+    if(name === DROP_FOLDER){
+      for(const f of imgs) folders.push({ name: f.replace(/\.[^.]+$/, ''), dir: 'images/' + name + '/' + f, single: true, count: 1, images: [f],
+        removable: !!(inP && fs.existsSync(path.join(base, name, f)) && !(inF && fs.existsSync(path.join(fbase, name, f)))) });
+      continue;
+    }
     folders.push({ name, dir: 'images/' + name, count: imgs.length, images: imgs, imported, removable: !!(imported && !inF) });
   }
   // images/ 直下の画像: manifest (Layer のフォールバック) + 一覧の先頭に 1 枚ずつ single エントリ
@@ -243,14 +253,14 @@ function importMedia(root, fallbackRoot, req, res, u){
   req.pipe(ws);
 }
 
-// Root images and marked import folders move to _trash; bundled fallback is never modified.
+// Root images, images in drop/ and marked import folders move to _trash; bundled fallback is never modified.
 function deleteMedia(root, fallbackRoot, res, u){
   const rel = String(u.searchParams.get('path') || '');
-  const match = /^images\/([^/\\]+)$/.exec(rel), name = match && match[1];
-  if(!name || /^[._]/.test(name) || /[\u0000-\u001f\u007f]/.test(name)){
+  const match = new RegExp('^images/(?:(' + DROP_FOLDER + ')/)?([^/\\\\]+)$').exec(rel), sub = match && match[1], name = match && match[2];
+  if(!name || /^[._]/.test(name) || /[\u0000-\u001f\u007f]/.test(name) || (sub && !IMG_RE.test(name))){
     sendJson(res, 400, {ok:false, error:'not deletable: ' + rel}); return;
   }
-  const file = path.join(root, 'images', name);
+  const file = sub ? path.join(root, 'images', sub, name) : path.join(root, 'images', name);
   let st;
   try{ st = fs.lstatSync(file); }catch(_){ sendJson(res, 404, {ok:false, error:'not found: ' + rel}); return; }
   if((fallbackRoot && fs.existsSync(path.join(fallbackRoot, rel)))
@@ -274,16 +284,41 @@ function deleteMedia(root, fallbackRoot, res, u){
   }catch(e){ sendJson(res, 500, {ok:false, error:e.message}); }
 }
 
+// 読み取りの失敗 (stat のあとに消えた・同期中で開けない) は未処理の例外にせず、その応答だけを切る。
+//   未処理だと main.js の uncaughtException に届いてアプリごと再起動する。先に閉じられた応答のストリームも閉じる
+function pipeFile(res, file, opts){
+  const rs = fs.createReadStream(file, opts);
+  rs.on('error', () => { res.destroy(); });
+  res.on('close', () => { rs.destroy(); });
+  rs.pipe(res);
+}
+
 function serveFile(req, res, file, st){
   const mime = MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
-  const range = req.headers.range;
-  if(range){
-    // 動画シーク用の Range 対応 (bytes=start-end)
-    const m = /bytes=(\d*)-(\d*)/.exec(range);
-    let start = m && m[1] ? parseInt(m[1], 10) : 0;
-    let end = m && m[2] ? parseInt(m[2], 10) : st.size - 1;
-    if(isNaN(start) || start >= st.size) start = 0;
-    if(isNaN(end) || end >= st.size) end = st.size - 1;
+  if(st.size === 0 || req.method === 'HEAD'){
+    // HEAD は Range を見ず、200 のヘッダだけ返す (本文は読まない)
+    res.writeHead(200, {'Content-Type': mime, 'Content-Length': st.size, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-cache'});
+    res.end();
+    return;
+  }
+  // 動画シーク用の Range 対応。単一範囲 (bytes=a-b / a- / -n) だけ受け、書式に合わないものは無視して全体を返す
+  const m = req.headers.range ? /^bytes=(\d*)-(\d*)$/.exec(req.headers.range.trim()) : null;
+  if(m && (m[1] || m[2])){
+    let start, end;
+    if(m[1]){
+      start = parseInt(m[1], 10);
+      end = m[2] ? Math.min(parseInt(m[2], 10), st.size - 1) : st.size - 1;
+    } else {
+      const n = parseInt(m[2], 10);   // 末尾 n バイト
+      start = Math.max(st.size - n, 0);
+      end = st.size - 1;
+      if(n === 0) start = st.size;
+    }
+    if(start >= st.size || end < start){
+      res.writeHead(416, {'Content-Range': `bytes */${st.size}`});
+      res.end();
+      return;
+    }
     res.writeHead(206, {
       'Content-Type': mime,
       'Content-Range': `bytes ${start}-${end}/${st.size}`,
@@ -291,7 +326,7 @@ function serveFile(req, res, file, st){
       'Accept-Ranges': 'bytes',
       'Cache-Control': 'no-cache',
     });
-    fs.createReadStream(file, {start, end}).pipe(res);
+    pipeFile(res, file, {start, end});
   } else {
     res.writeHead(200, {
       'Content-Type': mime,
@@ -299,14 +334,41 @@ function serveFile(req, res, file, st){
       'Accept-Ranges': 'bytes',
       'Cache-Control': 'no-cache',
     });
-    fs.createReadStream(file).pipe(res);
+    pipeFile(res, file);
   }
 }
 
 let activeTap = null;   // /__sysaudio のヘルパプロセス (同時 1 本)
 
+// Projector の下敷きに流す直前の映像 (backdrop-clip.js ⇄ desktop/backdrop.js)。bd = { clipPath, display(), ready() }
+//   GET /__backdrop = { ok, display } / POST /__backdrop/clip = 直前の mp4 を書く / POST /__backdrop/ready = 生の絵が出た
+//   POST は GARA のページからだけ受ける (Origin が自分の配信。ほかのサイトのページからの書き込みを拒む)
+const BACKDROP_CLIP_MAX = 64 * 1024 * 1024;
+let clipSeq = 0;
+function backdropRoute(bd, req, res, urlPath, host){
+  if(urlPath === '/__backdrop' && req.method === 'GET'){ sendJson(res, 200, { ok: true, display: bd.display() }); return; }
+  if(req.method !== 'POST'){ res.writeHead(405); res.end(); return; }
+  if(req.headers.origin !== 'http://' + host){ res.writeHead(403); res.end(); return; }
+  if(urlPath === '/__backdrop/ready'){ bd.ready(); sendJson(res, 200, { ok: true }); return; }
+  if(urlPath !== '/__backdrop/clip'){ res.writeHead(404); res.end(); return; }
+  const bufs = []; let size = 0, over = false;
+  req.on('data', (d) => { size += d.length; if(size > BACKDROP_CLIP_MAX){ over = true; req.destroy(); return; } bufs.push(d); });
+  req.on('end', () => {
+    if(over) return;
+    const tmp = bd.clipPath + `.tmp-${process.pid}-${Date.now()}-${++clipSeq}`;   // 要求ごとに固有 (重なっても混ざらない)
+    fs.writeFile(tmp, Buffer.concat(bufs), (err) => {
+      if(err){ fs.unlink(tmp, () => {}); sendJson(res, 500, { ok: false }); return; }
+      fs.rename(tmp, bd.clipPath, (err2) => { if(err2) fs.unlink(tmp, () => {}); sendJson(res, err2 ? 500 : 200, { ok: !err2 }); });
+    });
+  });
+}
+
 // root (同梱) + mediaRoot (外部素材、任意) を配信する http.Server を返す (listen は呼び出し側)
-function createServer(root, mediaRoot){
+//   opts.claude = Console パネルから Claude Code を使えるようにする (アプリ版の main.js だけが立てる)
+//   opts.liveCode() = true なら、アプリ本体のコード (app.js / index.html / mode/ など) も mediaRoot にあればそちらを配る
+//                     (mediaRoot が vj の checkout のとき、コードの変更がページの読み直しだけで効く = 再ビルド不要。desktop/ は除く)
+//   opts.backdrop = Projector の下敷きに流す直前の映像の受け口 (backdropRoute。アプリ版の main.js だけが渡す)
+function createServer(root, mediaRoot, opts = {}){
   root = path.normalize(root);
   mediaRoot = mediaRoot ? path.normalize(mediaRoot) : null;
   const isContentPath = (urlPath)=> CONTENT_DIRS.some(d => urlPath.startsWith('/' + d));
@@ -322,6 +384,9 @@ function createServer(root, mediaRoot){
     let urlPath;
     try{ urlPath = decodeURIComponent(u.pathname); }
     catch(e){ res.writeHead(400); res.end(); return; }
+    if(urlPath.includes('\0')){ res.writeHead(400); res.end(); return; }
+    if(opts.claude && claude.handle(req, res, urlPath, mediaRoot)) return;
+    if(opts.backdrop && urlPath.startsWith('/__backdrop')){ backdropRoute(opts.backdrop, req, res, urlPath, host); return; }
     if(urlPath === '/__sysaudio'){
       // システム音声ストリーム (macOS): Discord 等を除外した CoreAudio プロセスタップ。
       // gara-audio-tap を spawn し、1 行目の JSON ヘッダを HTTP ヘッダに変換して
@@ -333,9 +398,16 @@ function createServer(root, mediaRoot){
       const child = spawn(bin, ['discord'], { stdio: ['ignore', 'pipe', 'pipe'] });
       activeTap = child;
       child.stderr.on('data', d => console.log('[sysaudio]', String(d).trim()));
+      child.on('error', e => {   // 起動失敗 (spawn の try では捕まらない)
+        console.warn('[sysaudio]', e.message);
+        if(activeTap === child) activeTap = null;
+        if(!res.headersSent){ try{ res.writeHead(503); }catch(_){} }
+        try{ res.end(); }catch(_){}
+      });
+      res.on('drain', () => child.stdout.resume());
       let headBuf = Buffer.alloc(0), headed = false;
       child.stdout.on('data', chunk => {
-        if(headed){ res.write(chunk); return; }
+        if(headed){ if(!res.write(chunk)) child.stdout.pause(); return; }
         headBuf = Buffer.concat([headBuf, chunk]);
         const nl = headBuf.indexOf(0x0a);
         if(nl < 0){ if(headBuf.length > 4096){ child.kill(); res.writeHead(500); res.end(); } return; }
@@ -348,7 +420,7 @@ function createServer(root, mediaRoot){
           'X-Audio-Rate': String(info.rate || 48000),
           'X-Audio-Channels': String(info.ch || 2),
         });
-        if(headBuf.length > nl + 1) res.write(headBuf.slice(nl + 1));
+        if(headBuf.length > nl + 1 && !res.write(headBuf.slice(nl + 1))) child.stdout.pause();
         headBuf = null;
       });
       child.on('exit', () => { if(activeTap === child) activeTap = null; if(headed) res.end(); else { try{ res.writeHead(503); res.end(); }catch(_){} } });
@@ -361,6 +433,15 @@ function createServer(root, mediaRoot){
       if(req.method === 'POST'){ importMedia(importRoot(), mediaRoot && importRoot() === mediaRoot ? root : null, req, res, u); return; }
       if(req.method === 'DELETE'){ deleteMedia(mediaRoot || root, mediaRoot ? root : null, res, u); return; }
       res.writeHead(405); res.end(); return;
+    }
+    const lf = /^\/__localfont\/([a-z0-9]+)\.otf$/.exec(urlPath);
+    if(lf){
+      // 端末の書体を縦に伸ばしたもの (desktop/fontstretch.js。mode/localfonts.js の @font-face が読む)
+      const buf = stretchedFont(lf[1]);
+      if(!buf){ res.writeHead(404); res.end(); return; }
+      res.writeHead(200, { 'Content-Type': 'font/otf', 'Content-Length': buf.length, 'Cache-Control': 'no-cache' });
+      res.end(buf);
+      return;
     }
     if(urlPath === '/') urlPath = '/index.html';
 
@@ -383,13 +464,19 @@ function createServer(root, mediaRoot){
       return;
     }
 
-    // アプリ本体 (コード) は常に同梱 root から
-    const file = path.normalize(path.join(root, urlPath));
-    if(!file.startsWith(root + path.sep)){ res.writeHead(403); res.end(); return; }   // ルート外は拒否
-    fs.stat(file, (err, st) => {
-      if(err || !st.isFile()){ res.writeHead(404); res.end(); return; }
-      serveFile(req, res, file, st);
-    });
+    // アプリ本体 (コード): 同梱 root から。liveCode のときは mediaRoot を先に見る (desktop/ と node_modules/ は同梱だけ)
+    const codeRoots = (mediaRoot && opts.liveCode && opts.liveCode() && !/^\/(desktop|node_modules)\//.test(urlPath)) ? [mediaRoot, root] : [root];
+    const tryCode = (i)=>{
+      if(i >= codeRoots.length){ res.writeHead(404); res.end(); return; }
+      const base = codeRoots[i];
+      const file = path.normalize(path.join(base, urlPath));
+      if(!file.startsWith(base + path.sep)){ res.writeHead(403); res.end(); return; }   // ルート外は拒否
+      fs.stat(file, (err, st) => {
+        if(err || !st.isFile()){ tryCode(i + 1); return; }
+        serveFile(req, res, file, st);
+      });
+    };
+    tryCode(0);
   });
 }
 
