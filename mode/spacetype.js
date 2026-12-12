@@ -513,6 +513,7 @@ void main(){
                  .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
                  .trim();
       if(!line) continue;
+      if(typeof VJText !== 'undefined') line = VJText.visualRTL(line);   // 行の読込時だけ。アトラスにも接続形を載せる
       // 豆腐ガード: 現フォント(絵文字フォールバック込み)で描けない文字を代替へ (TextDeform 共用)
       if(typeof TextDeform !== 'undefined' && TextDeform.fixTofu){
         const font = this.P.fontFamily + ',' + ST_EMOJI_FB;
@@ -1347,7 +1348,7 @@ void main(){
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     if(!kd) gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, this.depthRBO);
     gl.viewport(0, 0, w, h);
-    const bg = this._hex2rgb(P.paper);
+    const bg = this._hex2rgb(App.bgHexOf(P.paper));
     const transBg = (opts.slot === 'B') || P.transparentBg;
     if(opts.opaque === false) gl.clearColor(0, 0, 0, 0);   // 3D FX の紙抜き: 背景を塗らず透過 (背景色は 3D 段の最後に敷かれる)
     else gl.clearColor(bg[0], bg[1], bg[2], transBg ? 0.0 : 1.0);   // Slot B / BG透過ON は背景透過

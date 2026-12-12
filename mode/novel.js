@@ -731,7 +731,7 @@ const NovelTerminal = {
     return this._palettes[((i%this._palettes.length)+this._palettes.length)%this._palettes.length];
   },
 
-  _chars(){ const f=this.PARAS.join(""), o=(this._off||0)%f.length; if(this._ccOff!==o){ this._cc=(f.slice(o)+f.slice(0,o)).split(""); this._ccOff=o; } return this._cc; },
+  _chars(){ const f=(this._rtlParas || this.PARAS).join(""), o=(this._off||0)%f.length; if(this._ccOff!==o){ this._cc=(f.slice(o)+f.slice(0,o)).split(""); this._ccOff=o; } return this._cc; },
   _isKana(ch){ const c = ch.charCodeAt(0); return (c>=0x3041 && c<=0x30FF); },
   _posPalette(){ return (this._posPal = this.POS_KEYS.map(k => this._rgb(k, this._rgb.call({P:this._PDef}, k)))); },   // 品詞カラーを 0..255 で (draw の頭で 1 回)
   _posCol(ch){
@@ -780,7 +780,7 @@ const NovelTerminal = {
   _eased(t){ const P=1.3, k=Math.floor(t/P), f=(t%P)/P; const e=1-Math.pow(2,-9*f); return (k+e)*P; },  // 周期ごとに ease-out-expo で一気に進んでタメる
   _OPEN: "「『（〈《【〔｛［〝“‘",
   _indent(s){ return (s && this._OPEN.indexOf(s[0]) >= 0) ? s : this.INDENT + s; },   // 始め括弧で始まる段落は字下げしない
-  _wrap(perLine){ const o=(this._off||0), key=perLine+'_'+o; if(this._wrapKey===key) return this._wrapCache; const L=[], N=this.PARAS.length, oo=o%N; for(let k=0;k<N;k++){ const b=this._indent(this.PARAS[(k+oo)%N]); for(let i=0;i<b.length;i+=perLine) L.push(b.slice(i,i+perLine)); } this._wrapCache=L; this._wrapKey=key; return L; },   // 同一(perLine,_off)はキャッシュ(毎フレーム再折返しを回避)
+  _wrap(perLine){ const o=(this._off||0), key=perLine+'_'+o; if(this._wrapKey===key) return this._wrapCache; const L=[], N=this.PARAS.length, oo=o%N; for(let k=0;k<N;k++){ const b=this._indent(this.PARAS[(k+oo)%N]); for(let i=0;i<b.length;i+=perLine) L.push(typeof VJText !== 'undefined' ? VJText.visualRTL(b.slice(i,i+perLine)) : b.slice(i,i+perLine)); } this._wrapCache=L; this._wrapKey=key; return L; },   // 同一(perLine,_off)はキャッシュ(毎フレーム再折返しを回避)
   _dTyper(p, t, cell){
     // 最初は中央の1行、打った行が増えるごとに上下へ展開(縦も横も中央揃え)。タイピンググリッチ付き。
     const lh = cell*1.5*this._k('typerLeading'), perLine = Math.max(8, Math.floor((p.width*0.82*this._k('typerWidth'))/cell));
@@ -960,11 +960,12 @@ const NovelTerminal = {
     }
     this._lastFont=null;
   },
-  _novelStream(){
-    if(this._streamCache) return this._streamCache;
-    const s = this.PARAS.join("　");
-    this._streamCache = s.split("");
-    return this._streamCache;
+  _novelStream(vertical=false){
+    // Fluid は横・縦を同時に描くため、縦には原文、横には読込時に変換した文を使う。
+    const key = vertical ? '_streamVCache' : '_streamCache';
+    if(this[key]) return this[key];
+    const paras = vertical ? this.PARAS : (this._rtlParas || this.PARAS);
+    return (this[key] = paras.join("　").split(""));
   },
   _sampleLine(n, off){
     const src = this._novelStream(), out = [];
@@ -1068,7 +1069,7 @@ const NovelTerminal = {
       const colW = fs*1.38, chH = fs*1.12;
       const vCols = Math.max(1, Math.floor((w-pad*2)/colW));
       const perCol = Math.max(2, Math.floor((h-pad*2.25)/chH));
-      const src = this._novelStream();
+      const src = this._novelStream(true);
       p.textSize(fs);
       for(let c=0;c<vCols;c++){
         const px = x + w - pad - (c+1)*colW;
@@ -1219,13 +1220,13 @@ const NovelTerminal = {
     const muRaw = vf - variant;
     const mu = muRaw*muRaw*(3-2*muRaw);
     p.clear();
-    if(this.P && this.P.bgMode === 'color' && Array.isArray(this.P.bgColor)){ const b = this.P.bgColor; p.background(b[0]*255, b[1]*255, b[2]*255); }   // 背景色 (既定は透明のまま)
+    if(this.P && this.P.bgMode === 'color' && Array.isArray(App.bgOf(this.P.bgColor))){ const b = App.bgOf(this.P.bgColor); p.background(b[0]*255, b[1]*255, b[2]*255); }   // 背景色 (既定は透明のまま)
     const fontSave = [this.fR, this.fM, this.fG], fset = this._fluidFontSet(this.P ? this.P.fluidFont|0 : 0);
     if(fset){ this.fR = fset[0]; this.fM = fset[1]; this.fG = fset[2]; }
     const asp = this.P && typeof this.P.fluidAspect === 'number' ? this.P.fluidAspect/100 : 1;
     this._glyAspect = Math.abs(asp - 1) < 0.005 ? null : asp < 1 ? [asp, 1] : [1, 1/asp];
     const src = this._novelStream();
-    const vSrc = src.filter(ch => ch !== this.INDENT && ch !== " " && ch !== "　");
+    const vSrc = this._novelStream(true).filter(ch => ch !== this.INDENT && ch !== " " && ch !== "　");
     const fs = Math.max(9, Math.round(M/62 * (this.P ? this.P.charSize : 1)));
     const kTrack=this._k('tracking'), kLead=this._k('leading'), kRW=this._k('rowWave'), kCW=this._k('colWave'), kWF=this._k('waveFreq');
     const kShape=this._k('shapeScale'), kLine=this._k('lineWidth'), kRhythm=this._k('rhythmAmt');
@@ -1851,6 +1852,7 @@ const NovelTerminal = {
   // 段落を 1 マス 1 トークンへ。縦組み = 半角英数は全角化し、2 桁の数字だけ縦中横 1 トークン /
   //   横組み = 半角の連なりは 2 字ずつ 1 マスへ (欧文を全角の間延びさせずに格子へ載せる)
   _edTokens(s, vert){
+    if(!vert && typeof VJText !== 'undefined') s = VJText.visualRTL(s);   // 組版キャッシュを作るときだけ。縦は原文
     const out = [], n = s.length;
     const isD = c=>c>=0x30 && c<=0x39, isA = c=>c>=0x20 && c<=0x7E;
     for(let i=0;i<n;i++){
@@ -2323,6 +2325,8 @@ const NovelTerminal = {
     const paras = (k && typeof VJText !== 'undefined') ? VJText.get(k) : [];
     if(paras === null) return;   // 読み込み中は今の本文のまま
     this.PARAS = paras.length ? paras : this.PARAS0;
+    this._rtlParas = typeof VJText !== 'undefined' ? this.PARAS.map(line=>VJText.visualRTL(line)) : this.PARAS;
+    this._streamCache = this._streamVCache = null;
     this._textKey = k;
     this._ccOff = this._wrapKey = this._vcKey = this._edLinesKey = this._edKey = this._edHeadList = null;
   },

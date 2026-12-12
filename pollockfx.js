@@ -1,3 +1,4 @@
+var _glULoc = (typeof globalThis !== 'undefined' && globalThis._glULoc) || (globalThis._glULoc = (gl, p, n) => { if(!p) return null; let m = p._uLocMap; if(!m) m = p._uLocMap = new Map(); let l = m.get(n); if(l === undefined){ l = gl.getUniformLocation(p, n); m.set(n, l); } return l; });
 'use strict';
 /* Progressive Pollock Post FX
    Pass 1 accumulates a monochrome stroke map on Canvas2D.
@@ -1188,15 +1189,15 @@ void main(){
     gl.bindTexture(gl.TEXTURE_2D, srcTex);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, this.tex);
-    gl.uniform1i(gl.getUniformLocation(this.prog, 'uSrc'), 0);
-    gl.uniform1i(gl.getUniformLocation(this.prog, 'uMap'), 1);
-    gl.uniform2f(gl.getUniformLocation(this.prog, 'uTexel'), 1 / Math.max(1, this.sw), 1 / Math.max(1, this.sh));
-    gl.uniform2f(gl.getUniformLocation(this.prog, 'uSrcTexel'), 1 / Math.max(1, w), 1 / Math.max(1, h));
-    gl.uniform1f(gl.getUniformLocation(this.prog, 'uAmount'), drawAmount);
-    gl.uniform1f(gl.getUniformLocation(this.prog, 'uStyle'), style === 'gloss' ? 1 : -1);
-    gl.uniform1f(gl.getUniformLocation(this.prog, 'uFlat'), flat ? 1 : 0);
-    gl.uniform1f(gl.getUniformLocation(this.prog, 'uMetal'), metal && !flat ? 1 : 0);
-    gl.uniform1f(gl.getUniformLocation(this.prog, 'uRelief'), this.opts.relief);
+    gl.uniform1i(_glULoc(gl, this.prog, 'uSrc'), 0);
+    gl.uniform1i(_glULoc(gl, this.prog, 'uMap'), 1);
+    gl.uniform2f(_glULoc(gl, this.prog, 'uTexel'), 1 / Math.max(1, this.sw), 1 / Math.max(1, this.sh));
+    gl.uniform2f(_glULoc(gl, this.prog, 'uSrcTexel'), 1 / Math.max(1, w), 1 / Math.max(1, h));
+    gl.uniform1f(_glULoc(gl, this.prog, 'uAmount'), drawAmount);
+    gl.uniform1f(_glULoc(gl, this.prog, 'uStyle'), style === 'gloss' ? 1 : -1);
+    gl.uniform1f(_glULoc(gl, this.prog, 'uFlat'), flat ? 1 : 0);
+    gl.uniform1f(_glULoc(gl, this.prog, 'uMetal'), metal && !flat ? 1 : 0);
+    gl.uniform1f(_glULoc(gl, this.prog, 'uRelief'), this.opts.relief);
     this._flat = !!flat;
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -1220,13 +1221,13 @@ void main(){
     gl.bindTexture(gl.TEXTURE_2D, srcTex);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, this.tex);
-    gl.uniform1i(gl.getUniformLocation(this.blurProg, 'uSrc'), 0);
-    gl.uniform1i(gl.getUniformLocation(this.blurProg, 'uMap'), 1);
-    gl.uniform2f(gl.getUniformLocation(this.blurProg, 'uTexel'), 1 / Math.max(1, w), 1 / Math.max(1, h));
-    gl.uniform2f(gl.getUniformLocation(this.blurProg, 'uMapTexel'), 1 / Math.max(1, this.sw), 1 / Math.max(1, this.sh));
-    gl.uniform1f(gl.getUniformLocation(this.blurProg, 'uAmount'), amt);
-    gl.uniform1f(gl.getUniformLocation(this.blurProg, 'uStyle'), style == null ? (this._style === 'matt' ? -1 : 1) : style);
-    gl.uniform1f(gl.getUniformLocation(this.blurProg, 'uFlat'), this._flat ? 1 : 0);
+    gl.uniform1i(_glULoc(gl, this.blurProg, 'uSrc'), 0);
+    gl.uniform1i(_glULoc(gl, this.blurProg, 'uMap'), 1);
+    gl.uniform2f(_glULoc(gl, this.blurProg, 'uTexel'), 1 / Math.max(1, w), 1 / Math.max(1, h));
+    gl.uniform2f(_glULoc(gl, this.blurProg, 'uMapTexel'), 1 / Math.max(1, this.sw), 1 / Math.max(1, this.sh));
+    gl.uniform1f(_glULoc(gl, this.blurProg, 'uAmount'), amt);
+    gl.uniform1f(_glULoc(gl, this.blurProg, 'uStyle'), style == null ? (this._style === 'matt' ? -1 : 1) : style);
+    gl.uniform1f(_glULoc(gl, this.blurProg, 'uFlat'), this._flat ? 1 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     return true;

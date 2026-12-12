@@ -1,0 +1,148 @@
+'use strict';
+// Public sync normalization + real DOM/network boundaries. No server, GPU or external requests.
+const assert = require('node:assert/strict');
+const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+const {execFileSync} = require('node:child_process');
+const {JSDOM} = require(process.env.JSDOM_PATH || 'jsdom');
+const root = path.resolve(__dirname, '..'), read = f => fs.readFileSync(path.join(root, f), 'utf8');
+const script = read('scripts/sync-public.sh');
+const strip = script.match(/^strip_v\(\).*$/m)[0];
+const html = execFileSync('bash', ['-c', strip + '\nstrip_v'], {input:read('index.html'), encoding:'utf8'});
+assert.ok(html.includes('data-gara-public'));
+assert.equal(execFileSync('bash', ['-c', strip + '\nstrip_v'], {input:html, encoding:'utf8'}), html, 'normalization is idempotent');
+assert.ok(!/src="mode\/(?:sym\/symtype|svgvertex|wordsets|tdedit)\.js/.test(html));
+assert.ok(!/id="(?:vjTitleFields|symtypeParams|tdeditParams)"/.test(html));
+assert.ok(!/\.(?:js|css)\?v=/.test(html), 'alphabetic cache stamps are normalized too');
+assert.ok(html.indexOf('src="account.js"') < html.indexOf('src="mode/texts.js"'));
+for(const p of ['mode/sym/*', 'mode/symtype.js', 'mode/tdedit.js', 'compose.py', 'shimin05_frame*.png', 'presets/*', 'images/*', 'movies/*', 'fonts/*'])
+  assert.ok(script.includes("':(exclude)" + p + "'"), p + ' is excluded');
+
+async function check(url, marked, publicBuild){
+  const readBuild = f => publicBuild && process.env.PUBLIC_DIST ? fs.readFileSync(path.join(process.env.PUBLIC_DIST, f), 'utf8') : read(f);
+  const publicHtml = process.env.PUBLIC_DIST ? readBuild('index.html') : html;
+  const dom = new JSDOM(marked ? publicHtml : publicBuild ? publicHtml.replace(' data-gara-public','') : read('index.html'), {url, runScripts:'outside-only'});
+  const w = dom.window, d = w.document, q = s => d.querySelector(s);
+  const run = code => vm.runInContext(code, dom.getInternalVMContext());
+  w.matchMedia = () => ({matches:false, addEventListener(){}});
+  w.requestAnimationFrame = w.setTimeout = w.setInterval = () => 1;
+  w.HTMLCanvasElement.prototype.getContext = () => ({measureText:s=>({width:String(s).length*8}), fillRect(){}, clearRect(){}, drawImage(){}});
+  w.HTMLElement.prototype.scrollIntoView = () => {};
+  w.CSS = {escape:s=>s}; w.VJIcon = {set(){}};
+  const da = d.addEventListener.bind(d), wa = w.addEventListener.bind(w);
+  d.addEventListener = (t,...a) => { if(t !== 'DOMContentLoaded') da(t,...a); };
+  w.addEventListener = (t,...a) => { if(!['load','DOMContentLoaded'].includes(t)) wa(t,...a); };
+  const calls = [];
+  w.fetch = async (url, opts={}) => { calls.push([url,opts]); return {ok:true,json:async()=>[],text:async()=>String(url).startsWith('presets/chrometype.md') ? 'SYSTEM\nTRACE\n' : ''}; };
+  if(publicBuild){
+    w.localStorage.setItem('vj.user','');
+    w.localStorage.setItem('vj.def.fixture','{"keep":true}');
+    w.localStorage.setItem('vj.midi','{"keep":true}');
+  }
+  for(const f of ['i18n.js','account.js','presetid.js','presets.js','mode/texts.js','mode/glitchtype.js','material.js','mode/chrometype.js','mode/localfonts.js','mode/image.js','mode/video.js','app.js','mode/frame-controls.js','mode/spotify.js','mode/setlist.js']) run(readBuild(f));
+  const {App,UI,Account,GL,Record,MIDI,Setlist,MusicLink,FrameControls,PRESETS,VJText,GlitchType,ChromeType,ImageMode,Movie,MediaImport} = run('({App,UI,Account,GL,Record,MIDI,Setlist,MusicLink,FrameControls,PRESETS,VJText,GlitchType,ChromeType,ImageMode,Movie,MediaImport})');
+  assert.equal(Account.available(), !publicBuild);
+  assert.equal(MusicLink.available(), !publicBuild);
+  run('toast=()=>{};');
+  run([...d.head.querySelectorAll('script')].find(s=>s.textContent.includes('window.VJUI =')).textContent);
+  w.CaptureSave = {init(){}};
+  GL.shotFormatSupport = Record.formatSupport = undefined;
+  MIDI.syncLeds = () => {};
+  Setlist._build = Setlist._render = Setlist._restorePos = () => {};
+  await Setlist.init();
+  run(readBuild('ui-settings.js'));
+  UI._initPublicControls();
+  assert.equal(q('#tdLookAdd').closest('.row').style.display === 'none', publicBuild);
+  assert.equal(q('#tdCanvasSaved').closest('.row').style.display === 'none', publicBuild);
+  assert.equal(q('#tdCompSave').style.display === 'none', publicBuild);
+  assert.equal(q('#tdCompDel').style.display === 'none', publicBuild);
+  assert.notEqual(q('#tdCompSaved').style.display, 'none');
+  assert.equal(q('#setAccountRow').closest('.section').style.display === 'none', publicBuild);
+  assert.equal(q('#setSpLinkRow').style.display === 'none', publicBuild);
+  assert.equal(q('#setYtLinkRow').style.display === 'none', publicBuild);
+  assert.equal(q('#setAdminSection').style.display, 'none', 'guest has no Admin');
+  assert.notEqual(q('#setShowVideo').closest('.section').style.display, 'none', 'Music playback settings remain');
+  if(!publicBuild){
+    assert.ok(VJText.options().some(([k])=>k === 'land'));
+    assert.equal(GlitchType.P.source, 'land');
+    assert.ok(App._presetFolders().some(f=>f.id === '__shared__'));
+    assert.ok(App.folders('preset').some(f=>f.id === '__secret__'));
+    dom.window.close(); return;
+  }
+  assert.equal(App._storeBase(), 'https://vj.aratanagara.com/gara-store/store.php');
+  assert.equal(App._storeWritable(),false);
+  assert.equal(App._presetStoreName(),'presets');
+  assert.equal(App._presetLSSuffix(),'');
+  assert.equal(w.localStorage.getItem('vj.def.fixture'),'{"keep":true}');
+  assert.equal(w.localStorage.getItem('vj.midi'),'{"keep":true}');
+  assert.equal(q('#btnMidiPush').style.display,'none');
+  assert.equal(VJText.options().length, 0);
+  assert.equal(GlitchType.P.source, 'deleuze');
+  assert.equal(calls.length,0,'no unavailable text/music requests');
+  await ChromeType.loadWords(); assert.equal(ChromeType._words.length,2,'the curated public md list remains available');
+  assert.equal(calls.length,1); assert.ok(calls[0][0].startsWith('presets/chrometype.md'));
+  calls.length = 0;
+  let restored = false;
+  ImageMode._restoreStored = async()=>{ restored = true; };
+  UI.refreshImageMode = () => {};
+  await ImageMode.loadFolderIndex(true);
+  assert.equal(restored,true,'stored user images still restore');
+  assert.equal((await Movie.scanFolder()).length,0);
+  assert.equal(calls.length,0,'excluded image/movie folders are not scanned');
+  run(readBuild('mode/textdeform-budget.js'));
+  run(readBuild('mode/textdeform-looks.js'));
+  run(readBuild('mode/textdeform-canvas.js'));
+  run(readBuild('mode/textdeform-comp.js'));
+  const looks = run('createTDLooks({}, {})'), canvas = run('createTDCanvas({}, {})');
+  const comp = run('createTDComp({P:{}}, {})');
+  await looks.loadSaved();
+  await comp.loadSaved();
+  assert.deepEqual(calls.map(([url])=>url), ['mode/textdeform-combos.json','mode/textdeform-comps.json']);
+  calls.length = 0;
+  await canvas.loadSaved(); await canvas._save(); await looks._save(); await comp._save();
+  assert.equal(calls.length,0,'TYPE unavailable saved catalogs and writes are not requested');
+  UI._initFrameTiles(); UI._buildFxJump();
+  assert.equal(q('#fxFrameSection').hidden,true);
+  assert.ok(![...d.querySelectorAll('#fxJumpChips button')].some(b=>b.textContent === 'Frame'));
+  assert.doesNotThrow(()=>FrameControls.refresh('symtype', true), 'old frame state cannot reference a missing engine');
+  UI.syncVjBar(); assert.equal(q('#vjTitleBar').hidden,true);
+  assert.equal(q('#vjTextDock [data-of="symtype"]'),null);
+  assert.equal(App._presetFolders().length,0);
+  UI._pickFolder('preset','fixture');
+  assert.ok(![...d.querySelectorAll('.folder-pick button')].some(b=>/Share|Secret/.test(b.textContent)));
+  App._confirmClose();
+  await Promise.all([App._loadPresetShared(),App._loadPresetOthers(),App._loadPresetVisibility(),App._savePresetVisibility({open:true}),App._writeShared({op:'add'}),App._saveModeGif('test','data:')]);
+  await Account.login();
+  await MIDI.pushMap(); MIDI._uploadMap({});
+  await App._pushDefs(); App._savePresetLibServer('[]');
+  App._presetPostJson(App._presetUrl(),'[]'); UI._saveVisualNamesServer({test:'Name'});
+  assert.equal(calls.length,0,'public builds do not call auth/shared/visibility/GIF writes');
+  PRESETS.splice(0,PRESETS.length,{name:'Transparent',kind:'none'},{name:'Chrome',kind:'chrometype',src:''});
+  App._modeGifFetched = true; App._thumbListFetched = true;
+  UI._syncVisualNamesFromServer = UI._precompileOnHover = () => {};
+  GL.slots = {A:{kind:'none'},B:{kind:'none'}};
+  Movie.scanFolder = async () => [{url:'movies/sample.mp4',name:'Sample'}];
+  MediaImport.storedVideos = [{url:'(drop)vfixture/Sample.mp4',name:'Imported',_blob:'blob:test'}];
+  MediaImport._videosRestored = Promise.resolve();
+  UI.populatePresets();
+  for(let i=0;i<4;i++) await new Promise(r=>setImmediate(r));
+  assert.equal(d.querySelectorAll('#visMode .gif-btn').length,0);
+  const gifs=[...d.querySelectorAll('.gif-btn')];
+  assert.equal(gifs.length,1,'only imported movie GIF generation remains');
+  assert.ok(gifs[0].parentElement.textContent.includes('Imported'));
+  assert.equal(calls.length,0);
+  // Same emitted HTML remains public when previewed without any server.
+  if(marked){
+    dom.reconfigure({url:'file:///tmp/gara-try/index.html'});
+    assert.equal(Account.available(),false);
+    assert.equal(App._storeBase(),'https://vj.aratanagara.com/gara-store/store.php');
+  }
+  dom.window.close();
+}
+(async()=>{
+  await check('https://aratanagara.github.io/gara/',true,true);
+  await check('https://public.example/',true,true);
+  await check('https://aratanagara.github.io/gara/',false,true);
+  await check('https://vj.aratanagara.com/',false,false);
+  await check('http://localhost:18123/',false,false);
+  console.log('PASS: public sync exclusions, Settings/Frame/text/GIF/Share surfaces and network guards; production/desktop capabilities preserved');
+})().catch(e=>{console.error(e);process.exitCode=1;});

@@ -98,10 +98,10 @@
   }
   function assertCanvas(canvas,expected){
     if(expected&&(canvas.width!==expected.width||canvas.height!==expected.height))throw Object.assign(new Error('出力用の描画領域が描画中に変更されました。同じ設定で再計算してください。'),{code:'CANVAS_CONTEXT_LOST'});
-    for(var source of new Set([physical(canvas),analysis(canvas)]))requireContext(source.getContext('2d'));return canvas;
+    for(var source of new Set([physical(canvas),analysis(canvas)]))requireContext(source.getContext('2d', { willReadFrequently: true }));return canvas;
   }
   function hasVisiblePixels(canvas,background){
-    var source=physical(canvas),ctx=requireContext(source.getContext('2d'));
+    var source=physical(canvas),ctx=requireContext(source.getContext('2d', { willReadFrequently: true }));
     // Bound readback memory even for a large output; do not downsample thin ink.
     for(var y=0;y<source.height;y+=128)for(var x=0;x<source.width;x+=1024){
       var data=ctx.getImageData(x,y,Math.min(1024,source.width-x),Math.min(128,source.height-y)).data;
@@ -154,10 +154,10 @@
             if(field){paintField(high,m,data,x,y,field);return;}
             // Pixel arrays are sampled fields in reference coordinates. Their
             // algorithm stays fixed; the presentation resamples this field.
-            var dirty=arguments.length>3?[dx,dy,dw,dh]:[0,0,data.width,data.height],scratch=nativeCanvas(data.width,data.height);scratch.getContext('2d').putImageData(data,0,0);
+            var dirty=arguments.length>3?[dx,dy,dw,dh]:[0,0,data.width,data.height],scratch=nativeCanvas(data.width,data.height);scratch.getContext('2d', { willReadFrequently: true }).putImageData(data,0,0);
             var px=Math.max(0,Math.floor((x+dirty[0]-m.originX)*m.factor)),py=Math.max(0,Math.floor((y+dirty[1]-m.originY)*m.factor)),pw=Math.min(visual.width-px,Math.ceil(dirty[2]*m.factor)),ph=Math.min(visual.height-py,Math.ceil(dirty[3]*m.factor));
             try{account(scratch);if(pw>0&&ph>0)for(var region of tiles(pw,ph,512)){
-              var tile=nativeCanvas(region.width,region.height),tc=tile.getContext('2d'),im;
+              var tile=nativeCanvas(region.width,region.height),tc=tile.getContext('2d', { willReadFrequently: true }),im;
               try{account(tile);tc.setTransform(m.factor,0,0,m.factor,-m.originX*m.factor-px-region.x,-m.originY*m.factor-py-region.y);tc.imageSmoothingEnabled=true;tc.imageSmoothingQuality='high';tc.drawImage(scratch,dirty[0],dirty[1],dirty[2],dirty[3],x+dirty[0],y+dirty[1],dirty[2],dirty[3]);
                 im=tc.getImageData(0,0,region.width,region.height);account(im.data);high.save();high.resetTransform();try{high.putImageData(im,px+region.x,py+region.y);}finally{high.restore();}
               }finally{if(im)release(im.data);release(tile);}
@@ -198,10 +198,10 @@
   }
   function alphaSampler(canvas){var m=metadata.get(canvas),c=physical(canvas),w=c.width,h=c.height,factor=m?m.factor:1,ox=m?m.originX:0,oy=m?m.originY:0;
     assertAllocation(w*h);var alpha=new Uint8Array(w*h),rows=Math.max(1,Math.floor(1048576/w));account(alpha);
-    try{for(var row=0;row<h;row+=rows){assertAllocation(w*Math.min(rows,h-row)*4);var strip=c.getContext('2d').getImageData(0,row,w,Math.min(rows,h-row));try{account(strip.data);for(var i=0;i<strip.data.length/4;i++)alpha[row*w+i]=strip.data[i*4+3];}finally{release(strip.data);}}}catch(error){release(alpha);throw error;}
+    try{for(var row=0;row<h;row+=rows){assertAllocation(w*Math.min(rows,h-row)*4);var strip=c.getContext('2d', { willReadFrequently: true }).getImageData(0,row,w,Math.min(rows,h-row));try{account(strip.data);for(var i=0;i<strip.data.length/4;i++)alpha[row*w+i]=strip.data[i*4+3];}finally{release(strip.data);}}}catch(error){release(alpha);throw error;}
     var sampler=function(x,y){x=(x-ox)*factor-.5;y=(y-oy)*factor-.5;if(x<-.5||y<-.5||x>w-.5||y>h-.5)return 0;return sample(alpha,w,h,x,y)/255;};sampler.release=function(){release(alpha);};return sampler;
   }
-  function rasterSample(data,w,h,x,y,channel){var record=rasterSources.get(data);if(record){if(!record.data){record.width=record.canvas.width;record.height=record.canvas.height;record.data=record.canvas.getContext('2d').getImageData(0,0,record.width,record.height).data;account(record.data);}x=(x+.5-record.originX)*record.factor-.5;y=(y+.5-record.originY)*record.factor-.5;w=record.width;h=record.height;data=record.data;}if(x<-.5||y<-.5||x>w-.5||y>h-.5)return 0;return sample(data,w,h,x,y,4,channel||0);}
+  function rasterSample(data,w,h,x,y,channel){var record=rasterSources.get(data);if(record){if(!record.data){record.width=record.canvas.width;record.height=record.canvas.height;record.data=record.canvas.getContext('2d', { willReadFrequently: true }).getImageData(0,0,record.width,record.height).data;account(record.data);}x=(x+.5-record.originX)*record.factor-.5;y=(y+.5-record.originY)*record.factor-.5;w=record.width;h=record.height;data=record.data;}if(x<-.5||y<-.5||x>w-.5||y>h-.5)return 0;return sample(data,w,h,x,y,4,channel||0);}
   function signed(field,w,h,x,y){x=Math.max(0,Math.min(w-1,x));y=Math.max(0,Math.min(h-1,y));var ix=Math.floor(x),iy=Math.floor(y),jx=Math.min(w-1,ix+1),jy=Math.min(h-1,iy+1),fx=x-ix,fy=y-iy;
     function at(i){return (field.inside[i]?1:-1)*((field.distance[i]||0)+.5);}
     return (at(iy*w+ix)*(1-fx)+at(iy*w+jx)*fx)*(1-fy)+(at(jy*w+ix)*(1-fx)+at(jy*w+jx)*fx)*fy;
@@ -210,10 +210,10 @@
     if(length<.0001){var b=field.bounds||[0,0,w-1,h-1];gx=(b[0]+b[2])*.5-x;gy=(b[1]+b[3])*.5-y;length=Math.max(.0001,Math.hypot(gx,gy));}return {x:-gx/length,y:-gy/length};
   }
   function present(canvas,paint){var m=metadata.get(canvas);if(!m)return false;
-    var ctx=m.visual.getContext('2d');ctx.save();ctx.setTransform(m.factor,0,0,m.factor,-m.originX*m.factor,-m.originY*m.factor);
+    var ctx=m.visual.getContext('2d', { willReadFrequently: true });ctx.save();ctx.setTransform(m.factor,0,0,m.factor,-m.originX*m.factor,-m.originY*m.factor);
     try{withContext(null,function(){paint(ctx,m.factor,m);});}finally{ctx.restore();}return true;
   }
-  function applyAlpha(canvas,sampler){var m=metadata.get(canvas);if(!m)return false;var c=m.visual,ctx=c.getContext('2d'),rows=Math.max(1,Math.floor(1048576/c.width));ctx.save();ctx.resetTransform();
+  function applyAlpha(canvas,sampler){var m=metadata.get(canvas);if(!m)return false;var c=m.visual,ctx=c.getContext('2d', { willReadFrequently: true }),rows=Math.max(1,Math.floor(1048576/c.width));ctx.save();ctx.resetTransform();
     try{for(var y=0;y<c.height;y+=rows){assertAllocation(c.width*Math.min(rows,c.height-y)*4);var im=ctx.getImageData(0,y,c.width,Math.min(rows,c.height-y));try{account(im.data);
       for(var py=0;py<im.height;py++)for(var x=0;x<im.width;x++){var coverage=sampler((x+.5)/m.factor+m.originX,(y+py+.5)/m.factor+m.originY,1/m.factor);im.data[(py*im.width+x)*4+3]*=Math.max(0,Math.min(1,coverage));}
       ctx.putImageData(im,0,y);}finally{release(im.data);}
@@ -224,7 +224,7 @@
     var f=m.factor,cs=options.coordinateScale||1,ox=options.x||0,oy=options.y||0;
     var v=vertices.map(function(q){var p=q.slice();p[0]=(q[0]/cs+ox-m.originX)*f;p[1]=(q[1]/cs+oy-m.originY)*f;return p;});
     var bounds=triangles.map(function(t){return [Math.min(v[t[0]][0],v[t[1]][0],v[t[2]][0]),Math.min(v[t[0]][1],v[t[1]][1],v[t[2]][1]),Math.max(v[t[0]][0],v[t[1]][0],v[t[2]][0]),Math.max(v[t[0]][1],v[t[1]][1],v[t[2]][1])];});
-    var ctx=m.visual.getContext('2d');ctx.save();ctx.resetTransform();ctx.clearRect(0,0,m.visual.width,m.visual.height);
+    var ctx=m.visual.getContext('2d', { willReadFrequently: true });ctx.save();ctx.resetTransform();ctx.clearRect(0,0,m.visual.width,m.visual.height);
     try{for(var tile of tiles(m.visual.width,m.visual.height,512)){
       assertAllocation(tile.width*tile.height*12);
       var target={w:tile.width,h:tile.height,depth:new Float32Array(tile.width*tile.height).fill(-Infinity),pixels:new Uint8ClampedArray(tile.width*tile.height*4),fragments:0};

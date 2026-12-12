@@ -8,6 +8,8 @@
 //   ヘルパは og_ で名前空間化。
 // =====================================================
 
+// @material
+
 // 全トグル ON 固定(元はキーボード入力)
 bool og_Toggle(){ return true; }
 
@@ -132,6 +134,48 @@ float og_DistanceField(vec3 pos){
   return (tet/sqrt(3.0) - 0.2*(uThick / 100.0)) * sc;
 }
 
+// Material-only begin
+// Carry the exact local fold frame; unlike finite differences it stays invertible at creases.
+vec3 og_materialPos(vec3 p, out mat3 nm){
+  float a = radians(uAngle), c = cos(a), s = sin(a);
+  mat3 j = mat3(c, 0.0, s, 0.0, 1.0, 0.0, -s, 0.0, c) / (uScale / 100.0);
+  p.xz = vec2(c*p.x - s*p.z, s*p.x + c*p.z);
+  p /= uScale / 100.0;
+  const float phi = 1.61803398875;
+  float T = time*0.5;
+  float a0 = 0.2*phi*T, a1 = 0.05*phi*phi*T;
+  float c0 = cos(a0), c1 = cos(a1);
+  vec2 s0 = vec2(1.0, -1.0)*sin(a0), s1 = vec2(1.0, -1.0)*sin(a1);
+  if(uFoldRot != 0.0){
+    float rr = radians(uFoldRot), sa = sin(a0);
+    float cc = c0*cos(rr) - sa*sin(rr);
+    sa = sa*cos(rr) + c0*sin(rr);
+    c0 = cc; s0 = vec2(1.0, -1.0)*sa;
+  }
+  mat3 r0 = mat3(c0, s0.y, 0.0, s0.x, c0, 0.0, 0.0, 0.0, 1.0);
+  mat3 r1 = mat3(c1, 0.0, s1.y, 0.0, 1.0, 0.0, s1.x, 0.0, c1);
+  if(uMirrorX > 0.5){
+    mat3 f = mat3(p.x >= 0.0 ? 1.0 : -1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0);
+    p.x = abs(p.x); j = f*j;
+  }
+  if(uMirrorY > 0.5){
+    mat3 f = mat3(1.0, 0.0, 0.0, 0.0, p.y >= 0.0 ? 1.0 : -1.0, 0.0, 0.0, 0.0, 1.0);
+    p.y = abs(p.y); j = f*j;
+  }
+  float o = uSpread / 100.0;
+  for(int i=0; i<9; i++){
+    if(i >= int(uDetail + 0.5)) break;
+    mat3 f = mat3(p.x + o >= 0.0 ? 1.0 : -1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0);
+    p.x = abs(p.x + o) - o;
+    p.xy = p.xy*c0 + p.yx*s0;
+    p.xz = p.xz*c1 + p.zx*s1;
+    j = r1*r0*f*j;
+    o = o*0.75*(uFolds / 100.0);
+  }
+  nm = transpose(j);
+  return p - og_tetOffset * (uOffset / 100.0);
+}
+// Material-only end
 vec3 og_Sky(vec3 ray){
   return mix(vec3(0.8) * uSkyTint, vec3(0.0), exp2(-(1.0/max(ray.y, 0.01))*vec3(0.4, 0.6, 1.0)));
 }
@@ -305,6 +349,13 @@ vec3 bg_origami(vec2 fc){
     vec3 lcol = (s>0.0)?vec3(0):vec3(1.1,1.0,0.9) * uLightTint;
     if(s > 0.0 && uShadowFill != 0.0) lcol = vec3(1.1,1.0,0.9) * uLightTint * (uShadowFill / 100.0) * 0.7;
     col = og_Shade(p, ray, n, lightDir, lcol, t);
+    // Material-only begin
+    if(uMat > 0.0 && uMatAmt > 0.0){
+      mat3 nm;
+      vec3 lp = og_materialPos(p, nm);
+      col = vjMaterial(col, lp, n, -ray, normalize(inverse(nm)*n), nm);
+    }
+    // Material-only end
     float f = 1000.0;
     col = mix(vec3(0.8), col, exp2(-t*vec3(0.4,0.6,1.0)/f));
   } else {

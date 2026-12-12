@@ -40,10 +40,6 @@
         if(typeof toast === 'function') toast(on ? I18n.t("復元 ON (次回起動から前回状態を復元)") : I18n.t("復元 OFF (次回起動はクリーン)"));
       }
     },
-    mixPrev: {
-      get: () => typeof App !== 'undefined' && App.mixPrevVisible !== false,
-      set: (on) => { if(typeof App !== 'undefined' && App.mixPrevVisible !== on) App.toggleMixPreviews(); }
-    },
     mouse: {
       get: () => { try { return localStorage.getItem('vj.mouseCapture') === '1'; } catch (_) { return false; } },
       set: (on) => { try { localStorage.setItem('vj.mouseCapture', on ? '1' : '0'); } catch (_) {} }   // 起動時の値だけ。今の状態は M キー
@@ -129,6 +125,7 @@
     // 開いている間: Esc = 閉じるだけ (全スロットのリセットへ流さない) / Tab = 開く前のタブを起点に送る
     window.addEventListener('keydown', (e) => {
       if(!cur) return;
+      if(App._confirmClose) return;   // 確認中の Enter / Esc はダイアログに渡す
       const ae = document.activeElement;
       if(ae && /^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName) && ae.type !== 'checkbox' && ae.type !== 'range' && e.key !== 'Tab') return;
       if(e.key === 'Escape'){ e.preventDefault(); e.stopImmediatePropagation(); back(); }
@@ -140,11 +137,50 @@
     }, true);
   }
 
+  // Fonts: 手元の書体を一覧に足す (mode/localfonts.js の vjUserFonts)。候補は Local Font Access が使えるときだけ出す
+  function bindFonts(){
+    const input = $('#setFontName'), items = $('#setFontItems'), dl = $('#setFontList');
+    const save = (list) => {
+      localStorage.setItem(VJ_USER_FONTS_KEY, JSON.stringify(list));
+      App.uploadDefs('userFonts');
+      render();
+    };
+    const reload = () => { try{ App.saveLocal(); }catch(_){} location.reload(); };
+    const render = () => {
+      items.replaceChildren(...vjUserFonts().map(f => {
+        const row = document.createElement('div'); row.className = 'row';
+        const lb = document.createElement('label'); lb.textContent = f.name; lb.style.fontFamily = '"' + f.name + '"';
+        if(!vjHasFont('"' + f.name + '"')) lb.title = I18n.t("この端末には入っていません");
+        const x = document.createElement('button'); x.type = 'button'; x.textContent = '×'; x.title = I18n.t("一覧から外す");
+        x.addEventListener('click', () => App._confirm(I18n.t("追加書体「{name}」を一覧から外して再読み込みしますか？ 書体ファイルは削除されず、Add で登録し直せます。", {name:f.name}), () => {
+          save(vjUserFonts().filter(u => u.name !== f.name));
+          reload();
+        }));
+        const sp = document.createElement('span'); sp.className = 'default-actions'; sp.append(x);
+        row.append(lb, sp); return row;
+      }));
+    };
+    let listed = false;
+    input.addEventListener('focus', async () => {
+      if(listed || typeof window.queryLocalFonts !== 'function') return;
+      listed = true;
+      try{ const fams = [...new Set((await window.queryLocalFonts()).map(f => f.family))].sort(); dl.replaceChildren(...fams.map(n => new Option(n))); }catch(_){}
+    });
+    const add = () => {
+      const name = input.value.replace(/["\\]/g, '').trim();
+      if(!name) return;
+      if(VJ_LOCAL_FONTS.some(f => f.name === name)){ toast(I18n.t("{0} はもう一覧にあります", {0: name})); return; }
+      if(!vjHasFont('"' + name + '"')){ toast(I18n.t("{0} はこの端末に見つかりません (Font Book の名前を確かめてください)", {0: name})); return; }
+      input.value = '';
+      save(vjUserFonts().concat([{ name, serif: vjGuessSerif(name) }]));
+      App._confirm(I18n.t("書体の一覧は読み直しで反映します。いま読み直しますか？"), reload);
+    };
+    $('#setFontAdd').addEventListener('click', add);
+    input.addEventListener('keydown', (e) => { if(e.key === 'Enter'){ e.preventDefault(); e.stopPropagation(); add(); } });
+    render();
+  }
+
   function init(){
-    // Console: アプリ版 (Electron) だけ。右のパネル (mode/console.js) を開く
-    const cbtn = $('#btnConsole');
-    const conOn = cbtn && /Electron/i.test(navigator.userAgent || '');
-    if(conOn) cbtn.hidden = false;
     const pane = $('#settingsPane');
     const btn = $('#btnSettings');
     const colors = [...pane.querySelectorAll('input[type=color][data-ckey]')];
@@ -179,6 +215,7 @@
         if(el.type === 'checkbox') el.checked = Prefs.on(el.dataset.pref, el.dataset.def);
         else el.value = Prefs.get(el.dataset.pref, el.dataset.def);
       });
+      App.applyDeleteMode();
     };
     const change = (patch) => {
       Object.assign(cur, patch);
@@ -219,11 +256,13 @@
 
     fnChecks.forEach(c => c.addEventListener('change', () => FN[c.dataset.fn].set(c.checked)));
     prefs.forEach(el => el.addEventListener('change', () => {
+      if(el.dataset.pref === 'deleteMode' && !App._canManageVisuals()){ App.applyDeleteMode(); return; }
       const v = el.type === 'checkbox' ? (el.checked ? '1' : '0') : el.value;
       Prefs.set(el.dataset.pref, v);
       const hook = PREF_HOOKS[el.dataset.pref];
       if(hook) hook(v);
     }));
+    CaptureSave.init();
     // 保存形式: このブラウザで書けない形式をグレーにする。保存値が書けない形式なら既定へ戻す
     const markFormats = (sel, ok) => {
       if(!sel) return;
@@ -235,19 +274,36 @@
     if(navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', () => fillMicDevices(micSel));
     $('#transParamFadeScope').addEventListener('change', (e) => persistFadeScope(e.target.value));
 
-    const userSel = $('#setUser');
-    if(![...userSel.options].some(o => o.value === Prefs.user())) userSel.add(new Option(Prefs.user(), Prefs.user()));
-    userSel.value = Prefs.user();
-    userSel.addEventListener('change', async () => {
-      if(!confirm(I18n.t("User を {0} に切り替えて読み直します", {0: userSel.options[userSel.selectedIndex].text})) || !(await App.settleDefs())){ userSel.value = Prefs.user(); return; }
-      if(Prefs.switchUser(userSel.value)) location.reload();
+    const accRow = $('#setAccountRow'), accBtn = $('#setAccountBtn');
+    if(!Account.available()) accRow.closest('.section').style.display = 'none';
+    if(!App._storeWritable()) $('#btnMidiPush').style.display = 'none';
+    $('#setAccountName').textContent = Account.label();
+    // 未ログインは Google の標準に近い白いボタン (G のロゴ + 字)、ログイン中はいつものボタンで Sign out
+    if(Account.token()){ accBtn.classList.remove('gsi-btn'); accBtn.textContent = 'Sign out'; }
+    accBtn.addEventListener('click', () => {
+      if(!Account.token()){ Account.login(); return; }
+      App._confirm(I18n.t("未送信の保存を送ってからログアウトし、guest に切り替えますか？ アカウントの保存データは残り、再ログインで使えます。"), () =>
+        Account.logout(message => new Promise(resolve => App._confirm(message, () => resolve(true), () => resolve(false)))));
+    });
+    const visibilitySel = $('#setPresetVisibility');
+    visibilitySel.value = App._presetVisibility.open ? 'open' : 'closed';
+    visibilitySel.addEventListener('change', () => App._savePresetVisibility({open:visibilitySel.value === 'open'}));
+    bindFonts();
+    window.addEventListener('storage', e => {
+      if(e.key === 'vj.authToken' || e.key === 'vj.authInfo' || e.key === null) App.applyDeleteMode();
     });
     $('#setUnhideVisuals').addEventListener('click', () => {
-      const n = App.unhideVisuals();
-      toast(n ? I18n.t("隠した Visual を {0} 件戻しました", {0: n}) : I18n.t("隠した Visual はありません"));
+      if(!App._canManageVisuals()) return;
+      App._confirm(I18n.t("共有の非表示一覧を空にして、隠した Visual を全員の一覧へ戻しますか？ 元の非表示一覧には戻せず、削除した取り込み素材も復元されません。"), async () => {
+        if(!App._canManageVisuals()) return;
+        try{
+          const n = await App.unhideVisuals();
+          toast(n ? I18n.t("隠した Visual を {0} 件戻しました", {0: n}) : I18n.t("隠した Visual はありません"));
+        }catch(err){ toast(I18n.t("保存失敗") + ': ' + err.message); }
+      });
     });
     $('#setSave').addEventListener('click', () => save(cur));
-    $('#setReset').addEventListener('click', () => save(VJUI.defaults));
+    $('#setReset').addEventListener('click', () => App._confirm(I18n.t("Display の表示設定と保存値を初期値に戻しますか？ 現在の設定と以前の保存値には戻せません。"), () => save(VJUI.defaults)));
     $('#setRandom').addEventListener('click', () => {
       const h = Math.floor(Math.random() * 360), s = 70 + Math.random() * 30, l = 40 + Math.random() * 15;
       const f = (n) => { const k = (n + h / 30) % 12, a = s / 100 * Math.min(l / 100, 1 - l / 100);
@@ -275,7 +331,7 @@
         onOpen: () => { saved = VJUI.load(); cur = { ...saved }; render(); renderFn(); fillMicDevices(micSel); },
         onLeave: () => { if(isDirty()) change({ ...saved }); } },
       { btn: $('#btnHelp'), pane: $('#helpPane') }
-    ].concat(conOn ? [{ btn: cbtn, pane: $('#consolePane'), onOpen: () => { if(typeof ConsolePane !== 'undefined') ConsolePane.open(); } }] : []));
+    ]);
     // P キーで変えた Grad / Blend の表示を、開いている間も拾い直す
     document.addEventListener('keyup', () => { if(isOpen()) renderFn(); });
 

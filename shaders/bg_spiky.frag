@@ -7,6 +7,7 @@
 //   iTime,iResolution → time,resolution / bgZoom・bgCamPx でズーム/パン。
 //   ヘルパは sp_ で名前空間化。
 // =====================================================
+// @material
 
 float sp_Psphere(vec3 p, vec3 c, float r){
   return length(p - c) - r;
@@ -221,6 +222,15 @@ vec3 sp_calcNormal(vec3 p){
   return normalize(n);
 }
 
+// Same object coordinates as the SDF, before twisting/rotation/stretching the surface.
+// Kept out of the old distance/normal path so Material Off retains its exact arithmetic.
+vec3 sp_materialPos(vec3 p){
+  p /= uScale / 100.0;
+  vec4 q = sp_QuatFromAxisAngle(normalize(vec3(cos(time*0.7), uAxisTilt / 100.0, 0.0)), time*1.5 - 0.35*(uTwistAmt / 100.0)*length(p) + radians(uAngle));
+  p = sp_TransformVecQuat(p, q);
+  return p / vec3(uStretchX, uStretch, uStretchZ) * 100.0;
+}
+
 float sp_TraceSpiky(vec3 vpos, vec3 vdir){
   float tmax = 80.0;
   float dist = 1.0;
@@ -287,6 +297,15 @@ vec3 bg_spiky(vec2 fc){
     if(uLightAzim != 0.0){ float la = radians(uLightAzim); float cl = cos(la), sl = sin(la); lig.xz = mat2(cl, -sl, sl, cl) * lig.xz; }
     float spe = pow(max(dot(nor, normalize(lig - vdir)), 0.0), 60.0);
     col = mix(env*(0.55 * (uFacing / 100.0)), env * uRimTint, fres) + spe*vec3(1.0)*1.6;
+    if(uMat > 0.0 && uMatAmt > 0.0){
+      vec3 lp = sp_materialPos(pos);
+      // Transpose of d(local)/d(world): transform pattern gradients like SDF normals.
+      vec3 e = vec3(0.001, 0.0, 0.0);
+      mat3 nm = transpose(mat3(sp_materialPos(pos + e.xyy) - sp_materialPos(pos - e.xyy),
+                               sp_materialPos(pos + e.yxy) - sp_materialPos(pos - e.yxy),
+                               sp_materialPos(pos + e.yyx) - sp_materialPos(pos - e.yyx))) / 0.002;
+      col = vjMaterial(col, lp, nor, -vdir, normalize(inverse(nm)*nor), nm);
+    }
     if(uCrevice != 0.0) col *= 1.0 - clamp((0.5 - sp_Spiky(pos + nor*0.5)) * 1.2, 0.0, 1.0) * uCrevice / 100.0;
     if(uDepthDark != 0.0) col *= 1.0 - clamp((ts - (length(vpos) - 6.0)) / 12.0, 0.0, 1.0) * uDepthDark / 100.0;
   }

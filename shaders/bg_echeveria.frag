@@ -7,6 +7,7 @@
 //   iTime,iResolution → time,resolution / bgZoom・bgCamPx でズーム/パン。
 //   ヘルパ/グローバルは ec_ で名前空間化。
 // =====================================================
+// @material
 // @mattealpha  3D FX の紙抜きは深度ではなく透過で行う (背景は紙の色だけ。深度で抜くと物体の元の位置に影が残る)
 uniform sampler2D backbuffer;   // 前フレームのスロット出力(残像フィードバック用)
 #define EC_PI 3.14159265359
@@ -66,7 +67,7 @@ uniform float uSteps; // レイマーチのステップ数 (下げると軽く�
 // @param uEdgeShadow 0..300 = 100 @desc 花びらの境界の影の濃さ (%)
 // @param uEdgeShadowWidth 30..250 = 100 @desc 花びらの境界の影の幅 (%)
 // @param uBodyOpacity 30..250 = 100 @desc 花びらの不透明度の底 (%)
-// @param uTrailSpread 0..400 = 100 @desc 残像のにじみの広がり (%)
+// @param uTrailSpread 0..400 = 0 @desc 残像のにじみの広がり (%)。0 = にじませない (軽い)
 // @param uTrailDriftX -100..100 = 0 @desc 残像を横へ流す量 (%)
 // @param uTrailDriftY -100..100 = 0 @desc 残像を縦へ流す量 (%)
 // @param uFrostColor color = #ffffff @desc 磨りガラスの乳白色の色味 (掛け算)
@@ -270,6 +271,18 @@ ec_Model ec_map(vec3 p){
   return m;
 }
 
+// Material-only: follow the winning petal, including both rosettes and their spin.
+vec3 ec_materialPos(vec3 p, float side, vec2 cell){
+  p = (p / (uScale / 100.0)) * ec_modelMat;
+  ec_pR(p.xy, ec_time * -EC_PI);
+  p.yz *= side;
+  ec_pR(p.xz, ec_time * EC_PI);
+  p.y -= .05;
+  ec_pR(p.xz, -cell.x);
+  ec_pR(p.zy, cell.y);
+  return p;
+}
+
 vec3 ec_calcNormal(vec3 pos){
   vec3 n = vec3(0.0);
   for(int i=0; i<4; i++){
@@ -379,6 +392,17 @@ vec4 ec_render(vec3 ro, vec3 rd, float tOff, float full, float owidth){
   float is1 = pow(max(dot(refrG, l1), 0.0), 200.0);
   float is2 = pow(max(dot(refrG, l3), 0.0), 200.0);
   glass += (is1 + is2) * vec3(0.85, 0.95, 1.05) * 1.4;
+  if(uMat > 0.0 && uMatAmt > 0.0){
+    ec_Model m = ec_map(pos);
+    vec3 posA = ec_materialPos(pos, 1.0, m.cell);
+    vec3 posB = ec_materialPos(pos, -1.0, m.cell);
+    float side = length(posA - m.p) < length(posB - m.p) ? 1.0 : -1.0;
+    vec3 origin = ec_materialPos(vec3(0.0), side, m.cell);
+    mat3 w2l = mat3(ec_materialPos(vec3(1,0,0), side, m.cell) - origin,
+                    ec_materialPos(vec3(0,1,0), side, m.cell) - origin,
+                    ec_materialPos(vec3(0,0,1), side, m.cell) - origin);
+    glass = vjMaterial(glass, m.p, n, -rd, normalize(w2l*n), transpose(w2l));
+  }
   // 境界線シャドウ(幅広め): より遠くまで距離をサンプルして、影帯を太くする。
   float esw = uEdgeShadowWidth / 100.0;
   float dNearby = ec_map(pos + n*(0.10*scl*esw)).d;
@@ -417,15 +441,18 @@ vec3 bg_echeveria(vec2 fc){
   vec2 uv = fc / resolution;
   vec2 px = 1.0 / resolution * (uTrailSpread / 100.0);
   if(uTrailDriftX != 0.0 || uTrailDriftY != 0.0) uv += vec2(uTrailDriftX, uTrailDriftY) * 0.00005;
-  vec4 prev = texture2D(backbuffer, uv);
-  vec4 prevBlur = prev * 0.50
-               + texture2D(backbuffer, uv + vec2( px.x,  0.0)) * 0.125
-               + texture2D(backbuffer, uv + vec2(-px.x,  0.0)) * 0.125
-               + texture2D(backbuffer, uv + vec2( 0.0,   px.y)) * 0.125
-               + texture2D(backbuffer, uv + vec2( 0.0,  -px.y)) * 0.125;
+  vec4 prevBlur = texture2D(backbuffer, uv);
+  if(uTrailSpread > 0.0)
+    prevBlur = prevBlur * 0.50
+             + texture2D(backbuffer, uv + vec2( px.x,  0.0)) * 0.125
+             + texture2D(backbuffer, uv + vec2(-px.x,  0.0)) * 0.125
+             + texture2D(backbuffer, uv + vec2( 0.0,   px.y)) * 0.125
+             + texture2D(backbuffer, uv + vec2( 0.0,  -px.y)) * 0.125;
   prevBlur.rgb *= uTrailColor;
   prevBlur *= uTrail / 100.0;                                             // 15% フェード(中庸の残像長)
   float curA = clamp(r.a * 2.0, 0.0, 0.85);                     // 花弁=不透明度~80%(本体を増幅) / 背景(r.a=0)=透明
+  // Resolve the current petal before feedback: a trail-only pixel has no pending material.
+  curA = vjMaterialAlpha(curA);
   bgAlpha = max(prevBlur.a, curA);                              // 残像もアルファに乗せて尾を引く
   return mix(prevBlur.rgb, cur, r.a);
 }

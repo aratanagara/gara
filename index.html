@@ -1,7 +1,7 @@
 <!doctype html>
-<html lang="ja">
+<html lang="ja" data-gara-public>
 <head>
-<script src="i18n.js?v=1796145902"></script>
+<script src="i18n.js?v=1797094891"></script>
 <script>
   // テーマ (vj.theme) と UI 設定 (vj.ui) を最初の描画前に当てる。ui-settings.js も同じ関数を使う。
   window.VJUI = {
@@ -71,7 +71,8 @@
   <meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex">
   <meta name="googlebot" content="noindex, nofollow, noarchive, nosnippet, noimageindex">
   <meta name="referrer" content="no-referrer">
-<link rel="stylesheet" href="style.css?v=1796145902">
+<link rel="stylesheet" href="style.css?v=1797094891">
+<link rel="stylesheet" href="mode/frame-thumbs.css?v=1797094891">
 <script>
 // 画面上にエラーを赤く表示 (スマホでのデバッグ用)。最優先で登録。
 (function(){
@@ -157,8 +158,6 @@ try{ if(localStorage.getItem('vj.restore') !== '0'){ var __o=document.getElement
     <button id="btnAutopilot" type="button" title="代理モード (L): 離席中、安全なプリセットを 30〜60 秒ごとに自動で切り替える。キー・クリック・ホイール・MIDI 入力で停止"><span class="ic">◐</span><span class="lb">Away</span></button>
     <button id="btnHelp" type="button" title="Help (右のパネルに表示 / もう一度押すと戻る)"><span class="ic">?</span><span class="lb">Help</span></button>
     <button id="btnSettings" type="button" aria-label="設定" title="設定 (右のパネルに表示 / もう一度押すと戻る)"><span class="ic" aria-hidden="true">⚙</span><span class="lb" aria-hidden="true">Settings</span></button>
-    <button id="btnConsole" type="button" hidden title="Console: Claude Code に素材フォルダの微修正を頼む / 開発者ツール (アプリ版のみ)"><span class="ic">&gt;_</span><span class="lb">Console</span></button>
-    <button id="btnAppRestart" type="button" hidden title="アプリ本体 (desktop/) が差分ビルドで更新されています。押すと状態を保存して GARA を開き直します"><span class="ic">⟳</span><span class="lb">Restart</span></button>
     <span class="grow"></span>
     <span class="stat" id="statPreload" hidden title="先読みの進捗 (プリセットで使う Code の初期化 / シェーダのコンパイル)。残りが無くなると消える">Preload <b>—</b></span>
     <span class="stat" data-stat="bpm">BPM <b id="statBpm">—</b></span>
@@ -169,6 +168,10 @@ try{ if(localStorage.getItem('vj.restore') !== '0'){ var __o=document.getElement
     <span class="stat" data-stat="midi">MIDI <b id="statMidi">—</b></span>
     <span id="topRes" hidden title="描画解像度 (録画 / Projector の出力サイズ。表示枠も追従)"></span>
   </header>
+  <!-- メニューの下の欄: Title / Subtitle (SYM 系) と、いまの Visual の文字の入力・文字の出どころの選択 (#vjTextDock。行は各欄から app.js の dockText が移す) -->
+  <div id="vjTitleBar">
+    <div id="vjTextDock"></div>
+  </div>
 
 
   <!-- stage: 合成プレビュー(2/3) + Slot A/B プレビュー(1/3)。横長出力=上下 / 縦長出力=左右 -->
@@ -182,12 +185,7 @@ try{ if(localStorage.getItem('vj.restore') !== '0'){ var __o=document.getElement
         <pre id="errbox"></pre>
       </div>
     </div>
-    <!-- Grad Preset 1〜0 のクイックバー (キー 1〜9/0 と同じ順。クリックで適用) -->
-    <!-- 両端 = 現在の描画から Grad Map を生成 -->
-    <div id="gradQuickRow"><div id="gradQuickBar" title="Grad Preset (キー 1〜9 = パレット / 0 = 通常色。クリックで適用)"></div></div>
-    <!-- 同じ 1〜0 を Invert ON で見たプレビュー (クリック = パレット適用 + Invert ON) -->
-    <div id="gradQuickBarInv" title="Grad Preset + Invert (クリックでパレット適用 + Invert ON)"></div>
-    <div id="blendPrevBar" title="Blend Mode プレビュー (クリックで適用)"></div>
+    <div id="blendModeBtns" class="toggle-btns" data-single role="group" aria-label="Blend Mode"></div>
     <div id="slotPrevRow">
       <div class="slotPrev" id="slotPrevA" data-slot="A" title="Slot A (クリックで操作対象に / ダブルクリックで表示切替)">
         <span class="prevLabel">A</span>
@@ -238,10 +236,12 @@ try{ if(localStorage.getItem('vj.restore') !== '0'){ var __o=document.getElement
           </h3>
           <div style="display:flex;gap:var(--btn-gap);align-items:center;flex-wrap:wrap">
             <input type="search" id="presetSearch" placeholder="検索…" style="flex:1;min-width:70px">
+            <label title="保存プリセットをフェードせずに切り替える"><input type="checkbox" id="presetCut"> Cut</label>
           </div>
         </div>
         <div class="section">
           <div id="presetList" style="display:grid;gap:6px;margin-top:4px"></div>
+          <div id="presetOthers" style="display:grid;gap:6px;margin-top:4px"></div>
           <div class="help" style="margin-top:6px;font-size:10px" data-i18n-html="html.718"><span class="t-fine">クリック</span><span class="t-coarse">タップ</span>=<b>呼出</b> / <b>⟳</b>=現在の状態で更新 / <b>✎</b>=名前変更 / <b>×</b>=削除 <span style="color:var(--dim)">(数字キー <kbd>1</kbd>〜<kbd>9</kbd> = Grad Preset / <kbd>0</kbd> = 解除)</span></div>
         </div>
       </div>
@@ -316,6 +316,7 @@ try{ if(localStorage.getItem('vj.restore') !== '0'){ var __o=document.getElement
               <option value="lighten">Lighter Color (明るい色)</option>
               <option value="difference">Difference (差の絶対値)</option>
               <option value="overlay">Overlay (オーバーレイ)</option>
+              <option value="vividlight">Vivid Light</option>
             </select>
           </div>
           <div class="row">
@@ -341,11 +342,23 @@ try{ if(localStorage.getItem('vj.restore') !== '0'){ var __o=document.getElement
             </div>
           </div>
           <div class="row">
-            <label>A BG</label>
+            <label>Background</label>
             <input type="color" id="slotABg" value="#000000" title="Slot A の背景色 = 出力の下地。Slot A が透過している所 (なし / 透過シェーダ / Image の余白) がこの色になる">
-            <div class="toggle-btns"><button id="slotABgClear" title="透過: 背景色なし。A BG の所に Grad Map を掛けず、#000000 の上に出す (もう一度で黒に戻す)" aria-pressed="false">None</button></div>
+            <div class="toggle-btns"><button id="slotABgClear" title="透過: 背景色なし。Background の所に Grad Map を掛けず、#000000 の上に出す (もう一度で黒に戻す)" aria-pressed="false">None</button></div>
             <button id="slotABgReset" class="ico-only" title="黒 (既定) に戻す" data-icon="reset"></button>
           </div>
+          <div class="row">
+            <label>Key</label>
+            <div class="toggle-btns">
+              <button id="keyOnA" title="クロマキー Slot A: Key Color に近い色を透過 (抜いた所は Background)" aria-pressed="false">A</button>
+              <button id="keyOnB" title="クロマキー Slot B: Key Color に近い色を透過 (抜いた所は下の A が見える)" aria-pressed="false">B</button>
+            </div>
+            <input type="color" id="keyColor" value="#00ff00" title="抜く色 (操作中のスロット)">
+            <span class="pill" id="keySlot" title="下の Key の値を変えるスロット (操作中のスロット)">A</span>
+          </div>
+          <div class="row"><label>Key Tol</label><input type="range" id="key_tol" min="0" max="1" step="0.01" value="0.4" title="抜く範囲: Key Color からどこまで離れた色まで抜くか (色差。明るさは見ない)"><div class="val" id="key_tolVal">0.40</div></div>
+          <div class="row"><label>Key Soft</label><input type="range" id="key_soft" min="0" max="1" step="0.01" value="0.2" title="抜いた境界のぼかし幅"><div class="val" id="key_softVal">0.20</div></div>
+          <div class="row"><label>Key Spill</label><input type="range" id="key_spill" min="0" max="1" step="0.01" value="0.5" title="縁に被ったキー色を差し引く量"><div class="val" id="key_spillVal">0.50</div></div>
           <div class="row">
             <label>Double Mix</label>
             <input type="checkbox" id="mixBShiftOn" title="Double Mix: Slot B を A と別の動きにする (OFF = 0 拍)">
@@ -619,7 +632,7 @@ try{ if(localStorage.getItem('vj.restore') !== '0'){ var __o=document.getElement
           <!-- 文字組 (全 Look 共通): 共通フォント・縦横比・字間・行送り -->
           <div class="fold-head td-fold" data-td-fold="typeset">文字組 (共通)</div>
           <div class="row"><label>Font</label>
-            <select data-tdp="fontOver" data-norand="1" style="flex:1"><option value="">Off (Look の書体)</option><option value="aratana">ゴシック</option><option value="mincho">明朝</option><option value="nijimi">にじみ明朝</option><option value="yumin">游明朝</option><option value="ryumin">リュウミン</option><option value="shuei">秀英角ゴ銀</option><option value="helvetica">Helvetica</option><option value="helveticaBold">Helvetica Bold</option><option value="garamond">Garamond</option><option value="ebgaramond">EB Garamond</option></select>
+            <select data-tdp="fontOver" data-norand="1" style="flex:1"><option value="">Off (Look の書体)</option><option value="aratana">ゴシック</option><option value="mincho">明朝</option><option value="nijimi">にじみ明朝</option><option value="yumin">游明朝</option><option value="ryumin">リュウミン</option><option value="shuei">秀英角ゴ銀</option><option value="helvetica">Helvetica</option><option value="helveticaBold">Helvetica Bold</option><option value="garamond">Garamond</option></select>
           </div>
           <div class="row"><label>Width</label>
             <input type="range" data-tdp="comScaleX" data-fmt="f2" data-norand="1" min="0.3" max="3" step="0.01">
@@ -708,8 +721,7 @@ try{ if(localStorage.getItem('vj.restore') !== '0'){ var __o=document.getElement
               <option value='"Noto Sans JP", "Lucida Sans Unicode VJ", "Lucida Sans Unicode", sans-serif'>Noto Sans JP</option>
               <option value='"Zen Kaku Gothic New", "Lucida Sans Unicode VJ", "Lucida Sans Unicode", sans-serif'>Zen Kaku Gothic</option>
               <option value='"MS Gothic", "ＭＳ ゴシック", "Osaka-Mono", "Lucida Sans Unicode VJ", "Lucida Sans Unicode", monospace'>MS ゴシック</option>
-              <option value='"Space Mono", "Lucida Sans Unicode VJ", "Lucida Sans Unicode", monospace'>Space Mono</option>
-              <option value='"EB Garamond", "Lucida Sans Unicode VJ", "Lucida Sans Unicode", serif'>EB Garamond</option></select>
+              <option value='"Space Mono", "Lucida Sans Unicode VJ", "Lucida Sans Unicode", monospace'>Space Mono</option></select>
           </div>
           <div class="row"><label>Weight</label>
             <select data-tdp="fontWeight" data-tdkind="num" style="flex:1"><option value="400">Regular</option><option value="700">Bold</option></select>
@@ -1076,7 +1088,7 @@ try{ if(localStorage.getItem('vj.restore') !== '0'){ var __o=document.getElement
           </div>
           <div class="row" style="align-items:flex-start"><label style="padding-top:5px">Color</label>
             <div style="flex:1;min-width:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 18px">
-              <span style="display:flex;align-items:center;gap:6px"><span style="width:40px;color:var(--dim);font-size:11px" title="背景色">Paper</span><input type="color" id="stPaper" value="#0a0a10" title="背景色"></span>
+              <span style="display:flex;align-items:center;gap:6px;grid-column:1/-1"><span style="width:40px;color:var(--dim);font-size:11px" title="背景色">Paper</span><input type="color" id="stPaper" value="#0a0a10" title="背景色"></span>
               <span style="display:flex;align-items:center;gap:6px"><span style="width:40px;color:var(--dim);font-size:11px" title="文字色">Ink</span><input type="color" id="stInk" value="#f2f0ea" title="文字色"></span>
               <span style="display:flex;align-items:center;gap:6px"><span style="width:40px;color:var(--dim);font-size:11px" title="差し色 (Accent % の割合の文字に付く)">Acc</span><input type="color" id="stAccent" value="#ff4530" title="差し色 (Accent % の割合の文字に付く)"></span>
               <span style="display:flex;align-items:center;gap:6px"><span style="width:40px;color:var(--dim);font-size:11px" title="押し出し面の色">Side</span><input type="color" id="stSideColor" value="#303030" title="押し出し面の色。既定=文字の縁の色をそのまま引き延ばす (Ink/Accent/絵文字のフチ)。色を選ぶと専用色になり、ダブルクリックで既定に戻る"></span>
@@ -1146,6 +1158,14 @@ try{ if(localStorage.getItem('vj.restore') !== '0'){ var __o=document.getElement
         <div class="section svgvertex-mode" style="display:none">
           <h3 title="SVG のパスを頂点にして、頂点シェーダで動かす・押し出す。翼の付け根を支点に羽がポーズで羽ばたく (文字は静止)。">SVG Vertex <span class="default-actions"><button class="saveDefBtn" data-kind="svgvertex" title="現在の値をデフォルトとして保存">Save</button><button class="resetDefBtn" data-kind="svgvertex" title="保存したデフォルトへ戻す (保存が無ければ初期値)">Reset</button><button class="randDefBtn" data-kind="svgvertex" title="パラメータをランダムに変える">Random 🎲</button></span></h3>
           <div id="svgvertexParams" style="margin-top:6px"></div>
+        </div>
+        <div class="section guattari-mode" style="display:none">
+          <h3 title="ガタリのダイアグラム (F 流れ / Φ 機械状門 / T 実存的領土 / U 非物体的宇宙)。図の矢印が素材を動かし、8 拍ごとに行列・流線・カオスモーズ・相空間で画面を変換する。">Cartographie <span class="default-actions"><button class="saveDefBtn" data-kind="guattari" title="現在の値をデフォルトとして保存">Save</button><button class="resetDefBtn" data-kind="guattari" title="保存したデフォルトへ戻す (保存が無ければ初期値)">Reset</button><button class="randDefBtn" data-kind="guattari" title="パラメータをランダムに変える">Random 🎲</button></span></h3>
+          <div id="guattariParams" style="margin-top:6px"></div>
+        </div>
+        <div class="section attractor-mode" style="display:none">
+          <h3 title="9 種のストレンジアトラクタ (Lorenz / Chen / Lü / Rössler / Chua / Dadras / Thomas / Halvorsen / Aizawa) の軌跡を、FUDE と同じ毛筆で描く。同じ所から出た 2 粒 (B はわずかにずらす) が周期の中で分かれていく。軌跡 1 本 = 筆の 1 画で、平筆のリボンは裏を向くと淡くなる。2 粒のあいだに膜を張る。筆・毛・墨・にじみ・紙・色の値は FUDE と同じ名前・意味。Grid で 3×3 に 9 種を並べる。上部の Clear で周期の頭から。">Strange Attractors <span class="pill section-tag">毛筆</span> <span class="default-actions"><button class="saveDefBtn" data-kind="attractor" title="現在の値をデフォルトとして保存">Save</button><button class="resetDefBtn" data-kind="attractor" title="保存したデフォルトへ戻す (保存が無ければ初期値)">Reset</button></span></h3>
+          <div id="attractorParams" style="margin-top:6px"></div>
         </div>
         <div class="section photoshards-mode" style="display:none">
           <h3 title="写真を多角形に切り取った、厚みのある破片が 3D 空間を回りながら舞う。形・反り・ねじれは頂点シェーダ。">Photo Shards <span class="default-actions"><button class="saveDefBtn" data-kind="photoshards" title="現在の値をデフォルトとして保存">Save</button><button class="resetDefBtn" data-kind="photoshards" title="保存したデフォルトへ戻す (保存が無ければ初期値)">Reset</button><button class="randDefBtn" data-kind="photoshards" title="パラメータをランダムに変える">Random 🎲</button></span></h3>
@@ -1348,31 +1368,31 @@ try{ if(localStorage.getItem('vj.restore') !== '0'){ var __o=document.getElement
           <div class="row" data-pkey="sway"><label>Sway</label><input type="range" id="imgSway" min="0" max="30" step="1" value="0" title="回転の揺れ幅 (度)。ゆっくり左右に揺れる"><div class="val" id="imgSwayVal">0°</div></div>
           <div class="row" data-pkey="skewX"><label>Skew X</label><input type="range" id="imgSkewX" min="-60" max="60" step="1" value="0" title="横の傾き (度)"><div class="val" id="imgSkewXVal">0°</div></div>
           <div class="row" data-pkey="skewY"><label>Skew Y</label><input type="range" id="imgSkewY" min="-60" max="60" step="1" value="0" title="縦の傾き (度)"><div class="val" id="imgSkewYVal">0°</div></div>
-          <div class="row" data-pkey="keystone"><label>Keystone</label><input type="range" id="imgKeystone" min="-80" max="80" step="1" value="0" title="台形ゆがみ (%)。+ で上が狭く / - で下が狭く"><div class="val" id="imgKeystoneVal">0.00</div></div>
-          <div class="row" data-pkey="stretch"><label>Stretch</label><input type="range" id="imgStretch" min="30" max="300" step="1" value="100" title="横幅の比率 (%)"><div class="val" id="imgStretchVal">100%</div></div>
+          <div class="row" data-pkey="keystone"><label>Keystone</label><input type="range" id="imgKeystone" data-pct min="-80" max="80" step="1" value="0" title="台形ゆがみ (%)。+ で上が狭く / - で下が狭く"><div class="val" id="imgKeystoneVal">0.00</div></div>
+          <div class="row" data-pkey="stretch"><label>Stretch</label><input type="range" id="imgStretch" data-pct min="30" max="300" step="1" value="100" title="横幅の比率 (%)"><div class="val" id="imgStretchVal">100%</div></div>
           <div class="row" data-pkey="mirror"><label>Mirror</label><select id="imgMirror" style="flex:1" title="鏡像: 中心線で折り返す"><option value="0">Off</option><option value="1">Left-Right</option><option value="2">Up-Down</option><option value="3">Both</option></select></div>
           <div class="row" data-pkey="tiles"><label>Tile</label><input type="range" id="imgTiles" data-midi-key="*:dom~Tiles_+" min="0" max="7" step="1" value="0" title="敷き詰め: 1 辺に足す枚数 (0=1 枚のまま)"><div class="val" id="imgTilesVal">0</div></div>
           <div class="row" data-pkey="tileMirror"><label for="imgTileMirror">Tile Flip</label><input type="checkbox" id="imgTileMirror" title="敷き詰めを交互に裏返す (継ぎ目がつながる)"></div>
           <div class="row" data-pkey="kaleido"><label>Kaleido</label><input type="range" id="imgKaleido" min="0" max="12" step="1" value="0" title="万華鏡の分割数 (0=なし)"><div class="val" id="imgKaleidoVal">0</div></div>
-          <div class="row" data-pkey="bulge"><label>Bulge</label><input type="range" id="imgBulge" min="-40" max="100" step="1" value="0" title="樽型 / 糸巻き型のゆがみ (%)"><div class="val" id="imgBulgeVal">0.00</div></div>
+          <div class="row" data-pkey="bulge"><label>Bulge</label><input type="range" id="imgBulge" data-pct min="-40" max="100" step="1" value="0" title="樽型 / 糸巻き型のゆがみ (%)"><div class="val" id="imgBulgeVal">0.00</div></div>
           <div class="row" data-pkey="twirl"><label>Twirl</label><input type="range" id="imgTwirl" min="-360" max="360" step="5" value="0" title="中心のねじれ (度)"><div class="val" id="imgTwirlVal">0°</div></div>
-          <div class="row" data-pkey="waveAmp"><label>Wave</label><input type="range" id="imgWaveAmp" data-midi-key="*:dom~Wave_Amp" min="0" max="15" step="1" value="0" title="波ゆがみの振れ幅 (%)"><div class="val" id="imgWaveAmpVal">0.00</div></div>
+          <div class="row" data-pkey="waveAmp"><label>Wave</label><input type="range" id="imgWaveAmp" data-pct data-midi-key="*:dom~Wave_Amp" min="0" max="15" step="1" value="0" title="波ゆがみの振れ幅 (%)"><div class="val" id="imgWaveAmpVal">0.00</div></div>
           <div class="row" data-pkey="waveCount"><label>Wave Freq</label><input type="range" id="imgWaveCount" data-midi-key="*:dom~Wave_Count" min="1" max="12" step="1" value="5" title="波ゆがみの山の数 (Wave Amp が 1 以上のとき)"><div class="val" id="imgWaveCountVal">5</div></div>
-          <div class="row" data-pkey="pixelate"><label>Pixelate</label><input type="range" id="imgPixelate" min="0" max="100" step="1" value="0" title="モザイクの粗さ (%)"><div class="val" id="imgPixelateVal">0.00</div></div>
-          <div class="row" data-pkey="chroma"><label>Chroma Split</label><input type="range" id="imgChroma" min="0" max="50" step="1" value="0" title="色ずれ (RGB の分離幅 %)"><div class="val" id="imgChromaVal">0.00</div></div>
+          <div class="row" data-pkey="pixelate"><label>Pixelate</label><input type="range" id="imgPixelate" data-pct min="0" max="100" step="1" value="0" title="モザイクの粗さ (%)"><div class="val" id="imgPixelateVal">0.00</div></div>
+          <div class="row" data-pkey="chroma"><label>Chroma Split</label><input type="range" id="imgChroma" data-pct min="0" max="50" step="1" value="0" title="色ずれ (RGB の分離幅 %)"><div class="val" id="imgChromaVal">0.00</div></div>
           <div class="row" data-pkey="chromaAngle"><label>Chroma Angle</label><input type="range" id="imgChromaAngle" min="-180" max="180" step="5" value="0" title="色ずれの向き (度) (Chroma Split が 1 以上のとき)"><div class="val" id="imgChromaAngleVal">0°</div></div>
-          <div class="row" data-pkey="corner"><label>Corner</label><input type="range" id="imgCorner" min="0" max="100" step="1" value="0" title="画像の角丸 (%)。画像の外は透明"><div class="val" id="imgCornerVal">0.00</div></div>
-          <div class="row" data-pkey="edgeFade"><label>Edge Fade</label><input type="range" id="imgEdgeFade" min="0" max="60" step="1" value="0" title="画像の縁のぼかし (%)。画像の外は透明"><div class="val" id="imgEdgeFadeVal">0.00</div></div>
+          <div class="row" data-pkey="corner"><label>Corner</label><input type="range" id="imgCorner" data-pct min="0" max="100" step="1" value="0" title="画像の角丸 (%)。画像の外は透明"><div class="val" id="imgCornerVal">0.00</div></div>
+          <div class="row" data-pkey="edgeFade"><label>Edge Fade</label><input type="range" id="imgEdgeFade" data-pct min="0" max="60" step="1" value="0" title="画像の縁のぼかし (%)。画像の外は透明"><div class="val" id="imgEdgeFadeVal">0.00</div></div>
           <div class="row" data-pkey="droneBase" id="imgDroneBaseRow"><label>Drone Zoom</label></div>
-          <div class="row" data-pkey="droneDepth"><label>Drone Depth</label><input type="range" id="imgDroneDepth" min="0" max="100" step="1" value="100" title="Drone の寄り引きの振れ幅 (%)"><div class="val" id="imgDroneDepthVal">1.00</div></div>
-          <div class="row" data-pkey="droneDrift"><label>Drone Drift</label><input type="range" id="imgDroneDrift" min="0" max="100" step="1" value="100" title="Drone の漂いの大きさ (%)"><div class="val" id="imgDroneDriftVal">1.00</div></div>
-          <div class="row" data-pkey="droneAmount"><label>Drone Amount</label><input type="range" id="imgDroneAmount" min="0" max="100" step="1" value="75" title="Drone モードの動き (ズーム・パン・傾き) の量と速さ。0 で従来どおり"><div class="val" id="imgDroneAmountVal">0.75</div></div>
-          <div class="row" data-pkey="droneEase"><label>Drone Ease</label><input type="range" id="imgDroneEase" min="0" max="100" step="1" value="70" title="Drone のポーズ間の移動のイージング。0 でなめらか、1 で素早く動いて長く留まる"><div class="val" id="imgDroneEaseVal">0.70</div></div>
-          <div class="row" data-pkey="droneVar"><label>Drone Var</label><input type="range" id="imgDroneVar" min="0" max="100" step="1" value="50" title="Drone のばらつき。区間の長さ・送りの間隔・振れ幅。0 で毎回同じ"><div class="val" id="imgDroneVarVal">0.50</div></div>
+          <div class="row" data-pkey="droneDepth"><label>Drone Depth</label><input type="range" id="imgDroneDepth" data-pct min="0" max="100" step="1" value="100" title="Drone の寄り引きの振れ幅 (%)"><div class="val" id="imgDroneDepthVal">1.00</div></div>
+          <div class="row" data-pkey="droneDrift"><label>Drone Drift</label><input type="range" id="imgDroneDrift" data-pct min="0" max="100" step="1" value="100" title="Drone の漂いの大きさ (%)"><div class="val" id="imgDroneDriftVal">1.00</div></div>
+          <div class="row" data-pkey="droneAmount"><label>Drone Amount</label><input type="range" id="imgDroneAmount" data-pct min="0" max="100" step="1" value="75" title="Drone モードの動き (ズーム・パン・傾き) の量と速さ。0 で従来どおり"><div class="val" id="imgDroneAmountVal">0.75</div></div>
+          <div class="row" data-pkey="droneEase"><label>Drone Ease</label><input type="range" id="imgDroneEase" data-pct min="0" max="100" step="1" value="70" title="Drone のポーズ間の移動のイージング。0 でなめらか、1 で素早く動いて長く留まる"><div class="val" id="imgDroneEaseVal">0.70</div></div>
+          <div class="row" data-pkey="droneVar"><label>Drone Var</label><input type="range" id="imgDroneVar" data-pct min="0" max="100" step="1" value="50" title="Drone のばらつき。区間の長さ・送りの間隔・振れ幅。0 で毎回同じ"><div class="val" id="imgDroneVarVal">0.50</div></div>
           <div class="row" data-pkey="droneSync"><label>Drone Sync</label><select id="imgDroneSync" style="flex:1" title="Drone のカメラを拍に合わせる"><option value="drone">Drone</option><option value="both">Drone+Beat</option><option value="off">Off</option></select></div>
           <div class="row" data-pkey="droneBeats" id="imgDroneBeatsRow"><label>Drone Beats</label></div>
           <div class="row" data-pkey="droneEvery"><label>Drone Every</label><input type="range" id="imgDroneEvery" min="0" max="30" step="1" value="6" title="Drone モードの自動送りの平均間隔 (秒)。Beat は Every Beats の拍で送る"><div class="val" id="imgDroneEveryVal">6 s</div></div>
-          <div class="row" data-pkey="droneTrans"><label>Drone Switch</label><select id="imgDroneTrans" style="flex:1" title="Drone の自動送りで画像が替わるときの演出。Random は毎回選ぶ"><option value="random">Random</option><option value="fade">Fade</option><option value="slide">Slide</option><option value="zoom">Zoom</option><option value="spin">Spin</option><option value="cut">Cut</option></select></div>
+          <div class="row" data-pkey="droneTrans"><label>Drone Switch</label><select id="imgDroneTrans" style="flex:1" title="Drone の自動送りで画像が替わるときの演出。Random は毎回選ぶ / Off = Drone 中は画像を自動で替えない"><option value="random">Random</option><option value="fade">Fade</option><option value="slide">Slide</option><option value="zoom">Zoom</option><option value="spin">Spin</option><option value="cut">Cut</option><option value="off">Off</option></select></div>
           <div class="row" data-pkey="fadeMs"><label>Fade (ms)</label><input type="range" id="imgFadeMs" min="0" max="2000" step="50" value="350" title="画像を切り替えるときの内蔵クロスフェードの長さ (Trans がカット以外のとき)"><div class="val" id="imgFadeMsVal">350</div></div>
           <div class="row" data-pkey="manual"><label>Manual</label>
             <button id="imgPrev" style="flex:1" title="前の画像">◀ Prev</button>
@@ -1517,7 +1537,7 @@ try{ if(localStorage.getItem('vj.restore') !== '0'){ var __o=document.getElement
 
       <!-- POST FX -->
       <div class="pane" data-pane="post">
-        <div class="fxjump" id="fxJump"><div class="fxjump-chips" id="fxJumpChips"></div><button id="btnPostReset" title="Post FX 全体を既定値へ戻す (確認あり)">Reset All FX</button></div>
+        <div class="fxjump" id="fxJump"><div class="fxjump-chips" id="fxJumpChips"></div><button id="btnPostReset" title="Reset All: FX 全体を既定値へ戻す (確認あり)">Reset All</button></div>
         <div class="section">
           <h3>Color <span class="default-actions"><button class="saveDefBtn" data-kind="post:color" title="色調の現在値を既定値として保存">Save</button><button class="resetDefBtn" data-kind="post:color" title="保存した色調の既定値へ戻す (保存が無ければ初期値)">Reset</button></span></h3>
           <div class="row"><label title="抽出色でもう片方のスロットを再彩色 (Grad Map より先に適用)">Auto Map</label><input type="range" id="pxPaletteAmt" min="-1" max="1" step="0.01" value="0" title="Slot A / B 選択中: 正 = 選んだスロットをもう片方のパレットへ / 負 = もう片方を選んだスロットのパレットへ。A+B: 正 = B を A のパレットへ / 負 = A を B のパレットへ。0 = なし"><div class="val" id="pxPaletteAmtVal">0.00</div></div>
@@ -1531,7 +1551,7 @@ try{ if(localStorage.getItem('vj.restore') !== '0'){ var __o=document.getElement
             <label class="sub-label">Preset</label>
             <div id="pxGradList" style="flex:1" title="クリック or 数字キー 1〜9,0 で適用"></div>
           </div>
-          <div class="row" style="align-items:stretch"><label>Grad Edit</label><div id="pxGradEditor" style="flex:1"><div id="pxGradBar" title="バー=ストップ追加 / つまみ: ドラッグ=移動・クリック=色変更・バー外(下)へドラッグ=削除" style="position:relative;cursor:copy"></div><div id="pxGradHandles" style="position:relative;height:13px;margin-top:2px"></div></div><button id="pxGradFromVisual" class="ico-only" title="Visual から生成 (印象的な色 + グレーで、元の絵の色味を保つグラデを作る)" data-icon="dropper"></button><button id="pxGradAdd" class="ico-only" title="現在のグラデを名前付きで新規保存" data-icon="plus"></button></div>
+          <div class="row" style="align-items:stretch"><label>Grad Edit</label><div id="pxGradEditor" style="flex:1"><div id="pxGradBar" title="バー=ストップ追加 / つまみ: Shift+クリック=選択追加・解除 / クリック=色変更 (Shiftで追加時は選択点すべて) / ドラッグ=選択点を移動・バー外(上下)=削除" style="position:relative;cursor:copy"></div><div id="pxGradHandles" style="position:relative;height:13px;margin-top:2px"></div></div><button id="pxGradFromVisual" class="ico-only" title="Visual から生成 (印象的な色 + グレーで、元の絵の色味を保つグラデを作る)" data-icon="dropper"></button><button id="pxGradAdd" class="ico-only" title="現在のグラデを名前付きで新規保存" data-icon="plus"></button></div>
           <div class="row"><label>Hue Shift</label><input type="range" id="pxHue" data-step-fixed min="-1" max="1" step="0.001" value="0"><div class="val" id="pxHueVal">0.00</div></div>
           <div class="row"><label>Posterize</label><input type="range" id="pxPos" min="0" max="16" step="1" value="0"><div class="val" id="pxPosVal">0</div></div>
           <div class="row"><label>Vignette</label><input type="range" id="pxVig" min="0" max="2" step="0.01" value="0"><div class="val" id="pxVigVal">0.00</div></div>
@@ -1582,13 +1602,13 @@ try{ if(localStorage.getItem('vj.restore') !== '0'){ var __o=document.getElement
           <div class="row"><label>Rain</label><input type="range" id="pxRain" min="0" max="1" step="0.01" value="0" title="Rain Screen: ガラスに付いた雨粒で映像を屈折 (4ljXDy)"><div class="val" id="pxRainVal">0.00</div></div>
           <div class="row"><label>Water</label><input type="range" id="pxSketch" min="0" max="1" step="0.01" value="0" title="Water: fBMノイズで画面を水面のように歪ませる (lt33zn)"><div class="val" id="pxSketchVal">0.00</div></div>
           <div class="row"><label>Boltzmann</label><input type="range" id="pxBoltz" min="0" max="1" step="0.01" value="0" title="0=off。値で運動の強弱・速さ。攪拌の向きはランダム"><div class="val" id="pxBoltzVal">0.0</div></div>
-          <div class="row"><label for="pxBoltzObj" class="sub-label">Boltzmann Obj</label><input type="range" id="pxBoltzObj" data-sub-of="pxBoltz" min="0" max="1" step="1" value="1" title="1 = 物体 (透過していない所) だけに掛ける。A BG の色の所には掛けない / 0 = 背景にも掛ける (従来)"><div class="val" id="pxBoltzObjVal">1.00</div></div>
+          <div class="row"><label for="pxBoltzObj" class="sub-label">Boltzmann Obj</label><input type="range" id="pxBoltzObj" data-sub-of="pxBoltz" min="0" max="1" step="1" value="1" title="1 = 物体 (透過していない所) だけに掛ける。Background の色の所には掛けない / 0 = 背景にも掛ける (従来)"><div class="val" id="pxBoltzObjVal">1.00</div></div>
           <div class="row"><label>Relief</label><input type="range" id="pxSdfChrome" min="0" max="1" step="0.01" value="0" title="Relief (旧Chrome Relief): 輝度勾配法線に金属スペキュラ+フレネル。プラスチック/金属のレリーフ"><div class="val" id="pxSdfChromeVal">0.00</div></div>
-          <div class="row"><label for="pxSdfChromeObj" class="sub-label">Relief Obj</label><input type="range" id="pxSdfChromeObj" data-sub-of="pxSdfChrome" min="0" max="1" step="1" value="1" title="1 = 物体だけに掛ける (A BG の色の所には掛けない) / 0 = 背景にも掛ける (従来)"><div class="val" id="pxSdfChromeObjVal">1.00</div></div>
+          <div class="row"><label for="pxSdfChromeObj" class="sub-label">Relief Obj</label><input type="range" id="pxSdfChromeObj" data-sub-of="pxSdfChrome" min="0" max="1" step="1" value="1" title="1 = 物体だけに掛ける (Background の色の所には掛けない) / 0 = 背景にも掛ける (従来)"><div class="val" id="pxSdfChromeObjVal">1.00</div></div>
           <div class="row"><label>Watercolor</label><input type="range" id="pxBleed" min="0" max="1" step="0.01" value="0" title="水彩/インクのにじみ。輪郭が滲んで溶け、エッジに顔料の暗溜まりが出る"><div class="val" id="pxBleedVal">0.00</div></div>
-          <div class="row"><label for="pxBleedObj" class="sub-label">Watercolor Obj</label><input type="range" id="pxBleedObj" data-sub-of="pxBleed" min="0" max="1" step="1" value="1" title="1 = 物体だけに掛ける (A BG の色の所には掛けない) / 0 = 背景にも掛ける (従来)"><div class="val" id="pxBleedObjVal">1.00</div></div>
+          <div class="row"><label for="pxBleedObj" class="sub-label">Watercolor Obj</label><input type="range" id="pxBleedObj" data-sub-of="pxBleed" min="0" max="1" step="1" value="1" title="1 = 物体だけに掛ける (Background の色の所には掛けない) / 0 = 背景にも掛ける (従来)"><div class="val" id="pxBleedObjVal">1.00</div></div>
           <div class="row"><label>Impasto</label><input type="range" id="pxImpasto" min="0" max="1" step="0.01" value="0" title="油絵の厚塗り。絵の具の盛り上がり・筆すじ・艶が乗る(色は保持)"><div class="val" id="pxImpastoVal">0.00</div></div>
-          <div class="row"><label for="pxImpastoObj" class="sub-label">Impasto Obj</label><input type="range" id="pxImpastoObj" data-sub-of="pxImpasto" min="0" max="1" step="1" value="1" title="1 = 物体だけに掛ける (A BG の色の所には掛けない) / 0 = 背景にも掛ける (従来)"><div class="val" id="pxImpastoObjVal">1.00</div></div>
+          <div class="row"><label for="pxImpastoObj" class="sub-label">Impasto Obj</label><input type="range" id="pxImpastoObj" data-sub-of="pxImpasto" min="0" max="1" step="1" value="1" title="1 = 物体だけに掛ける (Background の色の所には掛けない) / 0 = 背景にも掛ける (従来)"><div class="val" id="pxImpastoObjVal">1.00</div></div>
           <div class="row"><label>Chrome</label><input type="range" id="pxChrome" min="0" max="1" step="0.01" value="0" title="液体金属(マットキャップ)。スタジオ照明の映り込みで全体を金属質に。光源はゆっくり回転"><div class="val" id="pxChromeVal">0.00</div></div>
           <div class="row"><label for="pxChromeBump" class="sub-label">Chrome Bump</label><input type="range" id="pxChromeBump" data-sub-of="pxChrome" min="0" max="1" step="0.01" value="0.5" title="起伏の高さ (0.5 = 従来)"><div class="val" id="pxChromeBumpVal">0.50</div></div>
           <div class="row"><label for="pxChromeEdge" class="sub-label">Chrome Edge</label><input type="range" id="pxChromeEdge" data-sub-of="pxChrome" min="0" max="1" step="0.01" value="0.5" title="縁の幅 (0.5 = 従来)"><div class="val" id="pxChromeEdgeVal">0.50</div></div>
@@ -1598,31 +1618,18 @@ try{ if(localStorage.getItem('vj.restore') !== '0'){ var __o=document.getElement
           <div class="row"><label for="pxChromeSharp" class="sub-label">Chrome Sharp</label><input type="range" id="pxChromeSharp" data-sub-of="pxChrome" min="0" max="1" step="0.01" value="0.5" title="グリントの鋭さ (0.5 = 従来)"><div class="val" id="pxChromeSharpVal">0.50</div></div>
           <div class="row"><label for="pxChromeRim" class="sub-label">Chrome Rim</label><input type="range" id="pxChromeRim" data-sub-of="pxChrome" min="0" max="1" step="0.01" value="0.5" title="縁の青い光の強さ (0.5 = 従来)"><div class="val" id="pxChromeRimVal">0.50</div></div>
           <div class="row"><label for="pxChromeLight" class="sub-label">Chrome Light</label><input type="range" id="pxChromeLight" data-sub-of="pxChrome" min="0" max="1" step="0.01" value="0.5" title="光源が回る速さ (0 = 止める / 0.5 = 従来)"><div class="val" id="pxChromeLightVal">0.50</div></div>
-          <div class="row"><label for="pxChromeObj" class="sub-label">Chrome Obj</label><input type="range" id="pxChromeObj" data-sub-of="pxChrome" min="0" max="1" step="1" value="1" title="1 = 物体だけに掛ける (A BG の色の所には掛けない) / 0 = 背景にも掛ける (従来)"><div class="val" id="pxChromeObjVal">1.00</div></div>
+          <div class="row"><label for="pxChromeObj" class="sub-label">Chrome Obj</label><input type="range" id="pxChromeObj" data-sub-of="pxChrome" min="0" max="1" step="1" value="1" title="1 = 物体だけに掛ける (Background の色の所には掛けない) / 0 = 背景にも掛ける (従来)"><div class="val" id="pxChromeObjVal">1.00</div></div>
           <div class="row"><label for="pxGloss">Gloss</label><input type="range" id="pxGloss" min="0" max="1" step="0.01" value="0" title="光沢: 輝度の起伏に濡れたクリアコートをかける。元の色は残し、濡れ色 + ハイライト + 映り込みの帯を足す"><div class="val" id="pxGlossVal">0.00</div></div>
           <div class="row"><label for="pxGlossBump" class="sub-label">Gloss Bump</label><input type="range" id="pxGlossBump" data-sub-of="pxGloss" min="0" max="1" step="0.01" value="0.5" title="起伏の高さとなだらかさ"><div class="val" id="pxGlossBumpVal">0.50</div></div>
           <div class="row"><label for="pxGlossSharp" class="sub-label">Gloss Sharp</label><input type="range" id="pxGlossSharp" data-sub-of="pxGloss" min="0" max="1" step="0.01" value="0.6" title="ハイライトの鋭さ (高い = 小さく鋭い点)"><div class="val" id="pxGlossSharpVal">0.60</div></div>
           <div class="row"><label for="pxGlossShine" class="sub-label">Gloss Shine</label><input type="range" id="pxGlossShine" data-sub-of="pxGloss" min="0" max="1" step="0.01" value="0.6" title="ハイライトと映り込みの強さ"><div class="val" id="pxGlossShineVal">0.60</div></div>
           <div class="row"><label for="pxGlossWet" class="sub-label">Gloss Wet</label><input type="range" id="pxGlossWet" data-sub-of="pxGloss" min="0" max="1" step="0.01" value="0.4" title="濡れ色の深さ (色を少し深く・鮮やかに)"><div class="val" id="pxGlossWetVal">0.40</div></div>
           <div class="row"><label for="pxGlossLight" class="sub-label">Gloss Light</label><input type="range" id="pxGlossLight" data-sub-of="pxGloss" min="0" max="1" step="0.01" value="0.3" title="光源が回る速さ (0 = 止める)"><div class="val" id="pxGlossLightVal">0.30</div></div>
-          <div class="row"><label for="pxGlossObj" class="sub-label">Gloss Obj</label><input type="range" id="pxGlossObj" data-sub-of="pxGloss" min="0" max="1" step="1" value="1" title="1 = 物体だけに掛ける (A BG の色の所には掛けない) / 0 = 背景にも掛ける (従来)"><div class="val" id="pxGlossObjVal">1.00</div></div>
+          <div class="row"><label for="pxGlossObj" class="sub-label">Gloss Obj</label><input type="range" id="pxGlossObj" data-sub-of="pxGloss" min="0" max="1" step="1" value="1" title="1 = 物体だけに掛ける (Background の色の所には掛けない) / 0 = 背景にも掛ける (従来)"><div class="val" id="pxGlossObjVal">1.00</div></div>
         </div>
         <div class="section">
           <h3>3D <span class="default-actions"><button class="saveDefBtn" data-kind="post:fx3d" title="3Dの現在値を既定値として保存">Save</button><button class="resetDefBtn" data-kind="post:fx3d" title="保存した3Dの既定値へ戻す (保存が無ければ初期値)">Reset</button></span></h3>
-          <h4 class="sub-label" style="margin:10px 0 4px">Height</h4>
-          <div class="row"><label for="pxFx3dExtrude">Extrude</label><input type="range" id="pxFx3dExtrude" min="0" max="1" step="0.01" value="0" title="Extrude: 画面の絵を形に沿って厚みのある立体に押し出し、カメラを少し傾けて見せる。形 = 背景が透過のフレーム (3D Target = Object で深度を出す Visual など) は透けていない所、それ以外は地 (画面の縁の色) と違う所。地は押し出しの奥に床として残る。値=厚み・傾き (0=元画像→1=全開)"><div class="val" id="pxFx3dExtrudeVal">0.00</div></div>
-          <div class="row"><label for="pxFx3dExtrudeMode" class="sub-label">Extrude Mode</label>
-            <select id="pxFx3dExtrudeMode" data-sub-of="pxFx3dExtrude" data-norand="1" style="flex:1" title="Flat = 形を一律の厚みで押し出す / Depth = 表示中のシェーダ・Code の深度 (3D Depth と同じもの) に応じた高さで押し出す (深度が無いときは形の濃さ)。Depth は手前ほど高い地形になり、Depth の値が高さの最大。Rock = 表示中のシェーダの SDF (S035 Flowing Metal) をそのまま閉じたポリゴンの岩にして、縦軸まわりに回るカメラで横・裏まで見せる。S091 SigInt Bands は 16 本の帯を厚みのある板 (厚み = Extrude Depth、前の面は波形で凹凸) にして並べる。どちらでもないシェーダは、映っている形の太さに応じた厚みで前後にふくらむ塊 (太い所ほど厚い。厚み = Extrude Depth) にする">
-              <option value="flat">Flat</option><option value="depth">Depth</option><option value="rock">Rock</option>
-            </select>
-          </div>
-          <div class="row"><label for="pxFx3dExtrudeDepth" class="sub-label">Extrude Depth</label><input type="range" id="pxFx3dExtrudeDepth" data-sub-of="pxFx3dExtrude" min="0" max="1" step="0.01" value="0.5" title="押し出しの厚み"><div class="val" id="pxFx3dExtrudeDepthVal">0.50</div></div>
-          <div class="row"><label for="pxFx3dExtrudeTilt" class="sub-label">Extrude Tilt</label><input type="range" id="pxFx3dExtrudeTilt" data-sub-of="pxFx3dExtrude" min="0" max="1" step="0.01" value="0.5" title="カメラの傾き (1 = 約 43°)"><div class="val" id="pxFx3dExtrudeTiltVal">0.50</div></div>
-          <div class="row"><label for="pxFx3dExtrudeSpin" class="sub-label">Extrude Spin</label><input type="range" id="pxFx3dExtrudeSpin" data-sub-of="pxFx3dExtrude" min="0" max="1" step="0.01" value="0.3" title="カメラが左右に振れる速さ。beat = 拍ごとに進む / drone = 連続。0 = 止まったまま斜めから"><div class="val" id="pxFx3dExtrudeSpinVal">0.30</div></div>
-          <div class="row"><label for="pxFx3dExtrudeShade" class="sub-label">Extrude Shade</label><input type="range" id="pxFx3dExtrudeShade" data-sub-of="pxFx3dExtrude" min="0" max="1" step="0.01" value="0.5" title="側面の暗さ (陰影)。0 = 縁の色のまま"><div class="val" id="pxFx3dExtrudeShadeVal">0.50</div></div>
-          <div class="row"><label for="pxFx3dExtrudeTwist" class="sub-label">Extrude Twist</label><input type="range" id="pxFx3dExtrudeTwist" data-sub-of="pxFx3dExtrude" min="-1" max="1" step="0.01" value="0" title="ひねり: 奥へ行くほど断面を画面の中心まわりに回す (らせん状の押し出し)。±1 = 厚み全体で ±90°。0 = まっすぐ"><div class="val" id="pxFx3dExtrudeTwistVal">0.00</div></div>
-          <div class="row"><label for="pxFx3dExtrudeRound" class="sub-label">Extrude Round</label><input type="range" id="pxFx3dExtrudeRound" data-sub-of="pxFx3dExtrude" min="0" max="1" step="0.01" value="0" title="角丸: 前面と側面の境 (形の縁) を丸める。1 = 1080p で半径 24px。Mode = Flat のとき"><div class="val" id="pxFx3dExtrudeRoundVal">0.00</div></div>
-          <h4 class="sub-label" style="margin:10px 0 4px">Partition</h4>
+          <h4 class="sub-label" style="margin:10px 0 4px">Sheet</h4>
           <div class="row"><label for="pxFx3dSlicer">Slicer</label><input type="range" id="pxFx3dSlicer" min="0" max="1" step="0.01" value="0" title="Slicer: 画面を多角形の断片に砕いて 3D 空間に散らす (Code の Slicer を画面素材で描く)。値=砕け方 (0=元画像→1=全開)。後段の Layers / Needle / Origami / Drape はこの結果ごと処理する"><div class="val" id="pxFx3dSlicerVal">0.00</div></div>
           <div class="row"><label for="pxFx3dSlicerPieces" class="sub-label">Slicer Pieces</label><input type="range" id="pxFx3dSlicerPieces" data-sub-of="pxFx3dSlicer" min="20" max="400" step="5" value="150" title="断片の数"><div class="val" id="pxFx3dSlicerPiecesVal">150</div></div>
           <div class="row"><label for="pxFx3dPhoto">Photos</label><input type="range" id="pxFx3dPhoto" min="0" max="1" step="0.01" value="0" title="Photos: 画面をランダムな矩形に切り抜き、3D 空間に浮かせる (Code の PhotoPlane を画面素材で描く)。値=展開量 (0=元画像→1=全開)。後段の Needle / Origami / Drape はこの結果ごと折る"><div class="val" id="pxFx3dPhotoVal">0.00</div></div>
@@ -1637,16 +1644,6 @@ try{ if(localStorage.getItem('vj.restore') !== '0'){ var __o=document.getElement
           <div class="row"><label for="pxFx3dLayerCount" class="sub-label">Layers Count</label><input type="range" id="pxFx3dLayerCount" data-sub-of="pxFx3dLayer" min="1" max="40" step="1" value="12" title="重ねる板の枚数"><div class="val" id="pxFx3dLayerCountVal">12</div></div>
           <div class="row"><label for="pxFx3dLayerSize" class="sub-label">Layers Size</label><input type="range" id="pxFx3dLayerSize" data-sub-of="pxFx3dLayer" min="20" max="300" step="0.01" value="100" title="板の大きさ (%)"><div class="val" id="pxFx3dLayerSizeVal">100%</div></div>
           <div class="row"><label for="pxFx3dLayerEdge" class="sub-label">Layers Edge</label><input type="range" id="pxFx3dLayerEdge" data-sub-of="pxFx3dLayer" min="0" max="1" step="0.01" value="0" title="板の縁の線の太さ。0 = 線なし"><div class="val" id="pxFx3dLayerEdgeVal">0.00</div></div>
-          <div class="row"><label for="pxFx3dCubes">Box</label><input type="range" id="pxFx3dCubes" min="0" max="1" step="0.01" value="0" title="Box: 画面全体を 1 個の直方体にし、拍ごとに縦か横へ 90° 転がる。6 面すべてに画面の絵を貼るので、転がり終わると正立した同じ絵に戻る"><div class="val" id="pxFx3dCubesVal">0.00</div></div>
-          <div class="row"><label for="pxFx3dCubesCount" class="sub-label">Box Count</label><input type="range" id="pxFx3dCubesCount" data-sub-of="pxFx3dCubes" min="1" max="12" step="1" value="1" title="箱の数 (横に並べる数。縦は縦横比で決まる。1 = 従来の画面全体で 1 個)"><div class="val" id="pxFx3dCubesCountVal">1</div></div>
-          <div class="row"><label for="pxFx3dCubesSpeed" class="sub-label">Box Speed</label><input type="range" id="pxFx3dCubesSpeed" data-sub-of="pxFx3dCubes" min="0" max="1" step="0.01" value="0.5" title="転がる速さ (0 = 止まる / 0.5 = 従来 / 1 = 2 倍)"><div class="val" id="pxFx3dCubesSpeedVal">0.50</div></div>
-          <div class="row"><label for="pxFx3dCubesAxis" class="sub-label">Box Axis</label><input type="range" id="pxFx3dCubesAxis" data-sub-of="pxFx3dCubes" min="0" max="1" step="0.01" value="0.5" title="転がる向き (0 = 横へだけ / 0.5 = 従来 (縦横半々) / 1 = 縦へだけ)"><div class="val" id="pxFx3dCubesAxisVal">0.50</div></div>
-          <div class="row"><label for="pxFx3dCubesDepth" class="sub-label">Box Depth</label><input type="range" id="pxFx3dCubesDepth" data-sub-of="pxFx3dCubes" min="0" max="1" step="0.01" value="0.5" title="箱の厚み (0.5 = 従来 / 0 = 1/4 / 1 = 4 倍)"><div class="val" id="pxFx3dCubesDepthVal">0.50</div></div>
-          <div class="row"><label for="pxFx3dCubesShrink" class="sub-label">Box Shrink</label><input type="range" id="pxFx3dCubesShrink" data-sub-of="pxFx3dCubes" min="0" max="1" step="0.01" value="0.5" title="転がる間の縮み (0 = 縮まない / 0.5 = 従来 / 1 = 2 倍)"><div class="val" id="pxFx3dCubesShrinkVal">0.50</div></div>
-          <div class="row"><label for="pxFx3dCubesPush" class="sub-label">Box Push</label><input type="range" id="pxFx3dCubesPush" data-sub-of="pxFx3dCubes" min="0" max="1" step="0.01" value="0.5" title="転がる間とヒットで手前へ出る量 (0 = 出ない / 0.5 = 従来 / 1 = 2 倍)"><div class="val" id="pxFx3dCubesPushVal">0.50</div></div>
-          <div class="row"><label for="pxFx3dCubesEase" class="sub-label">Box Ease</label><input type="range" id="pxFx3dCubesEase" data-sub-of="pxFx3dCubes" min="0" max="1" step="0.01" value="0.5" title="転がる時間 (0 = すばやく / 0.5 = 従来 / 1 = 拍いっぱい)"><div class="val" id="pxFx3dCubesEaseVal">0.50</div></div>
-          <div class="row"><label for="pxFx3dCubesGap" class="sub-label">Box Gap</label><input type="range" id="pxFx3dCubesGap" data-sub-of="pxFx3dCubes" min="0" max="1" step="0.01" value="0" title="箱どうしのすき間 (0 = 従来)。箱が 2 個以上のとき効く"><div class="val" id="pxFx3dCubesGapVal">0.00</div></div>
-          <div class="row"><label for="pxFx3dCubesMirror" class="sub-label">Box Mirror</label><input type="range" id="pxFx3dCubesMirror" data-sub-of="pxFx3dCubes" min="0" max="1" step="1" value="0" title="隣の面を反転して貼る (1 = 左右の面は左右反転、上下の面は上下反転。面の境目で絵がつながる)"><div class="val" id="pxFx3dCubesMirrorVal">0</div></div>
           <div class="row"><label for="pxFx3dBlinds">Blinds</label><input type="range" id="pxFx3dBlinds" min="0" max="1" step="0.01" value="0" title="Blinds: 画面を横長の帯に割り、ブラインドのように回転・らせん状にねじれる。値=回転の振れ幅・カメラ (0=元画像→1=全開)"><div class="val" id="pxFx3dBlindsVal">0.00</div></div>
           <div class="row"><label for="pxFx3dBlindsCount" class="sub-label">Blinds Count</label><input type="range" id="pxFx3dBlindsCount" data-sub-of="pxFx3dBlinds" min="2" max="48" step="1" value="14" title="帯の本数"><div class="val" id="pxFx3dBlindsCountVal">14</div></div>
           <div class="row"><label for="pxFx3dBlindsTwist" class="sub-label">Blinds Twist</label><input type="range" id="pxFx3dBlindsTwist" data-sub-of="pxFx3dBlinds" min="0" max="1" step="0.01" value="0.5" title="回転が帯の長さ方向へ遅れる量 (0=板のまま回る→1=らせん)"><div class="val" id="pxFx3dBlindsTwistVal">0.50</div></div>
@@ -1663,39 +1660,18 @@ try{ if(localStorage.getItem('vj.restore') !== '0'){ var __o=document.getElement
           <div class="row"><label for="pxFx3dDioramaPan" class="sub-label">Diorama Pan</label><input type="range" id="pxFx3dDioramaPan" data-sub-of="pxFx3dDiorama" min="-1" max="1" step="0.01" value="0" title="カメラの左右の向き (振りの中心)"><div class="val" id="pxFx3dDioramaPanVal">0.00</div></div>
           <div class="row"><label for="pxFx3dDioramaTilt" class="sub-label">Diorama Tilt</label><input type="range" id="pxFx3dDioramaTilt" data-sub-of="pxFx3dDiorama" min="-1" max="1" step="0.01" value="0" title="カメラの上下の向き (振りの中心)"><div class="val" id="pxFx3dDioramaTiltVal">0.00</div></div>
           <div class="row"><label for="pxFx3dDioramaZoom" class="sub-label">Diorama Zoom</label><input type="range" id="pxFx3dDioramaZoom" data-sub-of="pxFx3dDiorama" min="-1" max="1" step="0.01" value="0" title="カメラの寄り (+) と引き (-)"><div class="val" id="pxFx3dDioramaZoomVal">0.00</div></div>
-          <div class="row"><label for="pxFx3dPoints">Points</label><input type="range" id="pxFx3dPoints" min="0" max="1" step="0.01" value="0" title="Points: 画面を点群にして、明るさを奥行きに取り、音で散らす。値=奥行き・散り・カメラ (0=元画像→1=全開)"><div class="val" id="pxFx3dPointsVal">0.00</div></div>
-          <div class="row"><label for="pxFx3dPointsDensity" class="sub-label">Points Density</label><input type="range" id="pxFx3dPointsDensity" data-sub-of="pxFx3dPoints" min="60" max="1200" step="10" value="400" title="横の点の数 (多いほど細かく重い)"><div class="val" id="pxFx3dPointsDensityVal">400</div></div>
-          <h4 class="sub-label" style="margin:10px 0 4px">Relief</h4>
-          <div class="row"><label>Needle</label><input type="range" id="pxOrigami" min="0" max="1" step="0.01" value="0" title="三角錐主峰が拍頭のEase Outで大きく変形し、重なった裾野だけが峰間のブリッジを形成。Droneでは緩やかに成長し、元映像を内部反射へ使用"><div class="val" id="pxOrigamiVal">0.00</div></div>
-          <div class="row"><label for="pxNeedleScatter" class="sub-label">Needle Scatter</label><input type="range" id="pxNeedleScatter" data-sub-of="pxOrigami" min="0" max="1" step="0.01" value="0.6" title="針の散らばり: 0 = 格子に近い等間隔 → 1 = 位置の揺れが大きく、密な群れと空き地ができる"><div class="val" id="pxNeedleScatterVal">0.60</div></div>
-          <div class="row"><label for="pxNeedleThick" class="sub-label">Needle Thick</label><input type="range" id="pxNeedleThick" data-sub-of="pxOrigami" min="-1" max="1" step="0.01" value="0" title="針の太さ (底面の大きさ): 0 = 従来 → マイナスで細かく (針の数が増える)・プラスで太く。長さは変わらない"><div class="val" id="pxNeedleThickVal">0.00</div></div>
-          <div class="row"><label for="pxNeedleLen" class="sub-label">Needle Length</label><input type="range" id="pxNeedleLen" data-sub-of="pxOrigami" min="-1" max="1" step="0.01" value="0" title="針の長さ (高さ): 0 = 従来 → マイナスで短く (最短で半分)・プラスで長く (最長で 2 倍)"><div class="val" id="pxNeedleLenVal">0.00</div></div>
-          <div class="row"><label for="pxNeedleSides" class="sub-label">Needle Sides</label><input type="range" id="pxNeedleSides" data-sub-of="pxOrigami" min="3" max="5" step="1" value="5" title="針の底の最大辺数: 5 = 従来 (面を覆う針は三角形と四角形、ほかの針は三〜五角形) → 3 = 三角錐だけ"><div class="val" id="pxNeedleSidesVal">5</div></div>
-          <div class="row"><label for="pxNeedleShade" class="sub-label">Needle Shade</label><input type="range" id="pxNeedleShade" data-sub-of="pxOrigami" min="0" max="1" step="0.01" value="0.4" title="針の面ごとの明暗と白い光りの強さ: 0 = 面の明暗なし → 1 = くっきり (従来)"><div class="val" id="pxNeedleShadeVal">0.40</div></div>
-          <div class="row"><label for="pxNeedleBevel" class="sub-label">Needle Bevel</label><input type="range" id="pxNeedleBevel" data-sub-of="pxOrigami" min="0" max="1" step="0.01" value="0" title="針の角 (稜線) の面取り: 0 = なし (従来) → 上げると稜線の両脇に細い面が増え、角が鈍くなる"><div class="val" id="pxNeedleBevelVal">0.00</div></div>
-          <div class="row"><label for="pxNeedleBevelWidth" class="sub-label">Bevel Width</label><input type="range" id="pxNeedleBevelWidth" data-sub-of="pxOrigami" min="0" max="1" step="0.01" value="0.5" title="細い面の幅 (0 = 糸のように細い / 0.5 = 既定 / 1 = 面の半分ほどまで広い)。Needle Bevel が 0 のときは効かない"><div class="val" id="pxNeedleBevelWidthVal">0.50</div></div>
-          <div class="row"><label for="pxNeedleBevelDepth" class="sub-label">Bevel Depth</label><input type="range" id="pxNeedleBevelDepth" data-sub-of="pxOrigami" min="0" max="1" step="0.01" value="0.5" title="稜線を下げる量 = 細い面の傾き (0 = 下げない = 面は増えるが平らなまま / 0.5 = 既定 / 1 = 深く削る)。Needle Bevel が 0 のときは効かない"><div class="val" id="pxNeedleBevelDepthVal">0.50</div></div>
-          <h4 class="sub-label" style="margin:10px 0 4px">Shape</h4>
-          <div class="row"><label for="pxFx3dTunnel">Tunnel</label><input type="range" id="pxFx3dTunnel" min="0" max="1" step="0.01" value="0" title="Tunnel (Wax Tunnel): 画面をキャンバスの縦横比の長方形の筒に丸め、うねる道に沿ってねじれて脈打つ凸凹の通路にして奥へ進む。映像は内壁にタイル状に流れる。値 = 0 で元の画面 → 1 で奥まで続く通路"><div class="val" id="pxFx3dTunnelVal">0.00</div></div>
-          <div class="row"><label for="pxFx3dTunnelSpeed" class="sub-label">Tunnel Speed</label><input type="range" id="pxFx3dTunnelSpeed" data-sub-of="pxFx3dTunnel" min="0" max="1" step="0.01" value="0.5" title="奥へ進む速さ (0 = 止まる / 1 = 2 倍)"><div class="val" id="pxFx3dTunnelSpeedVal">0.50</div></div>
-          <div class="row"><label for="pxFx3dTunnelRadius" class="sub-label">Tunnel Radius</label><input type="range" id="pxFx3dTunnelRadius" data-sub-of="pxFx3dTunnel" min="0" max="1" step="0.01" value="0.5" title="通路の太さ"><div class="val" id="pxFx3dTunnelRadiusVal">0.50</div></div>
-          <div class="row"><label for="pxFx3dTunnelTwist" class="sub-label">Tunnel Twist</label><input type="range" id="pxFx3dTunnelTwist" data-sub-of="pxFx3dTunnel" min="0" max="1" step="0.01" value="0.6" title="奥へ行くほど断面が回る量 (0.5 = なし、0 / 1 で逆向き)"><div class="val" id="pxFx3dTunnelTwistVal">0.60</div></div>
-          <div class="row"><label for="pxFx3dTunnelCurve" class="sub-label">Tunnel Curve</label><input type="range" id="pxFx3dTunnelCurve" data-sub-of="pxFx3dTunnel" min="0" max="1" step="0.01" value="0.5" title="道のうねり (0 = まっすぐ)"><div class="val" id="pxFx3dTunnelCurveVal">0.50</div></div>
-          <div class="row"><label for="pxFx3dTunnelBump" class="sub-label">Tunnel Bump</label><input type="range" id="pxFx3dTunnelBump" data-sub-of="pxFx3dTunnel" min="0" max="1" step="0.01" value="0.4" title="壁の凸凹"><div class="val" id="pxFx3dTunnelBumpVal">0.40</div></div>
-          <div class="row"><label for="pxFx3dTunnelPulse" class="sub-label">Tunnel Pulse</label><input type="range" id="pxFx3dTunnelPulse" data-sub-of="pxFx3dTunnel" min="0" max="1" step="0.01" value="0.4" title="通路の脈打ち (太さが奥へ波打つ)"><div class="val" id="pxFx3dTunnelPulseVal">0.40</div></div>
-          <div class="row"><label for="pxFx3dTunnelTile" class="sub-label">Tunnel Tile</label><input type="range" id="pxFx3dTunnelTile" data-sub-of="pxFx3dTunnel" min="0" max="1" step="0.01" value="0.4" title="映像を周りに貼る枚数 (0 = 1 枚 / 1 = 6 枚)"><div class="val" id="pxFx3dTunnelTileVal">0.40</div></div>
-          <div class="row"><label for="pxFx3dTunnelRound" class="sub-label">Tunnel Round</label><input type="range" id="pxFx3dTunnelRound" data-sub-of="pxFx3dTunnel" min="0" max="1" step="0.01" value="0" title="断面の形 (0 = キャンバスの縦横比の長方形 / 1 = 楕円)"><div class="val" id="pxFx3dTunnelRoundVal">0.00</div></div>
-          <div class="row"><label for="pxFx3dTunnelSpin" class="sub-label">Tunnel Spin</label><input type="range" id="pxFx3dTunnelSpin" data-sub-of="pxFx3dTunnel" min="0" max="1" step="0.01" value="0.5" title="断面ごと回る速さ (0.5 = 止まる、0 / 1 で逆向き)"><div class="val" id="pxFx3dTunnelSpinVal">0.50</div></div>
-          <div class="row"><label for="pxFx3dTunnelFlip" class="sub-label">Tunnel Flip</label><input type="range" id="pxFx3dTunnelFlip" data-sub-of="pxFx3dTunnel" min="0" max="1" step="0.01" value="0.5" title="回転の向きの変わりやすさ (0 = ずっと同じ向き / 1 = よく反転。Twist のねじれも Spin の回転も)"><div class="val" id="pxFx3dTunnelFlipVal">0.50</div></div>
-          <div class="row"><label for="pxFx3dTunnelBendX" class="sub-label">Tunnel Bend X</label><input type="range" id="pxFx3dTunnelBendX" data-sub-of="pxFx3dTunnel" min="-1" max="1" step="0.01" value="0" title="通路を左右へ曲げる (0 = まっすぐ / − で左 / + で右)"><div class="val" id="pxFx3dTunnelBendXVal">0.00</div></div>
-          <div class="row"><label for="pxFx3dTunnelBendY" class="sub-label">Tunnel Bend Y</label><input type="range" id="pxFx3dTunnelBendY" data-sub-of="pxFx3dTunnel" min="-1" max="1" step="0.01" value="0" title="通路を上下へ曲げる (0 = まっすぐ / − で下 / + で上)"><div class="val" id="pxFx3dTunnelBendYVal">0.00</div></div>
-          <div class="row"><label for="pxFx3dTunnelFog" class="sub-label">Tunnel Fog</label><input type="range" id="pxFx3dTunnelFog" data-sub-of="pxFx3dTunnel" min="0" max="1" step="0.01" value="0.4" title="奥の暗さ"><div class="val" id="pxFx3dTunnelFogVal">0.40</div></div>
-          <div class="row"><label for="pxFx3dTunnelShine" class="sub-label">Tunnel Shine</label><input type="range" id="pxFx3dTunnelShine" data-sub-of="pxFx3dTunnel" min="0" max="1" step="0.01" value="0.5" title="蝋のような照り"><div class="val" id="pxFx3dTunnelShineVal">0.50</div></div>
-          <div class="row"><label for="pxFx3dTunnelEdge" class="sub-label">Tunnel Edge</label><input type="range" id="pxFx3dTunnelEdge" data-sub-of="pxFx3dTunnel" min="0" max="1" step="1" value="0" title="通路の模様: 0 = 映像をタイル状に貼る / 1 = 画面の端のピクセルを奥へ伸ばす"><div class="val" id="pxFx3dTunnelEdgeVal">0</div></div>
-          <div class="row"><label for="pxFx3dTunnelTilt" class="sub-label">Tunnel Tilt</label><input type="range" id="pxFx3dTunnelTilt" data-sub-of="pxFx3dTunnel" min="-1" max="1" step="0.01" value="0" title="カメラを上下に傾ける (0 = 正面 / − で見下ろす / + で見上げる)"><div class="val" id="pxFx3dTunnelTiltVal">0.00</div></div>
-          <div class="row"><label for="pxFx3dTunnelPan" class="sub-label">Tunnel Pan</label><input type="range" id="pxFx3dTunnelPan" data-sub-of="pxFx3dTunnel" min="-1" max="1" step="0.01" value="0" title="カメラを左右に振る (0 = 正面 / − で左 / + で右)"><div class="val" id="pxFx3dTunnelPanVal">0.00</div></div>
-          <div class="row"><label for="pxFx3dGlobe">Globe</label><input type="range" id="pxFx3dGlobe" min="0" max="1" step="0.01" value="0" title="Globe: 画面が筒から球に巻き上がって回る。値=巻き具合 (前半=筒、後半=球)。Detail を下げるとミラーボール"><div class="val" id="pxFx3dGlobeVal">0.00</div></div>
-          <div class="row"><label for="pxFx3dGlobeDetail" class="sub-label">Globe Detail</label><input type="range" id="pxFx3dGlobeDetail" data-sub-of="pxFx3dGlobe" min="6" max="96" step="1" value="64" title="縦の分割数 (小さいほど面が角張る)"><div class="val" id="pxFx3dGlobeDetailVal">64</div></div>
+          <div class="row"><label>Uzumaki</label><input type="range" id="pxUzumaki" min="0" max="1" step="0.01" value="0" title="Uzumaki: 画面をカードの束として3D空間で対数螺旋状にファン展開。値=展開量 (0=元画像→1=全開の渦)。カードは面と面が平行のまま一枚ごとに浮かび、渦は徐々に逆回転、カメラが渦の周りを公転。Needle/Origami/Drape と重ねがけすると折った紙だけがカードに乗って渦巻く。背景は 3D BG"><div class="val" id="pxUzumakiVal">0.00</div></div>
+          <div class="row"><label for="pxUzumakiCards" class="sub-label">Uzumaki Cards</label><input type="range" id="pxUzumakiCards" data-sub-of="pxUzumaki" min="0" max="1" step="0.01" value="0.5" title="カードの枚数 (0 = 4 枚 / 0.5 = 24 枚 = 従来 / 1 = 44 枚)"><div class="val" id="pxUzumakiCardsVal">0.50</div></div>
+          <div class="row"><label for="pxUzumakiTwist" class="sub-label">Uzumaki Twist</label><input type="range" id="pxUzumakiTwist" data-sub-of="pxUzumaki" min="0" max="1" step="0.01" value="0.5" title="渦の巻き数 (0 = 回さず重ねる / 0.5 = 従来)"><div class="val" id="pxUzumakiTwistVal">0.50</div></div>
+          <div class="row"><label for="pxUzumakiSpread" class="sub-label">Uzumaki Spread</label><input type="range" id="pxUzumakiSpread" data-sub-of="pxUzumaki" min="0" max="1" step="0.01" value="0.5" title="カードが外へ広がる半径 (0.5 = 従来)"><div class="val" id="pxUzumakiSpreadVal">0.50</div></div>
+          <div class="row"><label for="pxUzumakiDepth" class="sub-label">Uzumaki Depth</label><input type="range" id="pxUzumakiDepth" data-sub-of="pxUzumaki" min="0" max="1" step="0.01" value="0.5" title="カードの奥行きの間隔 (0 = 平ら / 0.5 = 従来)"><div class="val" id="pxUzumakiDepthVal">0.50</div></div>
+          <div class="row"><label for="pxUzumakiSag" class="sub-label">Uzumaki Sag</label><input type="range" id="pxUzumakiSag" data-sub-of="pxUzumaki" min="-1" max="1" step="0.01" value="0" title="カードの片側が 1 段下る (0 = 平ら = 従来 / ±1 = 下のカードに届く)。マイナス = 根元で丸く下りて、残りは下のカードに水平に重なる (⤴ の形。根元が段差) / プラス = 水平に進んで、先だけ丸く落ちる。曲がる区間の長さは Sag Curve"><div class="val" id="pxUzumakiSagVal">0.00</div></div>
+          <div class="row"><label for="pxUzumakiSagCurve" class="sub-label">Sag Curve</label><input type="range" id="pxUzumakiSagCurve" data-sub-of="pxUzumaki" min="0" max="1" step="0.01" value="0.3" title="Sag で曲がる区間の長さ (カードの幅に対する割合)。小さいほど端だけがきつく丸まり、1 でカード全体が 1 本の弧になる。Uzumaki Sag が 0 のときは効かない"><div class="val" id="pxUzumakiSagCurveVal">0.30</div></div>
+          <div class="row"><label for="pxUzumakiShrink" class="sub-label">Uzumaki Shrink</label><input type="range" id="pxUzumakiShrink" data-sub-of="pxUzumaki" min="0" max="1" step="0.01" value="0.5" title="奥のカードほど小さくなる度合い (0 = 同じ大きさ / 0.5 = 従来)"><div class="val" id="pxUzumakiShrinkVal">0.50</div></div>
+          <div class="row"><label for="pxUzumakiCard" class="sub-label">Uzumaki Card</label><input type="range" id="pxUzumakiCard" data-sub-of="pxUzumaki" min="0" max="1" step="0.01" value="0.5" title="カード 1 枚の縮み具合 (0 = 縮まない / 0.5 = 従来)"><div class="val" id="pxUzumakiCardVal">0.50</div></div>
+          <div class="row"><label for="pxUzumakiSpin" class="sub-label">Uzumaki Spin</label><input type="range" id="pxUzumakiSpin" data-sub-of="pxUzumaki" min="0" max="1" step="0.01" value="0.5" title="渦全体が回る量 (0 = 止める / 0.5 = 従来)"><div class="val" id="pxUzumakiSpinVal">0.50</div></div>
+          <div class="row"><label for="pxUzumakiCam" class="sub-label">Uzumaki Cam</label><input type="range" id="pxUzumakiCam" data-sub-of="pxUzumaki" min="0" max="1" step="0.01" value="0.5" title="カメラが回り込む動き (0 = 正面で固定 / 0.5 = 従来)"><div class="val" id="pxUzumakiCamVal">0.50</div></div>
+          <h4 class="sub-label" style="margin:10px 0 4px">Curved</h4>
           <div class="row"><label>Origami</label><input type="range" id="pxKaiser" min="0" max="1" step="0.01" value="0" title="Origami: 一枚のキャンバスを実際の折り紙のように層ごと折りたたむ(ベクター折り)。周期で平面へ戻り再抽選。高パラメータで引き"><div class="val" id="pxKaiserVal">0.00</div></div>
           <div class="row"><label for="pxKaiserFolds" class="sub-label">Origami Folds</label><input type="range" id="pxKaiserFolds" data-sub-of="pxKaiser" min="0" max="1" step="0.01" value="1" title="折り数 (0 = 1 本 / 1 = 14 本 = 従来)"><div class="val" id="pxKaiserFoldsVal">1.00</div></div>
           <div class="row"><label for="pxKaiserSpeed" class="sub-label">Origami Speed</label><input type="range" id="pxKaiserSpeed" data-sub-of="pxKaiser" min="0" max="1" step="0.01" value="0.5" title="開いたり閉じたりする速さ (0 = 止まる / 0.5 = 従来)"><div class="val" id="pxKaiserSpeedVal">0.50</div></div>
@@ -1732,6 +1708,40 @@ try{ if(localStorage.getItem('vj.restore') !== '0'){ var __o=document.getElement
           <div class="row"><label for="pxFx3dRollTightVar" class="sub-label">Curl Tight Var</label><input type="range" id="pxFx3dRollTightVar" data-sub-of="pxFx3dRoll" min="0" max="1" step="0.01" value="0" title="周期ごとに何重に巻くかをランダムに揺らす (Scroll)"><div class="val" id="pxFx3dRollTightVarVal">0.00</div></div>
           <div class="row"><label for="pxFx3dRollTwistVar" class="sub-label">Curl Twist Var</label><input type="range" id="pxFx3dRollTwistVar" data-sub-of="pxFx3dRoll" min="0" max="1" step="0.01" value="0" title="周期ごとにひねりの強さを揺らし、ときどき向きを反転する (Scroll)"><div class="val" id="pxFx3dRollTwistVarVal">0.00</div></div>
           <div class="row"><label for="pxFx3dRollRadiusVar" class="sub-label">Curl Radius Var</label><input type="range" id="pxFx3dRollRadiusVar" data-sub-of="pxFx3dRoll" min="0" max="1" step="0.01" value="0" title="周期ごとに巻物の太さをランダムに揺らす (Scroll)"><div class="val" id="pxFx3dRollRadiusVarVal">0.00</div></div>
+          <div class="row"><label for="pxFx3dWave">Wave</label><input type="range" id="pxFx3dWave" min="0" max="1" step="0.01" value="0" title="旗のように紙を波打たせる。折り系と同じ紙に重なる"><div class="val" id="pxFx3dWaveVal">0.00</div></div>
+          <div class="row"><label for="pxFx3dWaveSpeed" class="sub-label">Wave Speed</label><input type="range" id="pxFx3dWaveSpeed" data-sub-of="pxFx3dWave" min="0" max="1" step="0.01" value="0.5" title="波が進む速さ (0 = 停止。速さを変えても位相は連続)"><div class="val" id="pxFx3dWaveSpeedVal">0.50</div></div>
+          <div class="row"><label for="pxFx3dWaveFreq" class="sub-label">Wave Freq</label><input type="range" id="pxFx3dWaveFreq" data-sub-of="pxFx3dWave" min="0" max="1" step="0.01" value="0.5" title="波の細かさ (0 = 大きな波 / 1 = 細かい波)"><div class="val" id="pxFx3dWaveFreqVal">0.50</div></div>
+          <div class="row"><label for="pxFx3dWaveAngle" class="sub-label">Wave Angle</label><input type="range" id="pxFx3dWaveAngle" data-sub-of="pxFx3dWave" min="0" max="1" step="0.01" value="0" title="波が進む向き (0〜1 = 0〜360°)"><div class="val" id="pxFx3dWaveAngleVal">0.00</div></div>
+          <div class="row"><label for="pxFx3dWavePin" class="sub-label">Wave Pin</label><input type="range" id="pxFx3dWavePin" data-sub-of="pxFx3dWave" min="0" max="1" step="0.01" value="0.5" title="風上の辺を固定する強さ (0 = 紙全体が均一に波打つ)"><div class="val" id="pxFx3dWavePinVal">0.50</div></div>
+          <div class="row"><label for="pxFx3dCrumple">Crumple</label><input type="range" id="pxFx3dCrumple" min="0" max="1" step="0.01" value="0" title="拍ごとに紙をしわのある球に丸めて開く (1 = 球まで丸める)"><div class="val" id="pxFx3dCrumpleVal">0.00</div></div>
+          <div class="row"><label for="pxFx3dCrumpleBeats" class="sub-label">Crumple Beats</label><input type="range" id="pxFx3dCrumpleBeats" data-sub-of="pxFx3dCrumple" min="0" max="4" step="1" value="2" title="丸めて開く周期 (0〜4 = 1 / 2 / 4 / 8 / 16 拍。drone は 120 BPM 換算)"><div class="val" id="pxFx3dCrumpleBeatsVal">4 beats</div></div>
+          <div class="row"><label for="pxFx3dCrumpleSize" class="sub-label">Crumple Size</label><input type="range" id="pxFx3dCrumpleSize" data-sub-of="pxFx3dCrumple" min="0" max="1" step="0.01" value="0.5" title="しわの面の大きさ (0 = 細かい / 1 = 大きい)"><div class="val" id="pxFx3dCrumpleSizeVal">0.50</div></div>
+          <div class="row"><label for="pxFx3dCrumpleSqueeze" class="sub-label">Crumple Squeeze</label><input type="range" id="pxFx3dCrumpleSqueeze" data-sub-of="pxFx3dCrumple" min="0" max="1" step="0.01" value="0.5" title="丸めた球の締まり (0 = 大きい / 1 = 小さい)"><div class="val" id="pxFx3dCrumpleSqueezeVal">0.50</div></div>
+          <div class="row"><label for="pxFx3dMobius">Möbius</label><input type="range" id="pxFx3dMobius" min="0" max="1" step="0.01" value="0" title="紙を半ひねりの輪に曲げ、映像が輪に沿って流れる"><div class="val" id="pxFx3dMobiusVal">0.00</div></div>
+          <div class="row"><label for="pxFx3dMobiusSpeed" class="sub-label">Mobius Speed</label><input type="range" id="pxFx3dMobiusSpeed" data-sub-of="pxFx3dMobius" min="0" max="1" step="0.01" value="0.5" title="輪に沿って流れる速さ (0 = 停止。速さを変えても位置は連続)"><div class="val" id="pxFx3dMobiusSpeedVal">0.50</div></div>
+          <div class="row"><label for="pxFx3dMobiusWidth" class="sub-label">Mobius Width</label><input type="range" id="pxFx3dMobiusWidth" data-sub-of="pxFx3dMobius" min="0" max="1" step="0.01" value="0.5" title="帯の幅 (0.5 = 紙と同じ高さ)"><div class="val" id="pxFx3dMobiusWidthVal">0.50</div></div>
+          <div class="row"><label for="pxFx3dMobiusTwists" class="sub-label">Mobius Twists</label><input type="range" id="pxFx3dMobiusTwists" data-sub-of="pxFx3dMobius" min="1" max="3" step="1" value="1" title="半ひねりの回数 (1〜3。偶数は表裏がつながる帯)"><div class="val" id="pxFx3dMobiusTwistsVal">1</div></div>
+          <div class="row"><label for="pxFx3dMobiusTilt" class="sub-label">Mobius Tilt</label><input type="range" id="pxFx3dMobiusTilt" data-sub-of="pxFx3dMobius" min="0" max="1" step="0.01" value="0.5" title="輪の傾き (0.5 = 少し傾けて奥行きを見せる)"><div class="val" id="pxFx3dMobiusTiltVal">0.50</div></div>
+          <div class="row"><label for="pxFx3dTunnel">Tunnel</label><input type="range" id="pxFx3dTunnel" min="0" max="1" step="0.01" value="0" title="Tunnel (Wax Tunnel): 画面をキャンバスの縦横比の長方形の筒に丸め、うねる道に沿ってねじれて脈打つ凸凹の通路にして奥へ進む。映像は内壁にタイル状に流れる。値 = 0 で元の画面 → 1 で奥まで続く通路"><div class="val" id="pxFx3dTunnelVal">0.00</div></div>
+          <div class="row"><label for="pxFx3dTunnelSpeed" class="sub-label">Tunnel Speed</label><input type="range" id="pxFx3dTunnelSpeed" data-sub-of="pxFx3dTunnel" min="0" max="1" step="0.01" value="0.5" title="奥へ進む速さ (0 = 止まる / 1 = 2 倍)"><div class="val" id="pxFx3dTunnelSpeedVal">0.50</div></div>
+          <div class="row"><label for="pxFx3dTunnelRadius" class="sub-label">Tunnel Radius</label><input type="range" id="pxFx3dTunnelRadius" data-sub-of="pxFx3dTunnel" min="0" max="1" step="0.01" value="0.5" title="通路の太さ"><div class="val" id="pxFx3dTunnelRadiusVal">0.50</div></div>
+          <div class="row"><label for="pxFx3dTunnelTwist" class="sub-label">Tunnel Twist</label><input type="range" id="pxFx3dTunnelTwist" data-sub-of="pxFx3dTunnel" min="0" max="1" step="0.01" value="0.6" title="奥へ行くほど断面が回る量 (0.5 = なし、0 / 1 で逆向き)"><div class="val" id="pxFx3dTunnelTwistVal">0.60</div></div>
+          <div class="row"><label for="pxFx3dTunnelCurve" class="sub-label">Tunnel Curve</label><input type="range" id="pxFx3dTunnelCurve" data-sub-of="pxFx3dTunnel" min="0" max="1" step="0.01" value="0.5" title="道のうねり (0 = まっすぐ)"><div class="val" id="pxFx3dTunnelCurveVal">0.50</div></div>
+          <div class="row"><label for="pxFx3dTunnelBump" class="sub-label">Tunnel Bump</label><input type="range" id="pxFx3dTunnelBump" data-sub-of="pxFx3dTunnel" min="0" max="1" step="0.01" value="0.4" title="壁の凸凹"><div class="val" id="pxFx3dTunnelBumpVal">0.40</div></div>
+          <div class="row"><label for="pxFx3dTunnelPulse" class="sub-label">Tunnel Pulse</label><input type="range" id="pxFx3dTunnelPulse" data-sub-of="pxFx3dTunnel" min="0" max="1" step="0.01" value="0.4" title="通路の脈打ち (太さが奥へ波打つ)"><div class="val" id="pxFx3dTunnelPulseVal">0.40</div></div>
+          <div class="row"><label for="pxFx3dTunnelTile" class="sub-label">Tunnel Tile</label><input type="range" id="pxFx3dTunnelTile" data-sub-of="pxFx3dTunnel" min="0" max="1" step="0.01" value="0.4" title="映像を周りに貼る枚数 (0 = 1 枚 / 1 = 6 枚)"><div class="val" id="pxFx3dTunnelTileVal">0.40</div></div>
+          <div class="row"><label for="pxFx3dTunnelRound" class="sub-label">Tunnel Round</label><input type="range" id="pxFx3dTunnelRound" data-sub-of="pxFx3dTunnel" min="0" max="1" step="0.01" value="0" title="断面の形 (0 = キャンバスの縦横比の長方形 / 1 = 楕円)"><div class="val" id="pxFx3dTunnelRoundVal">0.00</div></div>
+          <div class="row"><label for="pxFx3dTunnelSpin" class="sub-label">Tunnel Spin</label><input type="range" id="pxFx3dTunnelSpin" data-sub-of="pxFx3dTunnel" min="0" max="1" step="0.01" value="0.5" title="断面ごと回る速さ (0.5 = 止まる、0 / 1 で逆向き)"><div class="val" id="pxFx3dTunnelSpinVal">0.50</div></div>
+          <div class="row"><label for="pxFx3dTunnelFlip" class="sub-label">Tunnel Flip</label><input type="range" id="pxFx3dTunnelFlip" data-sub-of="pxFx3dTunnel" min="0" max="1" step="0.01" value="0.5" title="回転の向きの変わりやすさ (0 = ずっと同じ向き / 1 = よく反転。Twist のねじれも Spin の回転も)"><div class="val" id="pxFx3dTunnelFlipVal">0.50</div></div>
+          <div class="row"><label for="pxFx3dTunnelBendX" class="sub-label">Tunnel Bend X</label><input type="range" id="pxFx3dTunnelBendX" data-sub-of="pxFx3dTunnel" min="-1" max="1" step="0.01" value="0" title="通路を左右へ曲げる (0 = まっすぐ / − で左 / + で右)"><div class="val" id="pxFx3dTunnelBendXVal">0.00</div></div>
+          <div class="row"><label for="pxFx3dTunnelBendY" class="sub-label">Tunnel Bend Y</label><input type="range" id="pxFx3dTunnelBendY" data-sub-of="pxFx3dTunnel" min="-1" max="1" step="0.01" value="0" title="通路を上下へ曲げる (0 = まっすぐ / − で下 / + で上)"><div class="val" id="pxFx3dTunnelBendYVal">0.00</div></div>
+          <div class="row"><label for="pxFx3dTunnelFog" class="sub-label">Tunnel Fog</label><input type="range" id="pxFx3dTunnelFog" data-sub-of="pxFx3dTunnel" min="0" max="1" step="0.01" value="0.4" title="奥の暗さ"><div class="val" id="pxFx3dTunnelFogVal">0.40</div></div>
+          <div class="row"><label for="pxFx3dTunnelShine" class="sub-label">Tunnel Shine</label><input type="range" id="pxFx3dTunnelShine" data-sub-of="pxFx3dTunnel" min="0" max="1" step="0.01" value="0.5" title="蝋のような照り"><div class="val" id="pxFx3dTunnelShineVal">0.50</div></div>
+          <div class="row"><label for="pxFx3dTunnelEdge" class="sub-label">Tunnel Edge</label><input type="range" id="pxFx3dTunnelEdge" data-sub-of="pxFx3dTunnel" min="0" max="1" step="1" value="0" title="通路の模様: 0 = 映像をタイル状に貼る / 1 = 画面の端のピクセルを奥へ伸ばす"><div class="val" id="pxFx3dTunnelEdgeVal">0</div></div>
+          <div class="row"><label for="pxFx3dTunnelTilt" class="sub-label">Tunnel Tilt</label><input type="range" id="pxFx3dTunnelTilt" data-sub-of="pxFx3dTunnel" min="-1" max="1" step="0.01" value="0" title="カメラを上下に傾ける (0 = 正面 / − で見下ろす / + で見上げる)"><div class="val" id="pxFx3dTunnelTiltVal">0.00</div></div>
+          <div class="row"><label for="pxFx3dTunnelPan" class="sub-label">Tunnel Pan</label><input type="range" id="pxFx3dTunnelPan" data-sub-of="pxFx3dTunnel" min="-1" max="1" step="0.01" value="0" title="カメラを左右に振る (0 = 正面 / − で左 / + で右)"><div class="val" id="pxFx3dTunnelPanVal">0.00</div></div>
+          <div class="row"><label for="pxFx3dGlobe">Globe</label><input type="range" id="pxFx3dGlobe" min="0" max="1" step="0.01" value="0" title="Globe: 画面が筒から球に巻き上がって回る。値=巻き具合 (前半=筒、後半=球)。Detail を下げるとミラーボール"><div class="val" id="pxFx3dGlobeVal">0.00</div></div>
+          <div class="row"><label for="pxFx3dGlobeDetail" class="sub-label">Globe Detail</label><input type="range" id="pxFx3dGlobeDetail" data-sub-of="pxFx3dGlobe" min="6" max="96" step="1" value="64" title="縦の分割数 (小さいほど面が角張る)"><div class="val" id="pxFx3dGlobeDetailVal">64</div></div>
           <div class="row"><label>Passage</label><input type="range" id="pxRiver" min="0" max="1" step="0.01" value="0" title="Passage (旧 Flames。VitalRiverFlames l3sXW4 を元に): 映像をねじれた四角い通路の壁に貼り、その中を進む。映像は面の上を川のように流れる。値 = 平面 (元の映像) → ねじれた構造。重め"><div class="val" id="pxRiverVal">0.00</div></div>
           <div class="row"><label for="pxRiverTwist" class="sub-label">Passage Twist</label><input type="range" id="pxRiverTwist" data-sub-of="pxRiver" min="0" max="1" step="0.01" value="0.5" title="通路のねじれの強さ (0.5 = 従来)"><div class="val" id="pxRiverTwistVal">0.50</div></div>
           <div class="row"><label for="pxRiverSpeed" class="sub-label">Passage Speed</label><input type="range" id="pxRiverSpeed" data-sub-of="pxRiver" min="0" max="1" step="0.01" value="0.5" title="通路を進む速さ (0 = 止まる / 0.5 = 従来 / 1 = 2 倍)"><div class="val" id="pxRiverSpeedVal">0.50</div></div>
@@ -1740,24 +1750,65 @@ try{ if(localStorage.getItem('vj.restore') !== '0'){ var __o=document.getElement
           <div class="row"><label for="pxRiverLight" class="sub-label">Passage Light</label><input type="range" id="pxRiverLight" data-sub-of="pxRiver" min="0" max="1" step="0.01" value="0.5" title="壁の陰影の深さ (0 = 平ら / 0.5 = 従来)"><div class="val" id="pxRiverLightVal">0.50</div></div>
           <div class="row"><label for="pxRiverFog" class="sub-label">Passage Fog</label><input type="range" id="pxRiverFog" data-sub-of="pxRiver" min="0" max="1" step="0.01" value="0.5" title="奥の暗さ (0 = 奥まで明るい / 0.5 = 従来)"><div class="val" id="pxRiverFogVal">0.50</div></div>
           <div class="row"><label for="pxRiverSway" class="sub-label">Passage Sway</label><input type="range" id="pxRiverSway" data-sub-of="pxRiver" min="0" max="1" step="0.01" value="0.5" title="カメラの揺れ (0 = まっすぐ / 0.5 = 従来)"><div class="val" id="pxRiverSwayVal">0.50</div></div>
-          <h4 class="sub-label" style="margin:10px 0 4px">Copies &amp; Field</h4>
-          <div class="row"><label>Uzumaki</label><input type="range" id="pxUzumaki" min="0" max="1" step="0.01" value="0" title="Uzumaki: 画面をカードの束として3D空間で対数螺旋状にファン展開。値=展開量 (0=元画像→1=全開の渦)。カードは面と面が平行のまま一枚ごとに浮かび、渦は徐々に逆回転、カメラが渦の周りを公転。Needle/Origami/Drape と重ねがけすると折った紙だけがカードに乗って渦巻く。背景は 3D BG"><div class="val" id="pxUzumakiVal">0.00</div></div>
-          <div class="row"><label for="pxUzumakiCards" class="sub-label">Uzumaki Cards</label><input type="range" id="pxUzumakiCards" data-sub-of="pxUzumaki" min="0" max="1" step="0.01" value="0.5" title="カードの枚数 (0 = 4 枚 / 0.5 = 24 枚 = 従来 / 1 = 44 枚)"><div class="val" id="pxUzumakiCardsVal">0.50</div></div>
-          <div class="row"><label for="pxUzumakiTwist" class="sub-label">Uzumaki Twist</label><input type="range" id="pxUzumakiTwist" data-sub-of="pxUzumaki" min="0" max="1" step="0.01" value="0.5" title="渦の巻き数 (0 = 回さず重ねる / 0.5 = 従来)"><div class="val" id="pxUzumakiTwistVal">0.50</div></div>
-          <div class="row"><label for="pxUzumakiSpread" class="sub-label">Uzumaki Spread</label><input type="range" id="pxUzumakiSpread" data-sub-of="pxUzumaki" min="0" max="1" step="0.01" value="0.5" title="カードが外へ広がる半径 (0.5 = 従来)"><div class="val" id="pxUzumakiSpreadVal">0.50</div></div>
-          <div class="row"><label for="pxUzumakiDepth" class="sub-label">Uzumaki Depth</label><input type="range" id="pxUzumakiDepth" data-sub-of="pxUzumaki" min="0" max="1" step="0.01" value="0.5" title="カードの奥行きの間隔 (0 = 平ら / 0.5 = 従来)"><div class="val" id="pxUzumakiDepthVal">0.50</div></div>
-          <div class="row"><label for="pxUzumakiSag" class="sub-label">Uzumaki Sag</label><input type="range" id="pxUzumakiSag" data-sub-of="pxUzumaki" min="-1" max="1" step="0.01" value="0" title="カードの片側が 1 段下る (0 = 平ら = 従来 / ±1 = 下のカードに届く)。マイナス = 根元で丸く下りて、残りは下のカードに水平に重なる (⤴ の形。根元が段差) / プラス = 水平に進んで、先だけ丸く落ちる。曲がる区間の長さは Sag Curve"><div class="val" id="pxUzumakiSagVal">0.00</div></div>
-          <div class="row"><label for="pxUzumakiSagCurve" class="sub-label">Sag Curve</label><input type="range" id="pxUzumakiSagCurve" data-sub-of="pxUzumaki" min="0" max="1" step="0.01" value="0.3" title="Sag で曲がる区間の長さ (カードの幅に対する割合)。小さいほど端だけがきつく丸まり、1 でカード全体が 1 本の弧になる。Uzumaki Sag が 0 のときは効かない"><div class="val" id="pxUzumakiSagCurveVal">0.30</div></div>
-          <div class="row"><label for="pxUzumakiShrink" class="sub-label">Uzumaki Shrink</label><input type="range" id="pxUzumakiShrink" data-sub-of="pxUzumaki" min="0" max="1" step="0.01" value="0.5" title="奥のカードほど小さくなる度合い (0 = 同じ大きさ / 0.5 = 従来)"><div class="val" id="pxUzumakiShrinkVal">0.50</div></div>
-          <div class="row"><label for="pxUzumakiCard" class="sub-label">Uzumaki Card</label><input type="range" id="pxUzumakiCard" data-sub-of="pxUzumaki" min="0" max="1" step="0.01" value="0.5" title="カード 1 枚の縮み具合 (0 = 縮まない / 0.5 = 従来)"><div class="val" id="pxUzumakiCardVal">0.50</div></div>
-          <div class="row"><label for="pxUzumakiSpin" class="sub-label">Uzumaki Spin</label><input type="range" id="pxUzumakiSpin" data-sub-of="pxUzumaki" min="0" max="1" step="0.01" value="0.5" title="渦全体が回る量 (0 = 止める / 0.5 = 従来)"><div class="val" id="pxUzumakiSpinVal">0.50</div></div>
-          <div class="row"><label for="pxUzumakiCam" class="sub-label">Uzumaki Cam</label><input type="range" id="pxUzumakiCam" data-sub-of="pxUzumaki" min="0" max="1" step="0.01" value="0.5" title="カメラが回り込む動き (0 = 正面で固定 / 0.5 = 従来)"><div class="val" id="pxUzumakiCamVal">0.50</div></div>
+          <div class="row"><label for="pxFx3dWarp">Warp</label><input type="range" id="pxFx3dWarp" min="0" max="1" step="0.01" value="0" title="3D 段の立体の全体 (3D FX と折り系) を、なめらかな波で歪める。0 = 歪めない"><div class="val" id="pxFx3dWarpVal">0.00</div></div>
+          <div class="row"><label for="pxFx3dWarpScale" class="sub-label">Warp Scale</label><input type="range" id="pxFx3dWarpScale" data-sub-of="pxFx3dWarp" min="0" max="1" step="0.01" value="0.5" title="波の細かさ (0 = 大きなうねり / 1 = 細かい波)"><div class="val" id="pxFx3dWarpScaleVal">0.50</div></div>
+          <div class="row"><label for="pxFx3dWarpSpeed" class="sub-label">Warp Speed</label><input type="range" id="pxFx3dWarpSpeed" data-sub-of="pxFx3dWarp" min="0" max="1" step="0.01" value="0.5" title="波が動く速さ (0 = 停止。速さを変えても位相は連続)"><div class="val" id="pxFx3dWarpSpeedVal">0.50</div></div>
+          <div class="row"><label for="pxFx3dWarpDepth" class="sub-label">Warp Depth</label><input type="range" id="pxFx3dWarpDepth" data-sub-of="pxFx3dWarp" min="0" max="1" step="0.01" value="0.5" title="奥行き方向へ歪める割合 (0 = 画面の上下左右だけ / 1 = 前後に大きく)"><div class="val" id="pxFx3dWarpDepthVal">0.50</div></div>
+          <div class="row"><label for="pxFx3dWarpVar" class="sub-label">Warp Var</label><input type="range" id="pxFx3dWarpVar" data-sub-of="pxFx3dWarp" min="0" max="1" step="0.01" value="0" title="拍ごとに 3D Warp の量をランダムに揺らす (±半分まで。0 = 一定)"><div class="val" id="pxFx3dWarpVarVal">0.00</div></div>
+          <div class="row"><label for="pxFx3dWarpDetail" class="sub-label">Warp Detail</label><input type="range" id="pxFx3dWarpDetail" data-sub-of="pxFx3dWarp" min="0" max="1" step="0.01" value="0.5" title="細かい波の重み (0 = 大きなうねりだけ / 1 = 細かい波も同じ強さ)"><div class="val" id="pxFx3dWarpDetailVal">0.50</div></div>
+          <div class="row"><label for="pxFx3dWarpTwist" class="sub-label">Warp Twist</label><input type="range" id="pxFx3dWarpTwist" data-sub-of="pxFx3dWarp" min="-1" max="1" step="0.01" value="0" title="画面の中心のまわりに渦のようにひねる (中心ほど強い。量に比例)"><div class="val" id="pxFx3dWarpTwistVal">0.00</div></div>
+          <div class="row"><label for="pxFx3dWarpBulge" class="sub-label">Warp Bulge</label><input type="range" id="pxFx3dWarpBulge" data-sub-of="pxFx3dWarp" min="-1" max="1" step="0.01" value="0" title="画面の中心をふくらませる (+) / つまむ (−)。量に比例"><div class="val" id="pxFx3dWarpBulgeVal">0.00</div></div>
+          <div class="row"><label for="pxFx3dWarpStretch" class="sub-label">Warp Stretch</label><input type="range" id="pxFx3dWarpStretch" data-sub-of="pxFx3dWarp" min="-1" max="1" step="0.01" value="0" title="波の縦横の伸び (+ = 横に長い波 / − = 縦に長い波)"><div class="val" id="pxFx3dWarpStretchVal">0.00</div></div>
+          <div class="row"><label for="pxFx3dWarpBeat" class="sub-label">Warp Beat</label><input type="range" id="pxFx3dWarpBeat" data-sub-of="pxFx3dWarp" min="0" max="1" step="0.01" value="0" title="拍の頭で Warp の量が跳ねて戻る (0 = 跳ねない)"><div class="val" id="pxFx3dWarpBeatVal">0.00</div></div>
           <div class="row"><label for="pxFx3dGravity">Gravity</label><input type="range" id="pxFx3dGravity" min="0" max="1" step="0.01" value="0" title="Gravity: 画面の布が重力井戸に吸い込まれて渦を巻く (漏斗形)。値=井戸の深さ・引き込み (0=元画像→1=全開)"><div class="val" id="pxFx3dGravityVal">0.00</div></div>
+          <div class="row"><label for="pxFx3dGravityVar" class="sub-label">Gravity Var</label><input type="range" id="pxFx3dGravityVar" data-sub-of="pxFx3dGravity" min="0" max="1" step="0.01" value="0" title="拍ごとに Gravity の量 (かかり具合) をランダムに揺らす (±半分まで。0 = 一定)"><div class="val" id="pxFx3dGravityVarVal">0.00</div></div>
           <div class="row"><label for="pxFx3dGravitySpin" class="sub-label">Gravity Spin</label><input type="range" id="pxFx3dGravitySpin" data-sub-of="pxFx3dGravity" min="0" max="1" step="0.01" value="0.5" title="渦のねじれ量"><div class="val" id="pxFx3dGravitySpinVal">0.50</div></div>
+          <div class="row"><label for="pxFx3dGravityDir" class="sub-label">Gravity Dir</label>
+            <select id="pxFx3dGravityDir" data-sub-of="pxFx3dGravity" data-norand="1" style="flex:1" title="渦の回る基準の向き (Normal = 従来 / Reverse = 逆回り)">
+              <option value="normal">Normal</option><option value="reverse">Reverse</option>
+            </select>
+          </div>
+          <div class="row"><label for="pxFx3dGravityDirRandom" class="sub-label">Gravity Dir Random</label><input type="range" id="pxFx3dGravityDirRandom" data-sub-of="pxFx3dGravity" min="0" max="1" step="0.01" value="0.5" title="渦の向きが拍ごとにランダムに反転する頻度。0 = 反転しない (Gravity Dir の向きで固定) / 0.5 = 従来 (3 割) / 1 = 6 割"><div class="val" id="pxFx3dGravityDirRandomVal">0.50</div></div>
           <div class="row"><label for="pxFx3dGravityDepth" class="sub-label">Gravity Depth</label><input type="range" id="pxFx3dGravityDepth" data-sub-of="pxFx3dGravity" min="0" max="1" step="0.01" value="0.5" title="喉 (井戸) の深さ。0.5 = 標準、1 = 2 倍の深さ"><div class="val" id="pxFx3dGravityDepthVal">0.50</div></div>
           <div class="row"><label for="pxFx3dGravityFlip" class="sub-label">Gravity Flip</label><input type="range" id="pxFx3dGravityFlip" data-sub-of="pxFx3dGravity" min="0" max="1" step="0.01" value="0.5" title="拍ごとのめくれ (布が裏返る) の強さ。0 = めくれない"><div class="val" id="pxFx3dGravityFlipVal">0.50</div></div>
           <div class="row"><label for="pxFx3dGravityPoints" class="sub-label">Gravity Points</label><input type="range" id="pxFx3dGravityPoints" data-sub-of="pxFx3dGravity" min="1" max="4" step="1" value="2" title="吸い込み口 (消失点) の数 (1〜4)。拍の切り替わりで反映"><div class="val" id="pxFx3dGravityPointsVal">2</div></div>
           <div class="row"><label for="pxFx3dGravityWave" class="sub-label">Gravity Wave</label><input type="range" id="pxFx3dGravityWave" data-sub-of="pxFx3dGravity" min="0" max="1" step="0.01" value="0.5" title="布全体のうねり。0 = うねりなし、1 = 2 倍"><div class="val" id="pxFx3dGravityWaveVal">0.50</div></div>
+          <div class="row"><label for="pxFx3dGravityCam" class="sub-label">Gravity Cam</label><input type="range" id="pxFx3dGravityCam" data-sub-of="pxFx3dGravity" min="0" max="1" step="0.01" value="0.5" title="カメラの揺れとあおり (斜めからの見下ろし)。0 = 正面で固定 / 0.5 = 従来 / 1 = 2 倍"><div class="val" id="pxFx3dGravityCamVal">0.50</div></div>
+          <div class="row"><label for="pxFx3dGravityCamVar" class="sub-label">Gravity Cam Var</label><input type="range" id="pxFx3dGravityCamVar" data-sub-of="pxFx3dGravity" min="0" max="1" step="0.01" value="0" title="拍ごとに Gravity Cam の量をランダムに揺らす (±半分まで。0 = 一定)"><div class="val" id="pxFx3dGravityCamVarVal">0.00</div></div>
+          <h4 class="sub-label" style="margin:10px 0 4px">Volume</h4>
+          <div class="row"><label for="pxFx3dExtrude">Extrude</label><input type="range" id="pxFx3dExtrude" min="0" max="1" step="0.01" value="0" title="Extrude: 画面の絵を形に沿って厚みのある立体に押し出し、カメラを少し傾けて見せる。形 = 背景が透過のフレーム (3D Target = Object で深度を出す Visual など) は透けていない所、それ以外は地 (画面の縁の色) と違う所。地は押し出しの奥に床として残る。値=厚み・傾き (0=元画像→1=全開)"><div class="val" id="pxFx3dExtrudeVal">0.00</div></div>
+          <div class="row"><label for="pxFx3dExtrudeMode" class="sub-label">Extrude Mode</label>
+            <select id="pxFx3dExtrudeMode" data-sub-of="pxFx3dExtrude" data-norand="1" style="flex:1" title="Flat = 形を一律の厚みで押し出す / Depth = 表示中のシェーダ・Code の深度 (3D Depth と同じもの) に応じた高さで押し出す (深度が無いときは形の濃さ)。Depth は手前ほど高い地形になり、Depth の値が高さの最大。Solid = 表示中のシェーダの SDF (S035 Flowing Metal) をそのまま閉じたポリゴンの岩にして、縦軸まわりに回るカメラで横・裏まで見せる。S091 SigInt Bands は 16 本の帯を厚みのある板 (厚み = Extrude Depth、前の面は波形で凹凸) にして並べる。どちらでもないシェーダは、映っている形を輪郭から丸く前後にふくらませた塊 (輪郭の法線方向の 4 分円。半径 = Extrude Depth、半径より内側は平ら) にする">
+              <option value="flat">Flat</option><option value="depth">Depth</option><option value="rock">Solid</option>
+            </select>
+          </div>
+          <div class="row"><label for="pxFx3dExtrudeDepth" class="sub-label">Extrude Depth</label><input type="range" id="pxFx3dExtrudeDepth" data-sub-of="pxFx3dExtrude" min="0" max="1" step="0.01" value="0.5" title="押し出しの厚み"><div class="val" id="pxFx3dExtrudeDepthVal">0.50</div></div>
+          <div class="row"><label for="pxFx3dExtrudeTilt" class="sub-label">Extrude Tilt</label><input type="range" id="pxFx3dExtrudeTilt" data-sub-of="pxFx3dExtrude" min="0" max="1" step="0.01" value="0.5" title="カメラの傾き (1 = 約 43°)"><div class="val" id="pxFx3dExtrudeTiltVal">0.50</div></div>
+          <div class="row"><label for="pxFx3dExtrudeSpin" class="sub-label">Extrude Spin</label><input type="range" id="pxFx3dExtrudeSpin" data-sub-of="pxFx3dExtrude" min="0" max="1" step="0.01" value="0.3" title="カメラが左右に振れる速さ。beat = 拍ごとに進む / drone = 連続。0 = 止まったまま斜めから"><div class="val" id="pxFx3dExtrudeSpinVal">0.30</div></div>
+          <div class="row"><label for="pxFx3dExtrudeShade" class="sub-label">Extrude Shade</label><input type="range" id="pxFx3dExtrudeShade" data-sub-of="pxFx3dExtrude" min="0" max="1" step="0.01" value="0.5" title="側面の暗さ (陰影)。0 = 縁の色のまま"><div class="val" id="pxFx3dExtrudeShadeVal">0.50</div></div>
+          <div class="row"><label for="pxFx3dExtrudeTwist" class="sub-label">Extrude Twist</label><input type="range" id="pxFx3dExtrudeTwist" data-sub-of="pxFx3dExtrude" min="-1" max="1" step="0.01" value="0" title="ひねり: 奥へ行くほど断面を画面の中心まわりに回す (らせん状の押し出し)。±1 = 厚み全体で ±90°。0 = まっすぐ"><div class="val" id="pxFx3dExtrudeTwistVal">0.00</div></div>
+          <div class="row"><label for="pxFx3dExtrudeRound" class="sub-label">Extrude Round</label><input type="range" id="pxFx3dExtrudeRound" data-sub-of="pxFx3dExtrude" min="0" max="1" step="0.01" value="0" title="角丸: 前面と側面の境 (形の縁) を丸める。1 = 1080p で半径 24px。Mode = Flat のとき"><div class="val" id="pxFx3dExtrudeRoundVal">0.00</div></div>
+          <div class="row"><label for="pxFx3dCubes">Box</label><input type="range" id="pxFx3dCubes" min="0" max="1" step="0.01" value="0" title="Box: 画面全体を 1 個の直方体にし、拍ごとに縦か横へ 90° 転がる。6 面すべてに画面の絵を貼るので、転がり終わると正立した同じ絵に戻る"><div class="val" id="pxFx3dCubesVal">0.00</div></div>
+          <div class="row"><label for="pxFx3dCubesCount" class="sub-label">Box Count</label><input type="range" id="pxFx3dCubesCount" data-sub-of="pxFx3dCubes" min="1" max="12" step="1" value="1" title="箱の数 (横に並べる数。縦は縦横比で決まる。1 = 従来の画面全体で 1 個)"><div class="val" id="pxFx3dCubesCountVal">1</div></div>
+          <div class="row"><label for="pxFx3dCubesSpeed" class="sub-label">Box Speed</label><input type="range" id="pxFx3dCubesSpeed" data-sub-of="pxFx3dCubes" min="0" max="1" step="0.01" value="0.5" title="転がる速さ (0 = 止まる / 0.5 = 従来 / 1 = 2 倍)"><div class="val" id="pxFx3dCubesSpeedVal">0.50</div></div>
+          <div class="row"><label for="pxFx3dCubesAxis" class="sub-label">Box Axis</label><input type="range" id="pxFx3dCubesAxis" data-sub-of="pxFx3dCubes" min="0" max="1" step="0.01" value="0.5" title="転がる向き (0 = 横へだけ / 0.5 = 従来 (縦横半々) / 1 = 縦へだけ)"><div class="val" id="pxFx3dCubesAxisVal">0.50</div></div>
+          <div class="row"><label for="pxFx3dCubesDepth" class="sub-label">Box Depth</label><input type="range" id="pxFx3dCubesDepth" data-sub-of="pxFx3dCubes" min="0" max="1" step="0.01" value="0.5" title="箱の厚み (0.5 = 従来 / 0 = 1/4 / 1 = 4 倍)"><div class="val" id="pxFx3dCubesDepthVal">0.50</div></div>
+          <div class="row"><label for="pxFx3dCubesShrink" class="sub-label">Box Shrink</label><input type="range" id="pxFx3dCubesShrink" data-sub-of="pxFx3dCubes" min="0" max="1" step="0.01" value="0.5" title="転がる間の縮み (0 = 縮まない / 0.5 = 従来 / 1 = 2 倍)"><div class="val" id="pxFx3dCubesShrinkVal">0.50</div></div>
+          <div class="row"><label for="pxFx3dCubesPush" class="sub-label">Box Push</label><input type="range" id="pxFx3dCubesPush" data-sub-of="pxFx3dCubes" min="0" max="1" step="0.01" value="0.5" title="転がる間とヒットで手前へ出る量 (0 = 出ない / 0.5 = 従来 / 1 = 2 倍)"><div class="val" id="pxFx3dCubesPushVal">0.50</div></div>
+          <div class="row"><label for="pxFx3dCubesEase" class="sub-label">Box Ease</label><input type="range" id="pxFx3dCubesEase" data-sub-of="pxFx3dCubes" min="0" max="1" step="0.01" value="0.5" title="転がる時間 (0 = すばやく / 0.5 = 従来 / 1 = 拍いっぱい)"><div class="val" id="pxFx3dCubesEaseVal">0.50</div></div>
+          <div class="row"><label for="pxFx3dCubesGap" class="sub-label">Box Gap</label><input type="range" id="pxFx3dCubesGap" data-sub-of="pxFx3dCubes" min="0" max="1" step="0.01" value="0" title="箱どうしのすき間 (0 = 従来)。箱が 2 個以上のとき効く"><div class="val" id="pxFx3dCubesGapVal">0.00</div></div>
+          <div class="row"><label for="pxFx3dCubesMirror" class="sub-label">Box Mirror</label><input type="range" id="pxFx3dCubesMirror" data-sub-of="pxFx3dCubes" min="0" max="1" step="1" value="0" title="隣の面を反転して貼る (1 = 左右の面は左右反転、上下の面は上下反転。面の境目で絵がつながる)"><div class="val" id="pxFx3dCubesMirrorVal">0</div></div>
+          <div class="row"><label for="pxFx3dPoints">Points</label><input type="range" id="pxFx3dPoints" min="0" max="1" step="0.01" value="0" title="Points: 画面を点群にして、明るさを奥行きに取り、音で散らす。値=奥行き・散り・カメラ (0=元画像→1=全開)"><div class="val" id="pxFx3dPointsVal">0.00</div></div>
+          <div class="row"><label for="pxFx3dPointsDensity" class="sub-label">Points Density</label><input type="range" id="pxFx3dPointsDensity" data-sub-of="pxFx3dPoints" min="60" max="1200" step="10" value="400" title="横の点の数 (多いほど細かく重い)"><div class="val" id="pxFx3dPointsDensityVal">400</div></div>
+          <div class="row"><label>Needle</label><input type="range" id="pxOrigami" min="0" max="1" step="0.01" value="0" title="三角錐主峰が拍頭のEase Outで大きく変形し、重なった裾野だけが峰間のブリッジを形成。Droneでは緩やかに成長し、元映像を内部反射へ使用"><div class="val" id="pxOrigamiVal">0.00</div></div>
+          <div class="row"><label for="pxNeedleScatter" class="sub-label">Needle Scatter</label><input type="range" id="pxNeedleScatter" data-sub-of="pxOrigami" min="0" max="1" step="0.01" value="0.6" title="針の散らばり: 0 = 格子に近い等間隔 → 1 = 位置の揺れが大きく、密な群れと空き地ができる"><div class="val" id="pxNeedleScatterVal">0.60</div></div>
+          <div class="row"><label for="pxNeedleThick" class="sub-label">Needle Thick</label><input type="range" id="pxNeedleThick" data-sub-of="pxOrigami" min="-1" max="1" step="0.01" value="0" title="針の太さ (底面の大きさ): 0 = 従来 → マイナスで細かく (針の数が増える)・プラスで太く。長さは変わらない"><div class="val" id="pxNeedleThickVal">0.00</div></div>
+          <div class="row"><label for="pxNeedleLen" class="sub-label">Needle Length</label><input type="range" id="pxNeedleLen" data-sub-of="pxOrigami" min="-1" max="1" step="0.01" value="0" title="針の長さ (高さ): 0 = 従来 → マイナスで短く (最短で半分)・プラスで長く (最長で 2 倍)"><div class="val" id="pxNeedleLenVal">0.00</div></div>
+          <div class="row"><label for="pxNeedleSides" class="sub-label">Needle Sides</label><input type="range" id="pxNeedleSides" data-sub-of="pxOrigami" min="3" max="5" step="1" value="5" title="針の底の最大辺数: 5 = 従来 (面を覆う針は三角形と四角形、ほかの針は三〜五角形) → 3 = 三角錐だけ"><div class="val" id="pxNeedleSidesVal">5</div></div>
+          <div class="row"><label for="pxNeedleShade" class="sub-label">Needle Shade</label><input type="range" id="pxNeedleShade" data-sub-of="pxOrigami" min="0" max="1" step="0.01" value="0.4" title="針の面ごとの明暗と白い光りの強さ: 0 = 面の明暗なし → 1 = くっきり (従来)"><div class="val" id="pxNeedleShadeVal">0.40</div></div>
+          <div class="row"><label for="pxNeedleBevel" class="sub-label">Needle Bevel</label><input type="range" id="pxNeedleBevel" data-sub-of="pxOrigami" min="0" max="1" step="0.01" value="0" title="針の角 (稜線) の面取り: 0 = なし (従来) → 上げると稜線の両脇に細い面が増え、角が鈍くなる"><div class="val" id="pxNeedleBevelVal">0.00</div></div>
+          <div class="row"><label for="pxNeedleBevelWidth" class="sub-label">Bevel Width</label><input type="range" id="pxNeedleBevelWidth" data-sub-of="pxOrigami" min="0" max="1" step="0.01" value="0.5" title="細い面の幅 (0 = 糸のように細い / 0.5 = 既定 / 1 = 面の半分ほどまで広い)。Needle Bevel が 0 のときは効かない"><div class="val" id="pxNeedleBevelWidthVal">0.50</div></div>
+          <div class="row"><label for="pxNeedleBevelDepth" class="sub-label">Bevel Depth</label><input type="range" id="pxNeedleBevelDepth" data-sub-of="pxOrigami" min="0" max="1" step="0.01" value="0.5" title="稜線を下げる量 = 細い面の傾き (0 = 下げない = 面は増えるが平らなまま / 0.5 = 既定 / 1 = 深く削る)。Needle Bevel が 0 のときは効かない"><div class="val" id="pxNeedleBevelDepthVal">0.50</div></div>
           <h4 class="sub-label" style="margin:10px 0 4px">Finish</h4>
           <div class="row"><label for="pxFx3dFinishOutline">Finish Outline</label><input type="range" id="pxFx3dFinishOutline" data-norand="1" min="0" max="1" step="0.01" value="0" title="立体の輪郭線 (3D 段の最後に 1 回。深度の段差と折れ目から引く。Quality 欄の Outline = 画面全体とは別)"><div class="val" id="pxFx3dFinishOutlineVal">0.00</div></div>
           <div class="row"><label for="pxFx3dFinishOutlineWidth" class="sub-label">Outline Width</label><input type="range" id="pxFx3dFinishOutlineWidth" data-sub-of="pxFx3dFinishOutline" data-norand="1" min="0" max="1" step="0.01" value="0.3" title="輪郭線の太さ (1〜4px)"><div class="val" id="pxFx3dFinishOutlineWidthVal">0.30</div></div>
@@ -1785,13 +1836,12 @@ try{ if(localStorage.getItem('vj.restore') !== '0'){ var __o=document.getElement
           <div class="row"><label for="pxFx3dStretchY">3D Stretch Y</label><input type="range" id="pxFx3dStretchY" min="-1" max="1" step="0.01" value="0" title="3D FX と折り (Needle / Origami / Drape / Page Curl / Uzumaki / Gravity) の頂点を縦方向に伸び縮みさせる。0 = 等倍 / +1 = 4 倍 / -1 = 1/4"><div class="val" id="pxFx3dStretchYVal">0.00</div></div>
           <div class="row"><label for="pxFx3dStretchZ">3D Stretch Z</label><input type="range" id="pxFx3dStretchZ" min="-1" max="1" step="0.01" value="0" title="3D FX と折り (Needle / Origami / Drape / Page Curl / Uzumaki / Gravity) の頂点を奥行き方向に伸び縮みさせる。0 = 等倍 / +1 = 4 倍 / -1 = 1/4"><div class="val" id="pxFx3dStretchZVal">0.00</div></div>
           <div class="row"><label for="pxFx3dZoom">3D Zoom</label><input type="range" id="pxFx3dZoom" min="-1" max="1" step="0.01" value="0" title="3D FX と折りのカメラを寄せる / 引く (遠近の付き方は変えずに望遠のように)。0 = 等倍 / +1 = 4 倍に寄る / -1 = 1/4 に引く"><div class="val" id="pxFx3dZoomVal">0.00</div></div>
-          <div class="row"><label for="pxCode3D">Code 3D</label><input type="checkbox" id="pxCode3D" checked title="Code (3D で描くエンジン) の深度を 3D FX に渡す。OFF = 平面として扱う (シェーダの 3D Mode と同じ)"></div>
+          <div class="row"><label for="pxFx3dHole">Black Hole</label><input type="checkbox" id="pxFx3dHole" checked title="折り系 (Needle / Origami / Page Curl / Wave / Crumple / Möbius / Uzumaki との統合) の、8 拍ごとに点から膨らんで点へ吸い込まれる縮小 / 拡大。OFF = 吸い込まず、いつも最大の大きさのまま"></div>
           <div class="row"><label for="pxFx3dScale">3D Res</label>
             <select id="pxFx3dScale" data-sub-of="pxFx3dPhoto pxFx3dSlicer pxFx3dLayer pxFx3dDiorama pxFx3dPoints pxFx3dCubes pxFx3dBlinds pxFx3dGravity pxFx3dGlobe pxFx3dExtrude" data-norand="1" style="flex:1" title="3D FX の描画解像度 (小さいほど軽い)">
               <option value="1">100%</option><option value="0.75">75%</option><option value="0.5">50%</option>
             </select>
           </div>
-          <div class="row" title="頂点を持つ Code (現状 41/49 Tower) を 1 枚だけ表示しているとき、折り系 (Needle / Origami / Drape) を 3D の形のまま掛ける試験機能。端末ごとの設定 (Random・プリセット・MIDI の対象外)"><label for="pxFx3dNative">3D Native (exp)</label><input type="checkbox" id="pxFx3dNative" data-no-midi="1"></div>
           <div class="row"><label for="pxFx3dBg">3D BG</label>
             <select id="pxFx3dBg" data-norand="1" data-no-midi="1" style="flex:1" title="3D 欄 (Photo〜Globe・Needle / Origami / Drape / Page Curl・Uzumaki) で画面の外と、3D Target = Object で抜いた背景の所に見える背景 (背景には 3D FX が掛からない)。Auto = 元の画面を大きくぼかして沈めた絵 / Color = Params の背景色 (シェーダの uBgColor → エンジンの背景 → Slot A 背景色)">
               <option value="auto">Auto</option><option value="color">Color</option>
@@ -1839,6 +1889,9 @@ try{ if(localStorage.getItem('vj.restore') !== '0'){ var __o=document.getElement
           <div class="row"><label for="pxSlitCalm" class="sub-label">Slit-scan Calm</label><input type="range" id="pxSlitCalm" data-sub-of="pxSlitScan" min="0" max="1" step="0.01" value="0.5" title="低い値での上下の動きの穏やかさ。0.6 以上の見た目は変わらない"><div class="val" id="pxSlitCalmVal">0.5</div></div>
           <h4 class="sub-label" style="margin:10px 0 4px">Glitch</h4>
           <div class="row"><label>Barcode</label><input type="range" id="pxBarcode" min="0" max="1" step="0.01" value="0" title="ランダムなピクセルを横に引き延ばし、ランダムな周期・高さのバーコード状の行に。行ごとに違う速さで変異する"><div class="val" id="pxBarcodeVal">0.00</div></div>
+          <div class="row"><label>Grid Stretch</label><input type="range" id="pxGridStretch" min="0" max="1" step="0.01" value="0" title="画面をランダムな長方形に分け、一部を1列・1行の画素を引き延ばした縞にする。1拍ごとに組み替え、量を上げるほど縞のマスが増える。0で元の映像"><div class="val" id="pxGridStretchVal">0.00</div></div>
+          <div class="row"><label for="pxGridStretchCount" class="sub-label">Grid Stretch Count</label><input type="range" id="pxGridStretchCount" data-sub-of="pxGridStretch" min="0" max="1" step="0.01" value="0.5" title="長方形の分割の細かさ。上げるほど分割を深くし、最小のマスを小さくする"><div class="val" id="pxGridStretchCountVal">0.50</div></div>
+          <div class="row"><label for="pxGridStretchLine" class="sub-label">Grid Stretch Line</label><input type="range" id="pxGridStretchLine" data-sub-of="pxGridStretch" min="0" max="1" step="0.01" value="0" title="マスの境界に引く1pxの線の濃さ。元の映像の明るさを反転した色を使う。0で線なし"><div class="val" id="pxGridStretchLineVal">0.00</div></div>
           <div class="row"><label>Datamosh</label><input type="range" id="pxGlitchTrail" min="0" max="1" step="0.01" value="0" title="細面ほど1/16〜1/4拍で速く動き、未分割の大面を遅く残しながら分節スキャンを刻むデータモッシュ。0=OFF"><div class="val" id="pxGlitchTrailVal">0.00</div></div>
           <div class="row"><label>Datamosh Type</label><div id="pxGlitchTrailTypes" class="toggle-btns" data-single title="Datamosh の種類 (同時に掛けるのは 1 種類)。種類のボタンを長押ししながらつまみを回すと、その種類だけに切り替えて量を動かすつまみになる"><button data-type="mondrian" title="面ごとの動き + 走査帯">Mondrian</button><button data-type="block" title="マクロブロックの流れ + 4 拍ごとの I フレーム">Block</button><button data-type="melt" title="縦の帯が下へ垂れる">Melt</button><button data-type="tear" title="横帯の横ずれ + ロール">Tear</button><button data-type="freeze" title="面が数拍そのまま固まる">Freeze</button></div></div>
           <h4 class="sub-label" style="margin:10px 0 4px">Lens</h4>
@@ -1853,6 +1906,12 @@ try{ if(localStorage.getItem('vj.restore') !== '0'){ var __o=document.getElement
           <div class="row"><label>Pixelate</label><input type="range" id="pxPix" min="0" max="300" step="1" value="0"><div class="val" id="pxPixVal">0</div></div>
           <div class="row"><label>Voxel</label><input type="range" id="pxVoxel" min="0" max="1" step="0.01" value="0" title="画面を立方体ボクセル状にピクセル化"><div class="val" id="pxVoxelVal">0.00</div></div>
           <div class="row"><label>Chroma Ab</label><input type="range" id="pxChr" min="0" max="1" step="0.01" value="0"><div class="val" id="pxChrVal">0.00</div></div>
+          <div class="row"><label for="pxDroste">Droste</label><input type="range" id="pxDroste" min="0" max="1" step="0.01" value="0" title="Amount: 0 = 元画像。0.10 から同心の入れ子が現れ、1 で Print Gallery の螺旋"><div class="val" id="pxDrosteVal">0.00</div></div>
+          <div class="row"><label for="pxDrosteScale" class="sub-label">Droste Scale</label><input type="range" id="pxDrosteScale" data-sub-of="pxDroste" min="2" max="16" step="0.1" value="6" title="階層間の拡大率 r (入力の対数半径の周期)"><div class="val" id="pxDrosteScaleVal">6.00</div></div>
+          <div class="row"><label for="pxDrosteSpin" class="sub-label">Droste Spin</label><input type="range" id="pxDrosteSpin" data-sub-of="pxDroste" min="0" max="2" step="0.01" value="0.25" title="1 拍あたりに内へ流れる階層数。0 = その場で停止。drone は 120 BPM"><div class="val" id="pxDrosteSpinVal">0.25</div></div>
+          <div class="row"><label for="pxDrosteStrands" class="sub-label">Droste Strands</label><input type="range" id="pxDrosteStrands" data-sub-of="pxDroste" min="1" max="3" step="1" value="1" title="螺旋の腕の数 (対数平面の n 重被覆)。1 = 論文の変換"><div class="val" id="pxDrosteStrandsVal">1.00</div></div>
+          <div class="row"><label for="pxDrosteCx" class="sub-label">Droste Center X</label><input type="range" id="pxDrosteCx" data-sub-of="pxDroste" min="-0.5" max="0.5" step="0.01" value="0" title="渦の中心 X (画面中央からのオフセット)"><div class="val" id="pxDrosteCxVal">0.00</div></div>
+          <div class="row"><label for="pxDrosteCy" class="sub-label">Droste Center Y</label><input type="range" id="pxDrosteCy" data-sub-of="pxDroste" min="-0.5" max="0.5" step="0.01" value="0" title="渦の中心 Y (画面中央からのオフセット)"><div class="val" id="pxDrosteCyVal">0.00</div></div>
           <div class="row"><label>Twist</label><input type="range" id="pxTwist" min="0" max="1" step="0.01" value="0" title="ランダム方向・長周期サイン波のうねり変位。1/X拍(beat×X)で上限→シード変更で別パターン。指数カーブ"><div class="val" id="pxTwistVal">0.00</div></div>
           <div class="row"><label for="pxPollock">Pollock</label><input type="range" id="pxPollock" min="0" max="1" step="0.01" value="0" aria-label="Pollock Amount" title="Pollock の量。0 より大きくすると現フレームを捕獲して徐々に描く (0 = 効果なし)"><div class="val" id="pxPollockVal">0.0</div></div>
           <div class="row"><label class="sub-label">Pollock Type</label><div id="pxPollockType" class="toggle-btns" data-single aria-label="Pollock Type" title="Pollock の種類 (同時に掛けるのは 1 種類。詳細値は全種類で共通)。種類のボタンを長押ししながらつまみを回すと、その種類に切り替えて量を動かすつまみになる"><button data-type="gloss">Gloss</button><button data-type="matt">Matt</button><button data-type="flat">Flat</button><button data-type="metal">Metal</button></div></div>
@@ -1865,14 +1924,14 @@ try{ if(localStorage.getItem('vj.restore') !== '0'){ var __o=document.getElement
           <div class="row"><label for="pxPollockRelief" class="sub-label">Pollock Relief</label><input type="range" id="pxPollockRelief" data-sub-of="pxPollock" min="0" max="1" step="0.01" value="0.5" title="塗りの厚み・陰影の強さ (0 = 平ら / 0.5 = 従来)"><div class="val" id="pxPollockReliefVal">0.50</div></div>
         </div>
         <div class="section">
-          <h3>Feedback <span class="default-actions"><button class="saveDefBtn" data-kind="fb" title="いまの Mode (Add / Multiply / Residue) の設定を、その Mode の既定値として保存 (Mode を切り替えると呼び出す)">Save</button><button class="resetDefBtn" data-kind="fb" title="いまの Mode の保存値へ戻す (保存が無ければ初期値)">Reset</button></span></h3>
-          <div class="row"><label>Mode</label><div id="pxFbMode" class="toggle-btns" data-single title="FBの種類 (同時に掛けるのは 1 種類)。Mode のボタンを長押ししながらつまみを回すと、その Mode に切り替えて量を動かすつまみになる"><button data-type="add" title="Add: 明るい残像">Add</button><button data-type="multiply" title="Multiply: 暗い残像">Multiply</button><button data-type="residue" title="Residue: 動いた形の残像">Residue</button></div></div>
+          <h3>Feedback <span class="default-actions"><button class="saveDefBtn" data-kind="fb" title="いまの Mode (Mix / Add / Multiply / Residue) の設定を、その Mode の既定値として保存 (Mode を切り替えると呼び出す)">Save</button><button class="resetDefBtn" data-kind="fb" title="いまの Mode の保存値へ戻す (保存が無ければ初期値)">Reset</button></span></h3>
+          <div class="row"><label>Mode</label><div id="pxFbMode" class="toggle-btns" data-single title="FBの種類 (同時に掛けるのは 1 種類)。Mode のボタンを長押ししながらつまみを回すと、その Mode に切り替えて量を動かすつまみになる"><button data-type="mix" title="Mix: 過去の絵を最大 3 枚、古い方から現在の絵の下に重ねてストロボのようにコマを残す (Strobe)。量が大きいほど濃い。コピー同士の間隔は Steps">Mix</button><button data-type="add" title="Add: 明るい残像">Add</button><button data-type="multiply" title="Multiply: 暗い残像">Multiply</button><button data-type="residue" title="Residue: 動いた形の残像">Residue</button></div></div>
           <div class="row"><label>Amount</label><input type="range" id="pxFbAmount" min="0" max="1" step="0.01" value="0" title="選んだFBの量。0で無効"><div class="val" id="pxFbAmountVal">0.00</div></div>
-          <div class="row"><label>Steps</label><input type="range" id="pxFbSteps" min="0" max="1" step="0.01" value="1" title="保持する残像の枚数。1〜12 段。増やすほど別々の時刻の絵が重なる"><div class="val" id="pxFbStepsVal">12</div></div>
+          <div class="row"><label>Steps</label><input type="range" id="pxFbSteps" min="0" max="1" step="0.01" value="1" title="保持する残像の枚数。1〜12 段。増やすほど別々の時刻の絵が重なる。Mix (Strobe) ではコピーの間隔 (段数 ÷ 3 を切り上げ。大きいほど離れたコマ)"><div class="val" id="pxFbStepsVal">12</div></div>
           <div class="row"><label>Fade</label><input type="range" id="pxFbFade" min="0" max="1" step="0.01" value="0.5" title="残像が消える速さ。左は長く残り、右は早く消える。残像の採取間隔と段ごとの濃さを調整"><div class="val" id="pxFbFadeVal">0.50</div></div>
           <div class="fb-light-options">
-            <div class="row"><label>Zoom</label><input type="range" id="pxFbZoom" min="-1" max="1" step="0.01" value="0" title="Add / Multiply のズーム。正=外へ広がる / 負=内へ吸い込み"><div class="val" id="pxFbZoomVal">0.00</div></div>
-            <div class="row"><label>Rot</label><input type="range" id="pxFbRot" min="-1" max="1" step="0.01" value="0" title="Add / Multiply の回転"><div class="val" id="pxFbRotVal">0.00</div></div>
+            <div class="row"><label>Zoom</label><input type="range" id="pxFbZoom" min="-1" max="1" step="0.01" value="0" title="Mix / Add / Multiply のズーム。正=外へ広がる / 負=内へ吸い込み"><div class="val" id="pxFbZoomVal">0.00</div></div>
+            <div class="row"><label>Rot</label><input type="range" id="pxFbRot" min="-1" max="1" step="0.01" value="0" title="Mix / Add / Multiply の回転"><div class="val" id="pxFbRotVal">0.00</div></div>
           </div>
           <div class="fb-residue-options">
           <div class="row"><label>Echo Hold</label><input type="range" id="pxFbResidueHold" min="0" max="1" step="0.01" value="0.55" title="前の画が崩れながら残る長さ"><div class="val" id="pxFbResidueHoldVal">0.55</div></div>
@@ -1928,6 +1987,51 @@ try{ if(localStorage.getItem('vj.restore') !== '0'){ var __o=document.getElement
           <div class="row"><label for="pxSlit2Invert" class="sub-label">Gaussian Blur Invert</label><input type="range" id="pxSlit2Invert" data-sub-of="pxSlit2" min="0" max="1" step="0.01" value="0.5" title="輪郭が反転するハローの強さ (0 = 反転なし / 0.5 = 従来 / 1 = さらに強く)。Gaussian Blur の値が大きいほど効く"><div class="val" id="pxSlit2InvertVal">0.50</div></div>
           <div class="row"><label for="pxSlit2Radius" class="sub-label">Gaussian Blur Radius</label><input type="range" id="pxSlit2Radius" data-sub-of="pxSlit2" min="0" max="1" step="0.01" value="0.5" title="ぼかしの半径 = 反転する輪郭の幅 (0 = 半分 / 0.5 = 従来 / 1 = 2 倍)"><div class="val" id="pxSlit2RadiusVal">0.50</div></div>
           <div class="row"><label>Film Blur</label><input type="range" id="pxFilmBlur" min="0" max="1" step="0.01" value="0" title="手ブレしたフィルム写真の質感。方向ブレ + 赤橙の滲み + 沈んだ黒 + 粗い粒子。向きは drone でゆっくり揺れ、beat で拍ごとに振れる"><div class="val" id="pxFilmBlurVal">0.00</div></div>
+        </div>
+        <div class="section">
+          <h3>Camera <span class="default-actions"><button class="saveDefBtn" data-kind="post:camera" title="Cameraの現在値を既定値として保存">Save</button><button class="resetDefBtn" data-kind="post:camera" title="保存したCameraの既定値へ戻す (保存が無ければ初期値)">Reset</button><button class="randDefBtn" data-kind="post:camera" title="Cameraの値をランダムに変える">Random 🎲</button></span></h3>
+          <div class="row"><label for="pxCamera">Camera</label><input type="range" id="pxCamera" min="0" max="1" step="0.01" value="0" title="画面の被写体 (透過があれば形、無ければ縁の色と違う所) を見つけて中心に置き、Zoom の倍率で寄る量。0 = OFF。Tone の直前に掛かり、フレームの visual (SYM TYPE / JED TYPE・@frame) には掛からない"><div class="val" id="pxCameraVal">0.00</div></div>
+          <div class="row"><label for="pxCameraZoom" class="sub-label">Camera Zoom</label><input type="range" id="pxCameraZoom" data-sub-of="pxCamera" min="-1" max="1" step="0.01" value="0.5" title="寄る・引く倍率 (0 = 等倍 / 0.5 = 2 倍 / 1 = 4 倍 / -1 = 0.05 倍まで引いて小さく。外は地の色)"><div class="val" id="pxCameraZoomVal">2.00×</div></div>
+          <div class="row"><label for="pxCameraSizeVar" class="sub-label">Camera Size Var</label><input type="range" id="pxCameraSizeVar" data-sub-of="pxCamera" min="0" max="1" step="0.01" value="0" title="Var Beats ごとに倍率をランダムに振る幅 (0 = 一定 / 1 = 1/2〜2 倍。等倍より引くことはない)"><div class="val" id="pxCameraSizeVarVal">0.00</div></div>
+          <div class="row"><label for="pxCameraBeats" class="sub-label">Camera Var Beats</label><input type="range" id="pxCameraBeats" data-sub-of="pxCamera" min="0" max="4" step="1" value="2" title="Size Var で倍率を引き直す周期 (0〜4 = 1 / 2 / 4 / 8 / 16 拍。drone は 120 BPM 換算)"><div class="val" id="pxCameraBeatsVal">4 beats</div></div>
+          <div class="row"><label for="pxCameraFollow" class="sub-label">Camera Follow</label><input type="range" id="pxCameraFollow" data-sub-of="pxCamera" min="0" max="1" step="0.01" value="0.5" title="被写体を追う速さ (0 = ゆっくり / 1 = すぐ)"><div class="val" id="pxCameraFollowVal">0.50</div></div>
+          <div class="row"><label for="pxCameraOrbit" class="sub-label">Camera Orbit</label><input type="range" id="pxCameraOrbit" data-sub-of="pxCamera" min="-1" max="1" step="0.01" value="0" title="3D FX の立体のまわりをカメラが 360° 回る速さ (縦軸まわりの公転。マイナス = 逆回り / 1 = 4 拍で 1 周)。0 に戻すと元の向きへ戻る。3D FX・折り系が掛かっているときだけ効く"><div class="val" id="pxCameraOrbitVal">0.00</div></div>
+          <div class="row"><label for="pxCameraOrbitRev" class="sub-label">Camera Orbit Reverse</label><input type="range" id="pxCameraOrbitRev" data-sub-of="pxCamera" min="0" max="5" step="1" value="0" title="公転の向きを拍ごとに反転する (Off = 一方向 / 1〜16 beats ごとになめらかに減速して逆へ回る = 行って戻る)"><div class="val" id="pxCameraOrbitRevVal">Off</div></div>
+          <div class="row"><label for="pxCameraTilt" class="sub-label">Camera Tilt</label><input type="range" id="pxCameraTilt" data-sub-of="pxCamera" data-step-fixed min="0" max="60" step="5" value="0" title="3D FX の立体を上から見下ろす角度 (0〜60°、5° 刻み)。3D FX・折り系が掛かっているときだけ効く"><div class="val" id="pxCameraTiltVal">0°</div></div>
+        </div>
+        <div class="section">
+          <h3>Windows <span class="default-actions"><button class="saveDefBtn" data-kind="post:frames" title="Windowsの現在値を既定値として保存">Save</button><button class="resetDefBtn" data-kind="post:frames" title="保存したWindowsの既定値へ戻す (保存が無ければ初期値)">Reset</button><button class="randDefBtn" data-kind="post:frames" title="Windowsの値をランダムに変える">Random 🎲</button></span></h3>
+          <h4 class="sub-label" style="margin:10px 0 4px">Windows</h4>
+          <div class="row"><label for="pxWindows">Windows</label><input type="range" id="pxWindows" min="0" max="1" step="0.01" value="0" title="一枚の画面のランダムな部位を、散らばったウィンドウに切り取って並べる (窓によって少し前のフレーム)。値 = 窓の数と背景の暗さ。Camera のあと・Novel / Tone の直前に掛かる"><div class="val" id="pxWindowsVal">0.00</div></div>
+          <div class="row"><label for="pxWindowsStyle" class="sub-label">Windows Style</label>
+            <select id="pxWindowsStyle" data-sub-of="pxWindows" data-norand="1" style="flex:1" title="窓の見た目 (Scatter のとき。Plain = 細い線 / Mac = 古い Mac のタイトルバーの横縞とクローズボックス / Win98 = Windows 98 の立体の枠と紺のタイトルバー / Aqua = OS X の赤・黄・緑のボタンと柔らかい影 / Polaroid = 白い縁と広い下の余白 / Film = 黒い帯とパーフォレーション / Viewfinder = 四隅の括弧と点滅する赤い点 / Terminal = 暗いタイトルバーと緑の蛍光の画面)">
+              <option value="plain">Plain</option><option value="mac">Mac</option><option value="win98">Win98</option><option value="aqua">Aqua</option><option value="polaroid">Polaroid</option><option value="film">Film</option><option value="viewfinder">Viewfinder</option><option value="terminal">Terminal</option>
+            </select>
+          </div>
+          <div class="row"><label for="pxWindowsCount" class="sub-label">Windows Count</label><input type="range" id="pxWindowsCount" data-sub-of="pxWindows" min="0" max="1" step="0.01" value="0.5" title="窓の数 (0 = 1/2 / 0.5 = 量のとおり / 1 = 2 倍。最大 64)"><div class="val" id="pxWindowsCountVal">0.50</div></div>
+          <div class="row"><label for="pxWindowsVar" class="sub-label">Windows Var</label><input type="range" id="pxWindowsVar" data-sub-of="pxWindows" min="0" max="1" step="0.01" value="0.5" title="窓の大きさのばらつき (0 = 均等 / 1 = 極端)"><div class="val" id="pxWindowsVarVal">0.50</div></div>
+          <div class="row"><label for="pxWindowsMove" class="sub-label">Windows Move</label><input type="range" id="pxWindowsMove" data-sub-of="pxWindows" min="0" max="1" step="0.01" value="0.5" title="画面の別の場所を拡大して映す窓の割合 (0 = すべて自分の場所を映す / 1 = すべて別の場所)"><div class="val" id="pxWindowsMoveVal">0.50</div></div>
+          <div class="row"><label for="pxWindowsLine" class="sub-label">Windows Line</label><input type="range" id="pxWindowsLine" data-sub-of="pxWindows" min="0" max="1" step="0.01" value="0.5" title="Plain の窓の線の太さ (0 = 線なし / 0.5 = 1px / 1 = 8px)"><div class="val" id="pxWindowsLineVal">0.50</div></div>
+          <div class="row"><label for="pxWindowsTermColor" class="sub-label">Terminal Color</label><input type="color" id="pxWindowsTermColor" data-sub-of="pxWindows" data-no-midi="1" value="#33ff73" title="Style = Terminal の蛍光の色 (中身の明るさをこの色で出す)"></div>
+          <div class="row"><label for="pxWindowsInvert" class="sub-label">Windows Invert</label><input type="range" id="pxWindowsInvert" data-sub-of="pxWindows" min="0" max="1" step="0.01" value="0.2" title="区切りの途中から白黒が反転する窓 (Manga はコマ) の割合"><div class="val" id="pxWindowsInvertVal">0.20</div></div>
+          <div class="row"><label for="pxWindowsLag" class="sub-label">Windows Lag</label><input type="range" id="pxWindowsLag" data-sub-of="pxWindows" min="0" max="1" step="0.01" value="0.5" title="窓に映すフレームの遅れの最大 (0 = すべていまのフレーム / 1 = 14 フレーム前まで)"><div class="val" id="pxWindowsLagVal">0.50</div></div>
+          <div class="row"><label for="pxWindowsBeats" class="sub-label">Windows Beats</label><input type="range" id="pxWindowsBeats" data-sub-of="pxWindows" min="0" max="4" step="1" value="2" title="窓を並べ直す間隔 (1/4〜4 拍。窓ごとに少しずつずれた時刻で替わる。drone は 120 BPM 換算)"><div class="val" id="pxWindowsBeatsVal">1 beat</div></div>
+          <div class="row"><label for="pxWindowsBg" class="sub-label">Windows Bg</label><input type="range" id="pxWindowsBg" data-sub-of="pxWindows" min="0" max="1" step="0.01" value="1" title="窓の外の暗さ (0 = 元の絵のまま / 1 = 黒)"><div class="val" id="pxWindowsBgVal">1.00</div></div>
+          <div class="row"><label for="pxWindowsHud" class="sub-label">Windows HUD</label><input type="range" id="pxWindowsHud" data-sub-of="pxWindows" min="0" max="1" step="0.01" value="0.5" title="窓の外の装飾の量 (数字のラベル・ブロック・枠の四角・○ に i・＋・●。塊ごとに区切りで替わり、数字は 1/4 拍ごとに回る。0 = なし)"><div class="val" id="pxWindowsHudVal">0.50</div></div>
+          <div class="row"><label for="pxWindowsMarks" class="sub-label">Windows Marks</label><input type="checkbox" id="pxWindowsMarks" data-sub-of="pxWindows" checked title="HUD の記号 (枠の四角・○ に i・＋・●) を出す。OFF = ブロックと数字のラベルだけ"></div>
+          <h4 class="sub-label" style="margin:10px 0 4px">Manga</h4>
+          <div class="row"><label for="pxManga">Manga</label><input type="range" id="pxManga" min="0" max="1" step="0.01" value="0" title="漫画のコマ割り: 画面を斜めの境の段とコマに割り、白い溝と黒枠で囲む。コマごとに自分の場所 (Move の割合は別の場所の拡大) を映す。拍の区切りでコマ割りが替わる"><div class="val" id="pxMangaVal">0.00</div></div>
+          <div class="row"><label for="pxMangaCount" class="sub-label">Manga Count</label><input type="range" id="pxMangaCount" data-sub-of="pxManga" min="0" max="1" step="0.01" value="0.5" title="コマの数 (段数・列数)"><div class="val" id="pxMangaCountVal">0.50</div></div>
+          <div class="row"><label for="pxMangaVar" class="sub-label">Manga Var</label><input type="range" id="pxMangaVar" data-sub-of="pxManga" min="0" max="1" step="0.01" value="0.5" title="コマの大きさのばらつきと境の傾き"><div class="val" id="pxMangaVarVal">0.50</div></div>
+          <div class="row"><label for="pxMangaMove" class="sub-label">Manga Move</label><input type="range" id="pxMangaMove" data-sub-of="pxManga" min="0" max="1" step="0.01" value="0.5" title="画面の別の場所を拡大して映すコマの割合"><div class="val" id="pxMangaMoveVal">0.50</div></div>
+          <div class="row"><label for="pxMangaInvert" class="sub-label">Manga Invert</label><input type="range" id="pxMangaInvert" data-sub-of="pxManga" min="0" max="1" step="0.01" value="0.2" title="区切りの途中から白黒が反転するコマの割合"><div class="val" id="pxMangaInvertVal">0.20</div></div>
+          <div class="row"><label for="pxMangaLag" class="sub-label">Manga Lag</label><input type="range" id="pxMangaLag" data-sub-of="pxManga" min="0" max="1" step="0.01" value="0.5" title="コマに映すフレームの遅れの最大 (0 = 遅れなし)"><div class="val" id="pxMangaLagVal">0.50</div></div>
+          <div class="row"><label for="pxMangaBeats" class="sub-label">Manga Beats</label><input type="range" id="pxMangaBeats" data-sub-of="pxManga" min="0" max="4" step="1" value="2" title="コマ割りを替える間隔 (1/4〜4 拍)"><div class="val" id="pxMangaBeatsVal">1 beat</div></div>
+          <div class="row"><label for="pxMangaBleed" class="sub-label">Manga Bleed</label><input type="range" id="pxMangaBleed" data-sub-of="pxManga" min="0" max="1" step="0.01" value="0.30" title="断ち切りのコマの割合 (ページの縁に接するコマが余白・枠なしで画面の端まで出る)"><div class="val" id="pxMangaBleedVal">0.30</div></div>
+          <div class="row"><label for="pxMangaFocus" class="sub-label">Manga Focus</label><input type="range" id="pxMangaFocus" data-sub-of="pxManga" min="0" max="1" step="0.01" value="0.30" title="集中線の入るコマの割合"><div class="val" id="pxMangaFocusVal">0.30</div></div>
+          <div class="row"><label for="pxMangaSpeed" class="sub-label">Manga Speed</label><input type="range" id="pxMangaSpeed" data-sub-of="pxManga" min="0" max="1" step="0.01" value="0.25" title="平行線 (移動の効果線) の入るコマの割合 (集中線の入らないコマから選ぶ)。本数は Focus Lines、抜ける位置は Focus Hole"><div class="val" id="pxMangaSpeedVal">0.25</div></div>
+          <div class="row"><label for="pxMangaFocusLines" class="sub-label">Focus Lines</label><input type="range" id="pxMangaFocusLines" data-sub-of="pxManga" min="0" max="1" step="0.01" value="0.50" title="集中線の本数 (60〜360 本)"><div class="val" id="pxMangaFocusLinesVal">0.50</div></div>
+          <div class="row"><label for="pxMangaFocusHole" class="sub-label">Focus Hole</label><input type="range" id="pxMangaFocusHole" data-sub-of="pxManga" min="0" max="1" step="0.01" value="0.50" title="集中線の中心の抜けの大きさ"><div class="val" id="pxMangaFocusHoleVal">0.50</div></div>
         </div>
         <div class="section">
           <h3>Tone <span class="default-actions"><button class="saveDefBtn" data-kind="post:tone" title="Novel / Tone の現在値を既定値として保存">Save</button><button class="resetDefBtn" data-kind="post:tone" title="保存した Novel / Tone の既定値へ戻す (保存が無ければ初期値)">Reset</button><button class="randDefBtn" data-kind="post:tone" title="Novel か Tone の量をランダムに変える (色は保持)">Random 🎲</button></span></h3>
@@ -2030,11 +2134,12 @@ try{ if(localStorage.getItem('vj.restore') !== '0'){ var __o=document.getElement
           <div class="row"><label for="pxToneInk" class="sub-label">Tone Ink</label><input type="color" id="pxToneInk" data-sub-of="pxTone" value="#000000" title="トーンのインク色"></div>
           <div class="row"><label for="pxTonePaper" class="sub-label">Tone Paper</label><input type="color" id="pxTonePaper" data-sub-of="pxTone" value="#ffffff" title="トーンの紙色"></div>
           <div class="row"><label for="pxToneMix" class="sub-label">Tone Mix</label><input type="range" id="pxToneMix" data-sub-of="pxTone" min="0" max="1" step="0.01" value="0" title="0 = Ink/Paper の色。1 = 元の色を紙にして Ink を重ねる"><div class="val" id="pxToneMixVal">0.00</div></div>
-          <div class="help" data-i18n-html="tone.help">Tone は Novel のあと、Audio の前に適用。通常の Grad Map で再彩色できます。A BG = None / @gradmask の Grad Map は合成段のままです。</div>
+          <div class="row"><label for="pxToneColor" class="sub-label">Tone Color</label><input type="range" id="pxToneColor" data-sub-of="pxTone" min="0" max="1" step="0.01" value="0" title="0 = Ink/Paper の 2 色。1 = 元の色のまま、RGB ごとに階調化 (グラデだけが粒・網点になる。Grain Noise + Levels 2〜4 で粒状のグラデ)"><div class="val" id="pxToneColorVal">0.00</div></div>
+          <div class="help" data-i18n-html="tone.help">Tone は Novel のあと、Audio の前に適用。通常の Grad Map で再彩色できます。Background = None / @gradmask の Grad Map は合成段のままです。</div>
         </div>
         <div class="section">
           <h3>Audio <span class="pill section-tag">needs audio</span> <span class="default-actions"><button class="saveDefBtn" data-kind="post:audioFx" title="Audioの現在値を既定値として保存">Save</button><button class="resetDefBtn" data-kind="post:audioFx" title="保存したAudioの既定値へ戻す (保存が無ければ初期値)">Reset</button></span></h3>
-          <div class="row"><label>Drive</label><input type="range" id="pxAudioFx" min="0" max="1" step="0.01" value="0" title="【これを上げないと Drive Atk / Drive Rel は効きません】Lens / Blur・Feedback / Glitch / Tone を音で持ち上げる。値が 0 の FX は鳴らない。色調補正・Grad / Auto Map・Material・Texture・Quality は対象外"><div class="val" id="pxAudioFxVal">0.00</div></div>
+          <div class="row"><label>Drive</label><input type="range" id="pxAudioFx" min="0" max="1" step="0.01" value="0" title="【これを上げないと Drive Atk / Drive Rel は効きません】Audio 欄の Mosaic / Shake / Spectrum Warp / Bass Zoom-Pump / Freeze-Shatter / Pop Up / Pixelsort を音で持ち上げる。値が 0 の FX は鳴らない。ほかの欄の FX は持ち上げない"><div class="val" id="pxAudioFxVal">0.00</div></div>
           <div class="row"><label>Drive Atk</label><input type="range" id="pxAudioFxAtk" data-sub-of="pxAudioFx" min="0" max="1" step="0.01" value="0.6" title="0=音の持続 (energy) 寄り / 1=打点 (hit/onset) 寄り"><div class="val" id="pxAudioFxAtkVal">0.60</div></div>
           <div class="row"><label>Drive Rel</label><input type="range" id="pxAudioFxRel" data-sub-of="pxAudioFx" min="0.05" max="1.5" step="0.01" value="0.3" title="打点で跳ねたあと元に戻るまでの秒数。長いほどアタックの余韻が残る"><div class="val" id="pxAudioFxRelVal">0.30</div></div>
           <div class="row sep-top"><label>Shake</label><input type="range" id="pxShake" min="0" max="1" step="0.01" value="0" title="強い音で発火: 発火ごとにランダム方向へ画面シェイク"><div class="val" id="pxShakeVal">0.00</div></div>
@@ -2072,6 +2177,18 @@ try{ if(localStorage.getItem('vj.restore') !== '0'){ var __o=document.getElement
           <div class="row"><label for="pxWaveformWidth" class="sub-label">Waveform Width</label><input type="range" id="pxWaveformWidth" data-sub-of="pxWaveform" min="0.02" max="1" step="0.01" value="1" title="帯ごとの中身の幅 (1 = 隙間なし / 小さいほど細い線になる)"><div class="val" id="pxWaveformWidthVal">1.00</div></div>
           <div class="row"><label for="pxWaveformWidthVar" class="sub-label">Waveform Width Var</label><input type="range" id="pxWaveformWidthVar" data-sub-of="pxWaveform" min="0" max="0.95" step="0.01" value="0.55" title="帯の幅のばらつき (0 = 均等 / 0.55 = 従来)"><div class="val" id="pxWaveformWidthVarVal">0.55</div></div>
           <div class="row"><label>Pixelsort</label><input type="range" id="pxPixsort" min="0" max="1" step="0.01" value="0" title="Freeangle Pixelsort: 明るい部分を角度方向にソート。音量で閾値(ソート量)が変化 (NdGXWD)"><div class="val" id="pxPixsortVal">0.00</div></div>
+          <div class="row"><label>Smear</label><input type="range" id="pxSmear" min="0" max="1" step="0.01" value="0" title="音のヒットごとにランダムな向きへ、絵を引きずる残像 (明るい方を残す)。音が強いほど長く伸びる。FB の Mode とは別に掛かる。0=OFF"><div class="val" id="pxSmearVal">0.00</div></div>
+          <div class="row"><label for="pxSmearLength" class="sub-label">Smear Length</label><input type="range" id="pxSmearLength" data-sub-of="pxSmear" min="0" max="1" step="0.01" value="0.5" title="残像の残り方 (0 = すぐ消える / 1 = 長く残る)"><div class="val" id="pxSmearLengthVal">0.50</div></div>
+          <div class="row"><label for="pxSmearSpeed" class="sub-label">Smear Speed</label><input type="range" id="pxSmearSpeed" data-sub-of="pxSmear" min="0" max="1" step="0.01" value="0.5" title="音で伸びる速さ (0 = 音で伸びない / 1 = ヒットで大きく流れる)"><div class="val" id="pxSmearSpeedVal">0.50</div></div>
+        </div>
+        <div class="section" id="fxFrameSection">
+          <h3>Frame <span class="default-actions"><button class="saveDefBtn" data-kind="post:frame" title="Save current Frame settings as defaults">Save</button><button class="resetDefBtn" data-kind="post:frame" title="Reset Frame to saved defaults">Reset</button><button class="randDefBtn" data-kind="post:frame" title="Randomize Frame">Random 🎲</button></span></h3>
+          <div class="row" data-no-fold><label for="pxFrameAmount">Amount</label><input type="range" id="pxFrameAmount" data-sub-of="pxFrame" min="0" max="1" step="0.01" value="1" title="Frame opacity, independent of Slot B visibility and Crossfade"><div class="val" id="pxFrameAmountVal">1.00</div></div>
+          <div class="row" data-no-fold><label id="pxFrameBlendLabel">Blend</label><div id="pxFrameBlend" class="toggle-btns wrap" data-single data-post-choice data-norand="1" role="group" aria-labelledby="pxFrameBlendLabel"></div></div>
+          <div class="row" data-no-fold><label id="pxFrameInvertLabel">Invert</label><div id="pxFrameInvert" class="toggle-btns" data-single data-post-choice data-norand="1" role="group" aria-labelledby="pxFrameInvertLabel" title="Invert frame colors before blending (右クリック / Option + クリックで仮置き)"><button type="button" data-type="0" aria-pressed="true">Off</button><button type="button" data-type="1" aria-pressed="false">On</button></div></div>
+          <div id="pxFrameTop" class="frame-param-editor" hidden></div>
+          <div class="row frame-choice-row"><label id="pxFrameLabel" for="pxFrameGroup">Frame</label><select id="pxFrameGroup" data-norand="1" data-no-midi="1" title="Frame group (SYM TYPE / JED TYPE / CY / ARAB)"></select><select id="pxFrame" data-midi-key="*:dom~pxFrame~Frame" title="Overlay a frame after Audio and before Color without using a slot" hidden><option value="">None</option></select><div id="pxFrameTiles" class="toggle-btns visGrid frame-tiles" data-single data-post-choice data-norand="1" data-no-midi="1" role="group" aria-labelledby="pxFrameLabel"></div></div>
+          <div id="pxFrameParams" class="frame-param-editor" hidden></div>
         </div>
       </div>
 
@@ -2230,6 +2347,16 @@ try{ if(localStorage.getItem('vj.restore') !== '0'){ var __o=document.getElement
       <!-- TEMPO -->
       <div class="pane" data-pane="tempo">
         <div class="section">
+          <h3>Audio Input</h3>
+          <div class="btnrow">
+            <button id="btnAudioNone" title="音声入力を使わない">Off</button>
+            <button id="btnAudioMic" title="クリックでON / 点灯中に再クリックでOFF (マイク)">Mic</button>
+            <button id="btnAudioDisp" title="クリックでON / 点灯中に再クリックでOFF (画面音声)">System</button>
+            <button id="btnAudioFile" title="Music パネルの音源を入力にする">Music</button>
+          </div>
+        </div>
+
+        <div class="section">
           <h3>BPM</h3>
           <div class="bpmBig" id="bpmBig" title="クリックして BPM を入力">120.0</div>
           <input class="bpmBig bpmBigEdit" id="bpmBigEdit" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" style="display:none">
@@ -2312,7 +2439,7 @@ try{ if(localStorage.getItem('vj.restore') !== '0'){ var __o=document.getElement
           </div>
           <div class="row">
             <label>Param Fade</label>
-            <select id="transParamFade" style="flex:1" title="プリセット適用や Grad Preset 切替 (1-9/0/-/G キー) 時に、Post の数値パラメータを何拍かけて補間するか (0=即時 / Sync=上の Beat 拍数に追従)">
+            <select id="transParamFade" style="flex:1" title="プリセット適用や Grad Preset 切替 (1-9/0/- キー) 時に、Post の数値パラメータを何拍かけて補間するか (0=即時 / Sync=上の Beat 拍数に追従)">
               <option value="0">0 (即時)</option>
               <option value="-1">Sync (Transition の Beat と同じ)</option>
               <option value="0.03125">1/32 beat</option>
@@ -2327,23 +2454,6 @@ try{ if(localStorage.getItem('vj.restore') !== '0'){ var __o=document.getElement
               <option value="16">16 beat</option>
               <option value="32">32 beat</option>
             </select>
-          </div>
-        </div>
-
-        <div class="section">
-          <h3>Audio Input</h3>
-          <div class="btnrow">
-            <button id="btnAudioNone" title="音声入力を使わない">Off</button>
-            <button id="btnAudioMic" title="クリックでON / 点灯中に再クリックでOFF (マイク)">Mic</button>
-            <button id="btnAudioDisp" title="クリックでON / 点灯中に再クリックでOFF (画面音声)">System</button>
-            <button id="btnAudioFile" title="Music パネルの音源を入力にする">Music</button>
-          </div>
-          <div class="help" style="margin-top:8px" data-i18n-html="html.731">
-            <b>System (画面音声・Chrome 系):</b> ピッカーで <b>「Chrome タブ」を選択</b> → 下部の <b>「タブの音声を共有」にチェック</b> → Share。<br>
-            ※ 「ウィンドウ」「画面全体」を選ぶと音声が取れず Permission denied になります。<br>
-            ※ macOS では初回 System Settings → Privacy → Screen Recording で Chrome を許可。<br>
-            <br>
-            シェーダ側: <code>texture(iChannel?, vec2(x, 0.25))</code> でFFT、<code>vec2(x, 0.75)</code> で波形、<code>iEnergy</code> で低〜中域のパワー (0..1)。
           </div>
         </div>
 
@@ -2422,29 +2532,44 @@ try{ if(localStorage.getItem('vj.restore') !== '0'){ var __o=document.getElement
           <div class="row" title="トップバー右側に出す項目"><label>Top Stats</label><div class="toggle-btns" id="setStats"><button type="button" data-stat="bpm">BPM</button><button type="button" data-stat="fps">FPS</button><button type="button" data-stat="cpu">CPU</button><button type="button" data-stat="gpu">GPU</button><button type="button" data-stat="atk">Atk</button><button type="button" data-stat="midi">MIDI</button></div></div>
           <div class="row" title="Preset / Visual のサムネの列数"><label>Thumb Columns</label><div class="toggle-btns" id="setThumbCols"><button type="button" data-cols="2">2</button><button type="button" data-cols="3">3</button><button type="button" data-cols="4">4</button></div></div>
         </div>
-        <div class="section">
-          <h3>Behavior</h3>
-          <div class="row" title="ON のとき、起動時に前回の状態を復元 (3 秒ごとに自動保存)。OFF で毎回クリーン起動"><label for="setRestore">Restore Session</label><input type="checkbox" id="setRestore" data-fn="restore"></div>
-          <div class="row" title="Grad / Blend プレビューバーの表示 (重いとき用)。P キーと同じ"><label for="setMixPrev">Preview Bars</label><input type="checkbox" id="setMixPrev" data-fn="mixPrev"></div>
-          <div class="row" title="Grad / Blend プレビューバーを描き直す間隔 (拍)。長いほど軽い。Grad Map・Hue・Invert を変えたときとスロットを切り替えたときは、間隔を待たずに描き直す"><label for="setMixPrevBeats">Preview Every</label><select id="setMixPrevBeats" data-pref="mixPrevBeats" data-def="4"><option value="1">1 beat</option><option value="2">2 beats</option><option value="4">4 beats</option><option value="8">8 beats</option><option value="16">16 beats</option></select></div>
-          <div class="row" title="起動時に iMouse を拾うかどうか。今の状態は M キーで切り替える (ここでは変わらない)"><label for="setMouse">iMouse (起動時)</label><input type="checkbox" id="setMouse" data-fn="mouse"></div>
-          <div class="row" title="起動時のサーバー取得 (defaults.json・保存デフォルト・S 番号・プリセット・グラデ) を待つ時間。時間切れ・失敗はローカルの値で起動する。Offline = 保存デフォルト・プリセット・グラデのサーバー取得と書き込みをせず、ローカルだけで動く。次回起動から効く"><label for="setSync">Sync Timeout</label><select id="setSync" data-pref="syncTimeout" data-def="none"><option value="none">None</option><option value="5">5 sec</option><option value="10">10 sec</option><option value="offline">Offline</option></select></div>
+        <div class="section" data-collapse-key="Account">
+          <h3>Account</h3>
+          <div class="row" id="setAccountRow" title="Google のアカウントでログインする。ここに出ている名前がいまの User (未ログインは guest)。ログインすると User がそのアカウントになり、保存デフォルト・MIDI マップ・保存プリセットをそのアカウントの保存先に書く。初めてのアカウントはここで作られる。ログインしていなければ guest"><label for="setAccountBtn">Account</label><span id="setAccountName"></span><button type="button" id="setAccountBtn" class="gsi-btn"><svg class="gsi-g" viewBox="0 0 48 48" width="18" height="18" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg><span>Sign in with Google</span></button></div>
+          <div class="row" title="Open は自分のプリセットをほかの人に読み込み専用で表示します。Secret フォルダの中身は出しません。Close は公開しません。User ごとにサーバーへ保存します"><label for="setPresetVisibility">Presets</label><select id="setPresetVisibility"><option value="closed">Close</option><option value="open">Open</option></select></div>
           <div class="row" title="デフォルト保存と MIDI マップをサーバー経由で全端末と共有するか。この端末だけ = 起動時の取得も保存時のアップロードもしない (リハーサル用端末向け)。次回起動から効く"><label for="setShare">Share Defaults</label><select id="setShare" data-pref="shareDefaults" data-def="1"><option value="1">Shared (全端末)</option><option value="0">This device only (この端末だけ)</option></select></div>
-          <div class="row" title="保存デフォルト (各欄の Save / Reset・Visual の並び順・隠した Visual) と MIDI マップを人ごとに分ける。シェーダ・プリセット・Grad などは全員で共有。切り替えるとこの端末の控えを消して読み直す (URL に ?user=synomare を付けて開いても切り替わる)"><label for="setUser">User</label><select id="setUser"><option value="">aratanagara</option><option value="synomare">synomare</option></select></div>
-          <div class="row" title="Visual ごとのデフォルト (Params のエンジン別パラメータ・Shader Params) を基準値 (defaults_visual.json) に戻す。全端末共通。Mix / Transition / Post / Audio の保存値は変わらない"><label for="setVisDefReset">Visual Defaults</label><button type="button" id="setVisDefReset">Reset</button></div>
+          <div class="row" title="起動時のサーバー取得 (defaults.json・保存デフォルト・S 番号・プリセット・グラデ) を待つ時間。時間切れ・失敗はローカルの値で起動する。Offline = 保存デフォルト・プリセット・グラデのサーバー取得と書き込みをせず、ローカルだけで動く。次回起動から効く"><label for="setSync">Sync Timeout</label><select id="setSync" data-pref="syncTimeout" data-def="none"><option value="none">None</option><option value="5">5 sec</option><option value="10">10 sec</option><option value="offline">Offline</option></select></div>
+        </div>
+        <div class="section" data-collapse-key="Startup">
+          <h3>Startup</h3>
+          <div class="row" title="ON のとき、起動時に前回の状態を復元 (3 秒ごとに自動保存)。OFF で毎回クリーン起動"><label for="setRestore">Restore Session</label><input type="checkbox" id="setRestore" data-fn="restore"></div>
+          <div class="row" title="起動時に iMouse を拾うかどうか。今の状態は M キーで切り替える (ここでは変わらない)"><label for="setMouse">iMouse (起動時)</label><input type="checkbox" id="setMouse" data-fn="mouse"></div>
+        </div>
+        <div class="section" data-collapse-key="Live Safety">
+          <h3>Live Safety</h3>
+          <div class="row" title="ON の間は Esc 全リセット・R (リセット)・Backspace・プリセット / グラデ / Bank の削除と上書き・Shift+X (Slot A ⇄ B 交換) を止めてトーストで知らせる。プリセット切替とパラメータ操作は通る"><label for="setLiveLock">Live Lock</label><input type="checkbox" id="setLiveLock" data-pref="liveLock" data-def="0"></div>
           <div class="row" title="Esc による全スロットのリセット。二度押し = 1 秒以内にもう一度 Esc で実行 (Settings・MIDI Learn・モーダルを開いている間の Esc は従来どおり閉じるだけ)"><label for="setEscReset">Esc Reset</label><select id="setEscReset" data-pref="escReset" data-def="double"><option value="double">Double (二度押し・1 秒以内)</option><option value="off">Off (無効)</option></select></div>
           <div class="row" title="Backspace でアクティブスロットを「なし(透明)」にする"><label for="setBsClear">Backspace Clear</label><input type="checkbox" id="setBsClear" data-pref="backspaceClear" data-def="1"></div>
-          <div class="row" title="ON の間だけ Visual タブの Shader / Code / Movie のタイル右上に × を出す (取り込んだ動画は保存ごと削除、ほかは一覧から隠す)"><label for="setDeleteMode">Delete Mode</label><input type="checkbox" id="setDeleteMode" data-pref="deleteMode" data-def="0"></div>
-          <div class="row" title="Delete Mode の × で隠した Shader / Code / Movie を Visual タブへ戻す (全端末で共通)"><label>Hidden Visuals</label><span class="default-actions"><button id="setUnhideVisuals">Restore</button></span></div>
-          <div class="row" title="ON の間は Esc 全リセット・R (リセット)・Backspace・プリセット / グラデ / Bank の削除と上書き・Shift+X (Slot A ⇄ B 交換) を止めてトーストで知らせる。プリセット切替とパラメータ操作は通る"><label for="setLiveLock">Live Lock</label><input type="checkbox" id="setLiveLock" data-pref="liveLock" data-def="0"></div>
           <div class="row" title="フルスクリーン (Shift+F) のあいだ、ステージ上のマウスカーソルを隠す"><label for="setHideCursor">Hide Cursor</label><input type="checkbox" id="setHideCursor" data-pref="hideCursor" data-def="0"></div>
           <div class="row" title="画面のスリープを抑止する (ブラウザ版のみ。アプリ版は常に抑止済み。既定はタッチ端末だけ ON)"><label for="setWakeLock">Wake Lock</label><input type="checkbox" id="setWakeLock" data-pref="wakeLock" data-def="0"></div>
           <div class="row" title="画面下のトースト通知。出さない = Live Lock の警告と Esc 二度押しの案内以外は出さない"><label for="setToasts">Toasts</label><select id="setToasts" data-pref="toasts" data-def="all"><option value="all">All (すべて)</option><option value="off">Off (出さない)</option></select></div>
         </div>
+        <div class="section" data-collapse-key="Fonts">
+          <h3>Fonts</h3>
+          <div class="row" title="この端末にインストールされた書体を、書体を選べる欄 (Glitch Type・Novel Font・Type Deformer など) の一覧に足す。書体名 (Font Book の名前) を入れて Add。User ごとに保存し、書体が入っていない端末では一覧に出ない。読み直しで反映"><label for="setFontName">Fonts</label><input type="text" id="setFontName" list="setFontList" placeholder="Font name" style="flex:1;min-width:0"><datalist id="setFontList"></datalist><span class="default-actions"><button type="button" id="setFontAdd">Add</button></span></div>
+          <div id="setFontItems"></div>
+        </div>
+        <div class="section" data-collapse-key="Music">
+          <h3>Music</h3>
+          <div class="row" title="Music の YouTube の曲で動画を映す。OFF (既定) は音だけ (player は高さ 0 で動かしたまま)"><label for="setShowVideo">Show Video</label><input type="checkbox" id="setShowVideo"></div>
+          <div class="row" id="setYtLinkRow" style="display:none" title="Account で Google にログインすると、Music の YouTube 検索と Load Timestamps (概要・コメントの秒数) が使えます。API キーは管理者がサーバーに設定します。1 人 1 日 200 回まで"><label>YouTube</label><span style="flex:1;min-width:0;white-space:normal">Account ログイン中に利用できます</span></div>
+          <div class="row" id="setYtKeyRow" style="display:none;flex-wrap:wrap" title="管理者だけが編集できます。サーバーに保存して全員で使います。空欄で Save しても既存のキーを保持し、Clear で削除します"><label for="setYtApiKey">YouTube API Key</label><input id="setYtApiKey" type="password" autocomplete="new-password" maxlength="200" style="flex:1;min-width:120px" disabled><span class="default-actions"><button type="button" id="setYtKeySave" disabled>Save</button><button type="button" id="setYtKeyClear" disabled>Clear</button></span></div>
+          <div class="row" id="setSpLinkRow" style="display:none" title="Account で Google にログインしてから Log In を押すと、Spotify の検索とフル尺の再生 (有料会員) が使えます。Client ID の入力は不要です。開発中のアプリでは、管理者が Spotify のメールを User Management に登録する必要があります。Spotify のトークンはこの端末だけに保存します"><label for="setSpLogin">Spotify</label><span class="default-actions"><button type="button" id="setSpLogin">Log In</button></span></div>
+          <div class="row" id="setSpClientRow" style="display:none;flex-wrap:wrap" title="管理者だけが編集できます。サーバーに保存して全員で使います。変更は次の Spotify Log In から反映されます。空欄で Save すると連携を無効にします"><label for="setSpClientId">Spotify Client ID</label><input id="setSpClientId" type="text" autocomplete="off" maxlength="32" style="min-width:120px" disabled><span class="default-actions"><button type="button" id="setSpClientSave" disabled>Save</button></span></div>
+        </div>
         <div class="section">
           <h3>Performance</h3>
           <div class="row" title="プリセットタイルにマウスを乗せたときのライブ再生。OFF にすると重いシェーダの上を通っても描画しない"><label for="setHover">Hover Preview</label><input type="checkbox" id="setHover" data-pref="hoverPreview" data-def="1"></div>
-          <div class="row" title="起動後に動画を順に先読みする。OFF = 先読みしない (弱い回線で帯域を節約。OFF は次回起動から。ON に戻すとその場で始まる)"><label for="setVidPre">Video Preload</label><input type="checkbox" id="setVidPre" data-pref="videoPreload" data-def="1"></div>
+          <div class="row" title="動画やプリセットにカーソルを置くと先頭フレームを先読みする。Web 配信では起動後に動画も順にキャッシュする"><label for="setVidPre">Video Preload</label><input type="checkbox" id="setVidPre" data-pref="videoPreload" data-def="1"></div>
           <div class="row" title="ON 中は動画・画像・シェーダを端末へ保存し、全動画の逆再生用 RGBA フレームバッファも IndexedDB へ永続保存します。ON にするとその場で全素材のダウンロードと復号が走ります"><label for="btnLoadAll">Full Cache</label><button type="button" id="btnLoadAll" class="set-cache"><span class="lb">Off</span></button></div>
         </div>
         <div class="section">
@@ -2458,6 +2583,7 @@ try{ if(localStorage.getItem('vj.restore') !== '0'){ var __o=document.getElement
           <div class="row" title="All = プリセット切替もライブ操作もフェード / Preset only = プリセット・状態の切替だけフェードし、MIDI コンやスライダーの操作は即反映。Transition のデフォルトとして全端末で共有されます"><label for="transParamFadeScope">Param Fade Scope</label><select id="transParamFadeScope"><option value="all">All (プリセット + ライブ操作)</option><option value="preset">Preset only (ライブ操作は即反映)</option></select></div>
           <div class="row" title="Tap テンポで倍・半分に畳む BPM の範囲。DnB は 90–200、ダブは 80–160 など曲に合わせる"><label for="setTapRange">Tap Range</label><select id="setTapRange" data-pref="tapRange" data-def="60-180"><option value="60-180">60–180</option><option value="80-160">80–160</option><option value="90-200">90–200</option></select></div>
           <div class="row" title="プリセットタイルのクリック・ドロップによる切替を拍の頭まで待つ (小節は 4 拍。待機中に押し直すと最後の操作に置き換わる)"><label for="setQuant">Preset Quantize</label><select id="setQuant" data-pref="presetQuantize" data-def="now"><option value="now">Now (即時)</option><option value="beat">Next beat (次の拍)</option><option value="bar">Next bar (次の小節)</option></select></div>
+          <div class="row" title="プリセットを切り替えたとき、新しいプリセットのシェーダ・素材・文字の準備が整うまで前の出力を止めたまま出し、整ったら切り替えて、そのプリセットの時間を頭から始める (BPM・拍はそのまま)。10 秒で準備が終わらなければ従来どおり背景色を先に出して切り替える。OFF = 背景色を先に出して準備を待つ"><label for="setPresetWait">Preset: Wait Until Ready</label><input type="checkbox" id="setPresetWait" data-pref="presetWait" data-def="0"></div>
         </div>
         <div class="section">
           <h3>MIDI</h3>
@@ -2517,6 +2643,14 @@ try{ if(localStorage.getItem('vj.restore') !== '0'){ var __o=document.getElement
           <div class="row" title="録画にシステム音声 (Audio = System のとき) を含める。OFF = 映像のみ"><label for="setRecAudio">Record Audio</label><input type="checkbox" id="setRecAudio" data-pref="recAudio" data-def="1"></div>
           <div class="row" title="スクショ (Cmd/Ctrl+S) の保存形式。PNG = 劣化なし・大きい / JPEG = 小さい・透過なし / WebP = 小さい。このブラウザで書けない形式はグレー"><label for="setShotFmt">Screenshot</label><select id="setShotFmt" data-pref="shotFormat" data-def="png"><option value="png">PNG</option><option value="jpeg">JPEG</option><option value="webp">WebP</option></select></div>
           <div class="row" title="録画 (Cmd/Ctrl+R) の保存形式。MOV / MP4 = H.264 (Mac・iPhone・編集ソフトで扱いやすい) / WebM = VP9 (ブラウザ向け)。このブラウザで書けない形式はグレー"><label for="setRecFmt">Video</label><select id="setRecFmt" data-pref="recFormat" data-def="mov"><option value="mov">MOV (H.264)</option><option value="mp4">MP4 (H.264)</option><option value="webm">WebM (VP9)</option></select></div>
+          <div class="row"><label for="setCaptureDest">Save To</label><select id="setCaptureDest"><option value="download" data-i18n="ダウンロード (既定)">ダウンロード (既定)</option><option value="folder" data-i18n="フォルダ選択">フォルダ選択</option></select><button id="setCaptureFolder" type="button" data-i18n="選択…">選択…</button></div>
+          <div class="help" id="setCaptureStatus" role="status"></div>
+          <div class="help" data-i18n="録画・スクショ共通。この端末だけに保存します。ファイル名は日時から自動生成し、同名があれば連番を付けます。">録画・スクショ共通。この端末だけに保存します。ファイル名は日時から自動生成し、同名があれば連番を付けます。</div>
+        </div>
+        <div class="section" data-collapse-key="Admin" id="setAdminSection" style="display:none">
+          <h3>Admin</h3>
+          <div class="row" style="display:none" title="管理者のみ。ON の間だけ全 Visual のタイル右上に × を出す (取り込んだ画像・動画は保存ごと削除、組み込みは一覧から隠す)"><label for="setDeleteMode">Delete Mode</label><input type="checkbox" id="setDeleteMode" disabled data-pref="deleteMode" data-def="0"></div>
+          <div class="row" style="display:none" title="管理者のみ。Delete Mode の × で隠した全種類の Visual を一覧へ戻す (削除した取り込み素材は戻らない)"><label>Hidden Visuals</label><span class="default-actions"><button id="setUnhideVisuals" disabled>Restore</button></span></div>
         </div>
         <div class="section">
           <h3>Diagnostics <span class="pill" id="diagStat" style="font-size:9px">—</span></h3>
@@ -2542,20 +2676,8 @@ try{ if(localStorage.getItem('vj.restore') !== '0'){ var __o=document.getElement
             <button id="btnDefaultsImport" title="Export の JSON (プリセットと Save 値。旧形式の Save 値だけも可) を確認して読み込む">Import</button>
           </span></h3>
           <input type="file" id="defaultsFile" accept=".json,application/json" hidden>
+          <div class="row" title="Visual ごとのデフォルト (Params のエンジン別パラメータ・Shader Params) を基準値 (defaults_visual.json) に戻す。全端末共通。Mix / Transition / Post / Audio の保存値は変わらない"><label for="setVisDefReset">Visual Defaults</label><button type="button" id="setVisDefReset">Reset</button></div>
           <div class="help" style="margin-top:6px;font-size:10px" data-i18n-html="html.736">Save したパラメータを JSON で保存・復元します。画像・動画・プリセット一覧・端末固有の設定は対象外です。Import はファイル内のキーだけを上書きし、現在のビジュアルが含まれていれば保存値を反映します。</div>
-        </div>
-      </div>
-      <!-- CONSOLE (トップバーの Console で右パネルを切替。アプリ版だけ)。mode/console.js が Claude Code (desktop/claude.js) へ依頼を渡す -->
-      <div class="pane" data-pane="console" id="consolePane">
-        <div class="pane-head">
-          <h3>Console<span class="grow"></span><button type="button" id="conDevtools" title="開発者ツールを開く / 閉じる">DevTools</button><button type="button" class="modal-close" data-icon="close" title="閉じる (Esc)"></button></h3>
-        </div>
-        <div class="section">
-          <div class="help" id="conNote"></div>
-          <div class="btnrow"><select id="conTarget" aria-label="依頼の宛先" title="依頼の宛先: このアプリで Claude Code を動かす / Reason Network で作業中のセッションへ送る"><option value="">このアプリで実行 (Claude Code)</option></select><button type="button" id="conRefresh" title="セッションの一覧を読み直す">↻</button></div>
-          <textarea id="conPrompt" rows="4" aria-label="Claude Code への依頼" placeholder="例: presets/xxx.json の speed を 0.5 に (Cmd+Enter で送信)"></textarea>
-          <div class="btnrow"><button type="button" id="conSend">Send</button><button type="button" id="conStop" disabled>Stop</button><button type="button" id="conNew" title="会話をリセットして新しく始める (それまでは前の依頼の続きとして話せる)">New</button><button type="button" id="conReloadPage" title="状態を保存してページを読み直す (書き換えたファイルを反映)">Reload Page</button></div>
-          <div id="conLog" class="con-log" aria-live="polite"></div>
         </div>
       </div>
       <!-- HELP (トップバーの Help で右パネルを切替)。ショートカットは CLAUDE.md のホットキー節が正。変更したらここも合わせて更新する -->
@@ -2579,7 +2701,7 @@ try{ if(localStorage.getItem('vj.restore') !== '0'){ var __o=document.getElement
         <div class="section">
           <h3>ショートカット: 基本</h3>
           <table class="help-table">
-            <tr><td><kbd>Space</kbd></td><td data-i18n-html="html.737">Draw フリーズ (シェーダ類の時間更新 ON/OFF。描画は継続)</td></tr>
+            <tr><td><kbd>Space</kbd></td><td data-i18n-html="html.737">Draw フリーズ (シェーダ類の時間更新 ON/OFF。描画は継続)。2 回連打 = 初期フレームに戻して静止 (3 回目で頭から再生)</td></tr>
             <tr><td><kbd>Esc</kbd></td><td data-i18n-html="html.738">二度押し (1 秒以内) で全スロットを「なし(透明)」に + 各パラメータを保存値/初期値へリセット (Settings の Esc Reset で無効にできる)。Settings / Help を開いているときは閉じるだけ</td></tr>
             <tr><td><kbd>R</kbd></td><td data-i18n-html="html.739">FX / Params / Transition / Code / IMAGON / Pan・Zoom を保存値・初期値へリセット (スロットは保持)。Slot A / B を選んでいる間は、そのスロットのもの (スロット別の Color / Novel / Tone・その Visual の Params・Pan / Zoom) だけを戻す。A+B を選んで <kbd>R</kbd> = 最後に読んだ保存プリセットを読み直す (プリセットを読んでいなければ全部を保存値・初期値へ)</td></tr>
             <tr><td><kbd>Cmd/Ctrl + Z</kbd></td><td data-i18n-html="html.undoRow">Undo / <kbd>Cmd/Ctrl + Shift + Z</kbd>・<kbd>Cmd/Ctrl + Y</kbd> Redo。保存プリセットの削除は Undo で戻せる (上書きは戻らない)</td></tr>
@@ -2592,6 +2714,7 @@ try{ if(localStorage.getItem('vj.restore') !== '0'){ var __o=document.getElement
           <h3>ショートカット: スロット</h3>
           <table class="help-table">
             <tr><td><kbd>X</kbd></td><td data-i18n-html="html.744">操作中のスロットを切替 / <kbd>Shift + X</kbd> Slot A ⇄ B 交換 (絵と、スロット別の Color / Novel / Tone も入れ替わる。Live Lock 中は無効)</td></tr>
+            <tr><td><kbd>⌘/Ctrl + C</kbd> / <kbd>V</kbd></td><td>選んでいる Slot (A / B) のコピー / ペースト (Visual・その値・スロット別の Color / Novel / Tone。Pan / Zoom と Mix は対象外)</td></tr>
             <tr><td><kbd>[</kbd> / <kbd>]</kbd></td><td data-i18n-html="html.745">Slot A / B の表示 ON/OFF / <kbd>\</kbd> クロスフェードのフリップ</td></tr>
             <tr><td><kbd>Backspace</kbd></td><td data-i18n-html="html.746">FX / Params の仮置きがあれば破棄 / それ以外は操作中のスロットを透明に (Settings の Backspace Clear で無効にできる)。A+B 選択中は IMAGON / Manga キャンバスと吹き出しをクリア + User Pan/Zoom リセット + 初期フレームに戻す / <kbd>Shift + Backspace</kbd> Visual 固有の操作</td></tr>
             <tr><td data-i18n-html="html.747"><kbd>Shift</kbd> 単押し</td><td data-i18n-html="html.748">Visual 固有の操作 (背景切替、組方向など)</td></tr>
@@ -2628,10 +2751,10 @@ try{ if(localStorage.getItem('vj.restore') !== '0'){ var __o=document.getElement
           <h3>ショートカット: 表示・出力</h3>
           <table class="help-table">
             <tr><td><kbd>Shift + F</kbd></td><td data-i18n-html="html.769">フルスクリーン</td></tr>
-            <tr><td><kbd>P</kbd></td><td data-i18n-html="html.770">Grad / Blend プレビューバーの表示トグル (負荷対策)</td></tr>
             <tr><td><kbd>O</kbd></td><td data-i18n-html="html.771">IMAGON トグル</td></tr>
             <tr><td><kbd>Cmd/Ctrl + R</kbd></td><td>Record ON / OFF</td></tr>
             <tr><td><kbd>Cmd/Ctrl + S</kbd></td><td data-i18n-html="html.772">スクリーンショットを PNG 保存 / <kbd>Cmd/Ctrl + Shift + S</kbd> 状態の手動保存</td></tr>
+            <tr><td><kbd>Cmd/Ctrl + W</kbd></td><td>(アプリ版) 確認のうえ Projector (外部ディスプレイ) だけを閉じる</td></tr>
             <tr><td><kbd>Cmd/Ctrl + Enter</kbd></td><td data-i18n-html="html.773">エディタのシェーダをコンパイル</td></tr>
           </table>
         </div>
@@ -2649,11 +2772,11 @@ try{ if(localStorage.getItem('vj.restore') !== '0'){ var __o=document.getElement
             <dt data-i18n-html="html.782">テンポを曲に合わせたい</dt>
             <dd data-i18n-html="html.783">拍に合わせて <kbd>T</kbd> を数回叩きます (Timing の Tap と同じ)。BPM の大きな数字をクリックすると直接入力でき、Reset Φ で拍の頭を合わせられます。</dd>
             <dt data-i18n-html="html.784">値を元に戻したい</dt>
-            <dd data-i18n-html="html.785">スライダーはダブルクリックでデフォルト値に戻ります。各欄の Reset はその欄を保存したデフォルトへ (保存が無ければ初期値。保存は消えません)、FX タブの Reset All FX は FX だけをまとめて、<kbd>R</kbd> は FX / Params / Transition などをまとめて戻します (スロットは残ります。Slot A / B を選んでいる間はそのスロットだけ)。直前の操作は <kbd>Cmd/Ctrl + Z</kbd> で取り消せます。</dd>
+            <dd data-i18n-html="html.785">スライダーはダブルクリックでデフォルト値に戻ります。各欄の Reset はその欄を保存したデフォルトへ (保存が無ければ初期値。保存は消えません)、FX タブの Reset All は FX だけをまとめて、<kbd>R</kbd> は FX / Params / Transition などをまとめて戻します (スロットは残ります。Slot A / B を選んでいる間はそのスロットだけ)。直前の操作は <kbd>Cmd/Ctrl + Z</kbd> で取り消せます。</dd>
             <dt data-i18n-html="html.786">今の状態を残したい</dt>
             <dd data-i18n-html="html.787">Preset タブの「+ Save Current」で、全体の状態をプリセットにします。各欄の Save は、その欄の起動時のデフォルトを保存します。Settings の Restore を ON にすると、次回の起動で前回の状態に戻ります。</dd>
             <dt data-i18n-html="html.796">FX を試してから確定したい</dt>
-            <dd data-i18n-html="html.797">FX タブと Params タブ (Visual の欄) の欄を右クリック (または <kbd>Option</kbd> + クリック) すると、出力には掛けずに仮置きになり、ステージの右半分に仮置きを足した絵が出ます。<kbd>Enter</kbd> でまとめて確定、<kbd>Backspace</kbd> で破棄します。</dd>
+            <dd data-i18n-html="html.797">FX タブと Params タブ (Visual の欄)、ステージ下の Blend ボタンを右クリック (または <kbd>Option</kbd> + クリック) すると、出力には掛けずに仮置きになり、ステージの右半分に仮置きを足した絵が出ます。<kbd>Enter</kbd> でまとめて確定、<kbd>Backspace</kbd> で破棄します。FX の Grad の「現在」行はクリックで再適用、右クリックで仮置きできます。</dd>
             <dt data-i18n-html="html.798">よく使う行をまとめたい</dt>
             <dd data-i18n-html="html.799">Params タブで行ラベルの左のチェック (ピン) を入れると、その行の写しが Pinned 欄に出ます (Shader Params とエンジンの欄)。写しを動かすと元の行も動きます。ピンは全端末で共通です。</dd>
             <dt data-i18n-html="html.802">自分用の保存先を使いたい (User)</dt>
@@ -2663,7 +2786,7 @@ try{ if(localStorage.getItem('vj.restore') !== '0'){ var __o=document.getElement
             <dt data-i18n-html="html.790">外部ディスプレイに出したい</dt>
             <dd data-i18n-html="html.791">トップバーの Projector で出力専用のウィンドウを開き、外部ディスプレイへ移します。出力の解像度は Settings の Resolution で変えます。</dd>
             <dt data-i18n-html="html.792">重い・カクつく</dt>
-            <dd data-i18n-html="html.793"><kbd>P</kbd> で Grad / Blend のプレビューバーを隠す、Settings の Output (FPS Cap・Resolution) を下げる、FX を減らす、の順で試してください。</dd>
+            <dd data-i18n-html="html.793">Settings の Output (FPS Cap・Resolution) を下げる、FX を減らす、の順で試してください。</dd>
             <dt data-i18n-html="html.794">録画したい</dt>
             <dd data-i18n-html="html.795">Record (<kbd>Cmd/Ctrl + R</kbd>) で開始・停止します。画面音声を ON にしていれば音声も入ります。静止画は Shot (<kbd>Cmd/Ctrl + S</kbd>) で PNG 保存です。</dd>
           </dl>
@@ -2676,82 +2799,89 @@ try{ if(localStorage.getItem('vj.restore') !== '0'){ var __o=document.getElement
 
 <div class="toast" id="toast"></div>
 
-<script src="presetid.js?v=1796145902"></script>
+<script src="presetid.js?v=1797094891"></script>
 <script>I18n.init();</script>
-<script src="presets.js?v=1796145902"></script>
-<script src="mode/layer.js?v=1796145902"></script>
-<script src="vendor/iro.min.js?v=1796145902"></script>
-<script src="vendor/mediabunny.min.js?v=1796145902"></script>
-<script src="mode/localfonts.js?v=1796145902"></script>
-<script src="mode/textdeform-budget.js?v=1796145902"></script>
-<script src="mode/textdeform.js?v=1796145902"></script>
-<script src="mode/textdeform-texts.js?v=1796145902"></script>
-<script src="mode/textdeform-upstream.js?v=1796145902"></script>
-<script src="mode/textdeform-comp.js?v=1796145902"></script>
-<script src="mode/textdeform-surface.js?v=1796145902"></script>
-<script src="mode/textdeform-looks.js?v=1796145902"></script>
-<script src="mode/textdeform-vector.js?v=1796145902"></script>
-<script src="mode/textdeform-canvas.js?v=1796145902"></script>
-<script src="mode/ugomeki.js?v=1796145902"></script>
-<script src="mode/slicer.js?v=1796145902"></script>
-<script src="mode/video-reverse.js?v=1796145902"></script>
-<script src="mode/video.js?v=1796145902"></script>
-<script src="mode/aratanagara.js?v=1796145902"></script>
-<script src="vendor/p5.min.js?v=1796145902"></script>
-<script src="mode/cyberui.js?v=1796145902"></script>
-<script src="mode/novel.js?v=1796145902"></script>
-<script src="shaders/inkelly.js?v=1796145902"></script>
-<script src="sketchfx.js?v=1796145902"></script>
-<script src="pixelsortfx.js?v=1796145902"></script>
-<script src="shaders/boltzmann.js?v=1796145902"></script>
-<script src="mode/pen.js?v=1796145902"></script>
-<script src="shaders/caverns.js?v=1796145902"></script>
-<script src="mode/shelf.js?v=1796145902"></script>
-<script src="shaders/ribbon.js?v=1796145902"></script>
-<script src="mode/photoplane.js?v=1796145902"></script>
-<script src="mode/shredder.js?v=1796145902"></script>
-<script src="mode/transflock.js?v=1796145902"></script>
-<script src="mode/liquidpeel.js?v=1796145902"></script>
-<script src="mode/windflock.js?v=1796145902"></script>
-<script src="mode/rhizome.js?v=1796145902"></script>
-<script src="mode/surrealfloat.js?v=1796145902"></script>
-<script src="mode/chrometype.js?v=1796145902"></script>
-<script src="mode/texts.js?v=1796145902"></script>
-<script src="mode/glitchtype.js?v=1796145902"></script>
-<script src="mode/tower4149.js?v=1796145902"></script>
-<script src="mode/photoshards.js?v=1796145902"></script>
-<script src="mode/construct-layout.js?v=1796145902"></script>
-<script src="mode/fude.js?v=1796145902"></script>
-<script src="mode/image.js?v=1796145902"></script>
-<script src="mode/imgconstruct.js?v=1796145902"></script>
-<script src="mode/spacetype.js?v=1796145902"></script>
-<script src="fx3d.js?v=1796145902"></script>
-<script src="fx3d-layers.js?v=1796145902"></script>
-<script src="fx3d-cubes.js?v=1796145902"></script>
-<script src="fx3d-blinds.js?v=1796145902"></script>
-<script src="fx3d-diorama.js?v=1796145902"></script>
-<script src="fx3d-points.js?v=1796145902"></script>
-<script src="fx3d-gravity.js?v=1796145902"></script>
-<script src="fx3d-globe.js?v=1796145902"></script>
-<script src="fx3d-tunnel.js?v=1796145902"></script>
-<script src="fx3d-extrude.js?v=1796145902"></script>
-<script src="fx3d-rock.js?v=1796145902"></script>
-<script src="fx3d-bands.js?v=1796145902"></script>
-<script src="pollockfx.js?v=1796145902"></script>
-<script src="overlay.js?v=1796145902"></script>
-<script src="gif.js?v=1796145902"></script>
-  <script src="ui-icons.js?v=1796145902"></script>
-<script src="mode/beatshift.js?v=1796145902"></script>
-  <script src="mode/console.js?v=1796145902"></script>
-  <script src="mode/setlist.js?v=1796145902"></script>
-  <script src="ditherblur.js?v=1796145902"></script>
-  <script src="app.js?v=1796145902"></script>
-  <script src="autopilot.js?v=1796145902"></script>
-  <script src="crash-guard.js?v=1796145902"></script>
-  <script src="backdrop-clip.js?v=1796145902"></script>
-  <script src="ui-scrollbar.js?v=1796145902"></script>
-  <script src="ui-settings.js?v=1796145902"></script>
-<script src="camroll.js?v=1796145902" defer></script>
-<script src="dbltap.js?v=1796145902" defer></script>
+<script src="presets.js?v=1797094891"></script>
+<script src="mode/layer.js?v=1797094891"></script>
+<script src="vendor/iro.min.js?v=1797094891"></script>
+<script src="vendor/mediabunny.min.js?v=1797094891"></script>
+<script src="mode/localfonts.js?v=1797094891"></script>
+<script src="mode/textdeform-budget.js?v=1797094891"></script>
+<script src="mode/textdeform.js?v=1797094891"></script>
+<script src="mode/textdeform-texts.js?v=1797094891"></script>
+<script src="mode/textdeform-upstream.js?v=1797094891"></script>
+<script src="mode/textdeform-comp.js?v=1797094891"></script>
+<script src="mode/textdeform-surface.js?v=1797094891"></script>
+<script src="mode/textdeform-looks.js?v=1797094891"></script>
+<script src="mode/textdeform-vector.js?v=1797094891"></script>
+<script src="mode/textdeform-canvas.js?v=1797094891"></script>
+<script src="mode/ugomeki.js?v=1797094891"></script>
+<script src="mode/slicer.js?v=1797094891"></script>
+<script src="mode/video-reverse.js?v=1797094891"></script>
+<script src="mode/video.js?v=1797094891"></script>
+<script src="mode/aratanagara.js?v=1797094891"></script>
+<script src="vendor/p5.min.js?v=1797094891"></script>
+<script src="mode/cyberui.js?v=1797094891"></script>
+<script src="mode/novel.js?v=1797094891"></script>
+<script src="shaders/inkelly.js?v=1797094891"></script>
+<script src="sketchfx.js?v=1797094891"></script>
+<script src="pixelsortfx.js?v=1797094891"></script>
+<script src="shaders/boltzmann.js?v=1797094891"></script>
+<script src="mode/pen.js?v=1797094891"></script>
+<script src="shaders/caverns.js?v=1797094891"></script>
+<script src="mode/shelf.js?v=1797094891"></script>
+<script src="shaders/ribbon.js?v=1797094891"></script>
+<script src="mode/photoplane.js?v=1797094891"></script>
+<script src="mode/shredder.js?v=1797094891"></script>
+<script src="mode/transflock.js?v=1797094891"></script>
+<script src="mode/liquidpeel.js?v=1797094891"></script>
+<script src="mode/windflock.js?v=1797094891"></script>
+<script src="mode/rhizome.js?v=1797094891"></script>
+<script src="mode/surrealfloat.js?v=1797094891"></script>
+<script src="material.js?v=1797094891"></script>
+<script src="mode/chrometype.js?v=1797094891"></script>
+<script src="account.js?v=1797094891"></script>
+<script src="mode/texts.js?v=1797094891"></script>
+<script src="mode/glitchtype.js?v=1797094891"></script>
+<script src="mode/tower4149.js?v=1797094891"></script>
+<script src="mode/photoshards.js?v=1797094891"></script>
+<script src="mode/guattari.js?v=1797094891"></script>
+<script src="mode/construct-layout.js?v=1797094891"></script>
+<script src="mode/ink-brush.js?v=1797094891"></script>
+<script src="mode/fude.js?v=1797094891"></script>
+<script src="mode/attractor.js?v=1797094891"></script>
+<script src="mode/image.js?v=1797094891"></script>
+<script src="mode/imgconstruct.js?v=1797094891"></script>
+<script src="mode/spacetype.js?v=1797094891"></script>
+<script src="fx3d.js?v=1797094891"></script>
+<script src="fx3d-layers.js?v=1797094891"></script>
+<script src="fx3d-cubes.js?v=1797094891"></script>
+<script src="fx3d-blinds.js?v=1797094891"></script>
+<script src="fx3d-diorama.js?v=1797094891"></script>
+<script src="fx3d-points.js?v=1797094891"></script>
+<script src="fx3d-gravity.js?v=1797094891"></script>
+<script src="fx3d-globe.js?v=1797094891"></script>
+<script src="fx3d-tunnel.js?v=1797094891"></script>
+<script src="fx3d-extrude.js?v=1797094891"></script>
+<script src="fx3d-rock.js?v=1797094891"></script>
+<script src="fx3d-bands.js?v=1797094891"></script>
+<script src="pollockfx.js?v=1797094891"></script>
+<script src="overlay.js?v=1797094891"></script>
+<script src="gif.js?v=1797094891"></script>
+  <script src="ui-icons.js?v=1797094891"></script>
+<script src="mode/beatshift.js?v=1797094891"></script>
+  <script src="mode/spotify.js?v=1797094891"></script>
+  <script src="mode/setlist.js?v=1797094891"></script>
+  <script src="ditherblur.js?v=1797094891"></script>
+  <script src="capture-save.js?v=1797094891"></script>
+  <script src="app.js?v=1797094891"></script>
+  <script src="mode/frame-controls.js?v=1797094891"></script>
+  <script src="autopilot.js?v=1797094891"></script>
+  <script src="crash-guard.js?v=1797094891"></script>
+  <script src="backdrop-clip.js?v=1797094891"></script>
+  <script src="ui-scrollbar.js?v=1797094891"></script>
+  <script src="ui-settings.js?v=1797094891"></script>
+<script src="camroll.js?v=1797094891" defer></script>
+<script src="dbltap.js?v=1797094891" defer></script>
 </body>
 </html>

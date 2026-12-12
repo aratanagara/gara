@@ -1,3 +1,4 @@
+var _glULoc = (typeof globalThis !== 'undefined' && globalThis._glULoc) || (globalThis._glULoc = (gl, p, n) => { if(!p) return null; let m = p._uLocMap; if(!m) m = p._uLocMap = new Map(); let l = m.get(n); if(l === undefined){ l = gl.getUniformLocation(p, n); m.set(n, l); } return l; });
 'use strict';
 /* 岩のメッシュ化 (RockMesh) — 表示中のシェーダの SDF をそのままポリゴンにする (S035 Flowing Metal 用)。
    対象: スロットのシェーダが fm_sdf (距離関数)・fm_cam (画面の点 → 目と光線)・fm_camBasis・fm_normal・fm_shade (色付け) を持つとき。
@@ -33,6 +34,7 @@ const RockMesh = {
   _progs(gl, slot){
     if(this._cache && this._cache.src === slot.src) return this._cache;
     if(this._cache){
+      this._cache.links.cancel();
       ['view', 'ball'].forEach(g=>{ const c = this._cache[g]; if(c) ['sdf', 'cell', 'mesh', 'zpre'].forEach(k=>{ if(c[k]) gl.deleteProgram(c[k]); }); });
       if(this._cache.center) gl.deleteProgram(this._cache.center);
       if(this._tex) this._tex.centerOk = false;   // シェーダが替わったら中心を取り直す
@@ -44,12 +46,7 @@ const RockMesh = {
     const camGLSL = this._camGLSL(pp.code);
     const vsQuad = `#version 300 es
 void main(){ vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0); gl_Position = vec4(p, 0.0, 1.0); }`;
-    const mk = (vs, fs, id)=>{
-      const v = GL._compile(gl.VERTEX_SHADER, vs), f = GL._compile(gl.FRAGMENT_SHADER, fs);
-      const p = GL._link(v, f);
-      if(!p || p.err){ console.error('RockMesh program failed:', id, p && p.err); return null; }
-      return p;
-    };
+    const links = Fx3d.meshLinks(gl);
     // 半径 C で描き分ける: uRmCut.x より内は描かない (view) / uRmCut.y より外は描かない (ball)
     const cut = `uniform vec2 uRmCut;
 in float vR;   // 球の中心からの距離
@@ -176,7 +173,12 @@ void main(){
     vEye = eye + v2w * (qc + o);
   }
 }`;
-      return { name, NX, NY, NZ, sdf: mk(vsQuad, sdfFS, name + ':sdf'), cell: mk(vsQuad, cellFS, name + ':cell'), mesh: mk(meshVS, meshFS, name + ':mesh'), zpre: mk(meshVS, zFS, name + ':zpre') };
+      const c = {name, NX, NY, NZ};
+      links.add(c, 'sdf', vsQuad, sdfFS);
+      links.add(c, 'cell', vsQuad, cellFS);
+      links.add(c, 'mesh', meshVS, meshFS);
+      links.add(c, 'zpre', meshVS, zFS);
+      return c;
     };
     // view: 画面に沿った格子 (横と縦 = 画面 + EXT、奥行き = 目からの距離を NEAR〜FAR の対数で)
     const viewWorld = (NX, NY, NZ)=>`
@@ -209,11 +211,11 @@ void main(){
 }`;
     const NX = this.NX, NY = this.NY, NZ = this.NZ, NB = this.NB;
     this._cache = {
-      src: slot.src, ul: new Map(),
-      center: mk(vsQuad, centerFS, 'center'),
+      src: slot.src, ul: new Map(), links,
       view: grid('view', NX, NY, NZ, viewWorld, `fm_sdf(P) - ${iso}`),   // レイマーチが当たりとみなす値 (FM_EPS) の等値面を取る
       ball: grid('ball', NB, NB, NB, ballWorld, `max(fm_sdf(P) - ${iso}, length(P - rmCenter()) - uRmBall.y)`),   // 球の外は中身なし = 切り口が閉じた岩
     };
+    links.add(this._cache, 'center', vsQuad, centerFS);
     return this._cache;
   },
   // 頂点シェーダ用に、ソースからカメラまわりの関数 (fm_ry / fm_view / fm_camBasis / fm_cam) と、それが使う uniform を抜き出す
@@ -240,7 +242,7 @@ void main(){
       for(let i = 0; i < n; i++){
         const u = gl.getActiveUniform(to, i);
         if(!u || u.type === gl.SAMPLER_2D || u.size > 1) continue;
-        const lf = gl.getUniformLocation(from, u.name), lt = gl.getUniformLocation(to, u.name);
+        const lf = _glULoc(gl, from, u.name), lt = _glULoc(gl, to, u.name);
         if(lf && lt) list.push({ type:u.type, lf, lt });
       }
       list.from = from;
@@ -272,9 +274,9 @@ void main(){
     return { tex, fbo, w, h };
   },
   _setCommon(gl, p){
-    gl.uniform3f(gl.getUniformLocation(p, 'uRmExt'), this.EXT, this.NEAR, this.FAR);
-    gl.uniform3f(gl.getUniformLocation(p, 'uRmBall'), this.ballR * 1.08, this.ballR, this.ballD);
-    gl.uniform1i(gl.getUniformLocation(p, 'uRmC'), 2);
+    gl.uniform3f(_glULoc(gl, p, 'uRmExt'), this.EXT, this.NEAR, this.FAR);
+    gl.uniform3f(_glULoc(gl, p, 'uRmBall'), this.ballR * 1.08, this.ballR, this.ballD);
+    gl.uniform1i(_glULoc(gl, p, 'uRmC'), 2);
   },
   ballR: 5.0, ballD: 9.0,   // 切り抜く球の半径と、光線が岩に当たらないときの目から中心までの距離 (S035 の岩は目から 6〜32 にある)
   _ok(c){ return c && c.sdf && c.cell && c.mesh; },
@@ -282,7 +284,7 @@ void main(){
   update(gl, slot, force, grids, relatch){
     const pr = this._progs(gl, slot);
     grids = grids || ['view'];
-    if(!slot.prog || !pr.center || !grids.every(g=>this._ok(pr[g]))) return false;
+    if(!pr.links.ready() || !slot.prog || !pr.center || !grids.every(g=>this._ok(pr[g]))) return false;
     const tex = this._tex || (this._tex = {});
     if(!tex.center) tex.center = this._mkTex(gl, 1, 1);
     if(relatch || !tex.centerOk){
@@ -292,7 +294,7 @@ void main(){
       gl.useProgram(pr.center);
       this._copyUniforms(gl, slot.prog, pr.center, pr.ul);
       this._setCommon(gl, pr.center);
-      gl.uniform1i(gl.getUniformLocation(pr.center, 'uRmRays'), 9);
+      gl.uniform1i(_glULoc(gl, pr.center, 'uRmRays'), 9);
       gl.bindFramebuffer(gl.FRAMEBUFFER, tex.center.fbo);
       gl.viewport(0, 0, 1, 1);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -321,8 +323,8 @@ void main(){
       // 2) マスの頂点
       gl.useProgram(c.cell);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, T.sdf.tex);
-      gl.uniform1i(gl.getUniformLocation(c.cell, 'uSdf'), 0);
-      gl.uniform1i(gl.getUniformLocation(c.cell, 'uRm12'), 12);
+      gl.uniform1i(_glULoc(gl, c.cell, 'uSdf'), 0);
+      gl.uniform1i(_glULoc(gl, c.cell, 'uRm12'), 12);
       gl.bindFramebuffer(gl.FRAMEBUFFER, T.cell.fbo);
       gl.viewport(0, 0, T.cell.w, T.cell.h);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -354,11 +356,11 @@ void main(){
       gl.useProgram(p);
       this._copyUniforms(gl, slot.prog, p, pr.ul);
       this._setCommon(gl, p);
-      gl.uniform1i(gl.getUniformLocation(p, 'uSdf'), 0);
-      gl.uniform1i(gl.getUniformLocation(p, 'uCell'), 1);
-      gl.uniform2f(gl.getUniformLocation(p, 'uRmCut'), cx, cy);
-      gl.uniform1f(gl.getUniformLocation(p, 'uRmMode'), orb ? 1 : 0);
-      if(orb) gl.uniform4f(gl.getUniformLocation(p, 'uRmOrb'), orb[0], orb[1], orb[2], this.NEAR * 0.5);
+      gl.uniform1i(_glULoc(gl, p, 'uSdf'), 0);
+      gl.uniform1i(_glULoc(gl, p, 'uCell'), 1);
+      gl.uniform2f(_glULoc(gl, p, 'uRmCut'), cx, cy);
+      gl.uniform1f(_glULoc(gl, p, 'uRmMode'), orb ? 1 : 0);
+      if(orb) gl.uniform4f(_glULoc(gl, p, 'uRmOrb'), orb[0], orb[1], orb[2], this.NEAR * 0.5);
     };
     const cnt = g=>{ const c = pr[g]; return c.NX * c.NY * c.NZ * 18; };
     // 1) 深度だけ (色は書かない) → 2) 手前の面だけ色付け (深度が同じ所だけ)

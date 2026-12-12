@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><title>Spotify</title>
+<style>body{font:14px/1.6 -apple-system,Helvetica,sans-serif;background:#111;color:#ddd;display:grid;place-items:center;height:100vh;margin:0}</style></head>
+<body><p id="msg">Spotify にログインしました。この窓は閉じて構いません。</p>
+<script>
+// Music の Spotify ログイン (mode/spotify.js) の戻り先。結果を localStorage に書き、開いた側が読む。
+const q = new URLSearchParams(location.search);
+const res = {code:q.get('code'), state:q.get('state'), error:q.get('error'), t:Date.now()};
+localStorage.setItem('vj.spAuthResult', JSON.stringify(res));
+if(res.error) document.getElementById('msg').textContent = 'ログインできませんでした: ' + res.error;
+setTimeout(()=>window.close(), res.error ? 4000 : 600);
+</script></body></html>

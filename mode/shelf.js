@@ -1,3 +1,4 @@
+var _glULoc = (typeof globalThis !== 'undefined' && globalThis._glULoc) || (globalThis._glULoc = (gl, p, n) => { if(!p) return null; let m = p._uLocMap; if(!m) m = p._uLocMap = new Map(); let l = m.get(n); if(l === undefined){ l = gl.getUniformLocation(p, n); m.set(n, l); } return l; });
 'use strict';
 // =============================================================
 // shelf.js — anon-press.com トップの「円筒本棚タワー」レンダラを VJ エンジン化。
@@ -278,19 +279,19 @@ void main(){
     if(aPhase>=0){ gl.enableVertexAttribArray(aPhase); gl.vertexAttribPointer(aPhase,1, gl.FLOAT, false, stride, 40); }
     gl.bindVertexArray(null);
     this.locs={
-      uMVP: gl.getUniformLocation(prog,'uMVP'),
-      uCam: gl.getUniformLocation(prog,'uCam'),
-      uDarkMode: gl.getUniformLocation(prog,'uDarkMode'),
-      uWire: gl.getUniformLocation(prog,'uWire'),
-      uTime: gl.getUniformLocation(prog,'uTime'),
-      uHelix: gl.getUniformLocation(prog,'uHelix'),
-      uLightAz: gl.getUniformLocation(prog,'uLightAz'),
-      uLightElev: gl.getUniformLocation(prog,'uLightElev'),
-      uKey: gl.getUniformLocation(prog,'uKey'),
-      uAmb: gl.getUniformLocation(prog,'uAmb'),
-      uGlow: gl.getUniformLocation(prog,'uGlow'),
-      uFogK: gl.getUniformLocation(prog,'uFogK'),
-      uSpine: gl.getUniformLocation(prog,'uSpine'),
+      uMVP: _glULoc(gl, prog,'uMVP'),
+      uCam: _glULoc(gl, prog,'uCam'),
+      uDarkMode: _glULoc(gl, prog,'uDarkMode'),
+      uWire: _glULoc(gl, prog,'uWire'),
+      uTime: _glULoc(gl, prog,'uTime'),
+      uHelix: _glULoc(gl, prog,'uHelix'),
+      uLightAz: _glULoc(gl, prog,'uLightAz'),
+      uLightElev: _glULoc(gl, prog,'uLightElev'),
+      uKey: _glULoc(gl, prog,'uKey'),
+      uAmb: _glULoc(gl, prog,'uAmb'),
+      uGlow: _glULoc(gl, prog,'uGlow'),
+      uFogK: _glULoc(gl, prog,'uFogK'),
+      uSpine: _glULoc(gl, prog,'uSpine'),
     };
     this.startTime=performance.now()/1000;
     this.initialized=true; this.ok=true;

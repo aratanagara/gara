@@ -2,6 +2,7 @@
 // Source : https://www.shadertoy.com/view/sXBGDV
 // 元は Buffer A + 5x5 bloom の 2 パス構成。bloom はポストFX側に任せ、
 // Buffer A 相当をそのまま 1 パスで描画する。
+// @material
 vec3 cpIfsColor, cpRo, cpColor;
 float cpSides;
 float cpTriRot;   // セルごとのチューブ断面 (三角形) のランダム回転
@@ -126,6 +127,18 @@ float cp_de(vec3 pos, float iters){
   return max(-shell, fr);
 }
 
+// Pre-IFS cell coordinates. Hold the cell ID fixed when differentiating the warp.
+vec3 cp_materialPos(vec3 p, vec3 id){
+  float dd = 8.5 * (uSpacing / 100.0);
+  p.xz -= dd*id.xz;
+  float h1 = fract(sin(dot(id, vec3(12.9898,78.233,37.719)))*43758.5453);
+  float h2 = fract(sin(dot(id, vec3(39.346,11.135,83.155)))*24634.6345);
+  p.xy *= cpRot(h1*6.28318 + radians(uAngle));
+  p.yz *= cpRot(h2*6.28318);
+  p.xz *= cpRot(2.2 * (uTwist / 100.0) * p.y);
+  return p / (uSize / 100.0);
+}
+
 vec3 cp_abnormal(vec3 p, float iters){
   vec2 dx = vec2(1,-1);
   vec2 dp = 0.001*dx;
@@ -161,6 +174,8 @@ void cp_march(vec3 ro, vec3 rd){
   cpColor = vec3(0.0);
   cpCov = 0.0;
   float t = 0.0, numRF = 0.0;
+  vec3 matPos, matNormal, matView;
+  float matFog;
   // tint はほぼニュートラル (シルバー基調を維持)。反射のたびに僅かに青寄り
   vec3 tint = vec3(0.95, 0.96, 1.02);
   for(float i=0.0;i<40.0;i++){
@@ -199,6 +214,12 @@ void cp_march(vec3 ro, vec3 rd){
       // 加算ではなく mix で合成 (チャンネル飽和→白線を防ぐ)
       // 距離フォグで遠方のサブピクセル粉をフェード
       float fog = smoothstep(8.0 * (uDepth / 100.0), 2.0 * (uFogStart / 100.0) * (uDepth / 100.0), t);
+      if(uMat > 0.0 && uMatAmt > 0.0 && numRF < 0.5){
+        matPos = p;
+        matNormal = nn;
+        matView = -rd;
+        matFog = fog;
+      }
       vec3 contrib = surf * tint * dif * fog;
       float hop = min(0.75 * (uHitOpacity / 100.0), 1.0);
       cpColor = mix(cpColor, contrib, hop * fog);
@@ -210,6 +231,20 @@ void cp_march(vec3 ro, vec3 rd){
       numRF++;
     }
     t += d * 0.45;   // 強ねじれで歪む距離推定に対応 (波打ち防止)
+  }
+  if(uMat > 0.0 && uMatAmt > 0.0 && numRF > 0.0){
+    // Shade only the first visible surface, after all legacy reflection tracing.
+    // Keep the original coverage and the first surface's distance fade.
+    float weight = cpCov * matFog;
+    if(weight > 0.0){
+      vec3 id = round(matPos / (8.5 * (uSpacing / 100.0)));
+      vec3 lp = cp_materialPos(matPos, id);
+      vec3 e = vec3(0.001, 0.0, 0.0);
+      mat3 nm = transpose(mat3(cp_materialPos(matPos + e.xyy, id) - cp_materialPos(matPos - e.xyy, id),
+                               cp_materialPos(matPos + e.yxy, id) - cp_materialPos(matPos - e.yxy, id),
+                               cp_materialPos(matPos + e.yyx, id) - cp_materialPos(matPos - e.yyx, id))) / 0.002;
+      cpColor = vjMaterial(cpColor / weight, lp, matNormal, matView, normalize(inverse(nm) * matNormal), nm) * weight;
+    }
   }
 }
 

@@ -432,27 +432,11 @@ void main(){
 }`,
 
 
-  _compile(type, src){
-    const gl = this.gl;
-    const s = gl.createShader(type);
-    gl.shaderSource(s, src); gl.compileShader(s);
-    if(!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.error('Rhizome shader:', gl.getShaderInfoLog(s));
-    return s;
-  },
-  _link(vs, fs){
-    const gl = this.gl;
-    const p = gl.createProgram();
-    gl.attachShader(p, this._compile(gl.VERTEX_SHADER, vs));
-    gl.attachShader(p, this._compile(gl.FRAGMENT_SHADER, fs));
-    gl.linkProgram(p);
-    if(!gl.getProgramParameter(p, gl.LINK_STATUS)){ console.error('Rhizome link:', gl.getProgramInfoLog(p)); return null; }
-    return p;
-  },
-
   init(gl){
+    if(!GL.rhizomeProg) return;
     this.gl = gl;
     this._drift0 = Math.random() * 1000;   // 画面の流れの始めの向きを起動ごとに変える
-    this.prog = this._link(this.VS, this.FS);
+    this.prog = GL.rhizomeProg;
     this.ok = !!this.prog;
     if(this.ok){
       const U = (n)=>gl.getUniformLocation(this.prog, n);
@@ -1427,7 +1411,7 @@ void main(){
         sx:[cps, -sps],
         hwG, hwB, hwL, pop:cfg.pop, spread:cfg.spread, links:cfg.links,
         pct:(k)=>Math.max(0, dz(P[k]) * 0.01), pv, num:(k, lo, hi)=>Math.max(lo, Math.min(hi, Math.round(dz(P[k])))),
-        paper:Array.isArray(P.paper) ? P.paper : this.PDefaults.paper,
+        paper:Array.isArray(App.bgOf(P.paper)) ? App.bgOf(P.paper) : this.PDefaults.paper,
       };
       this[this.draw](K);
     }
@@ -1592,7 +1576,7 @@ void main(){
 
     // ── 描く: 紙 → 色鉛筆の帯 → 線 → 弧・流れ・赤線 → 面と人 → 点 → 四角と楕円と菱形 (奥から手前) ──
     const opaque = opts.opaque !== false;
-    const paper = Array.isArray(P.paper) ? P.paper : this.PDefaults.paper;
+    const paper = Array.isArray(App.bgOf(P.paper)) ? App.bgOf(P.paper) : this.PDefaults.paper;
     const bg = [];
     if(opaque) inst(bg, cx, cy, 0, 0, 4, 0, 0, 1, paper, 0, 0, 0, 0);
     fills.sort((a, b)=>(b[0] - a[0]) || (a[1] - b[1]));

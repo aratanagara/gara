@@ -188,7 +188,7 @@ Fx3d.render = render; GL._foldBuild = foldBuild;
 
 // Exercise the unified paper bindings with the actual shader source and fold builders.
 const appSource = fs.readFileSync(path.join(root,'app.js'),'utf8');
-const foldSource = appSource.slice(appSource.indexOf('const FVS = `#version 300 es'),appSource.indexOf('const fvs = this._compile(gl.VERTEX_SHADER, FVS)'));
+const foldSource = appSource.slice(appSource.indexOf('const FVS = `#version 300 es'),appSource.indexOf("this._linkDeferred('foldStackProg'"));
 GL.foldStackProg = vm.runInContext('(function(){'+foldSource+'return {vs:FVS,fs:FFS,u:{}};}).call(GL)',ctx);
 GL._foldStackGrid = [192,108];
 H.valid = true; H.frame = GL.frame;

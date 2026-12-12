@@ -7,6 +7,8 @@
 //   ヘルパは sf_ で名前空間化。
 // =====================================================
 
+// @material
+
 mat2 sf_rot(float a){ float c = cos(a), s = sin(a); return mat2(c,-s,s,c); }
 float sf_smin(float d1, float d2, float k){
   float h = clamp(0.5 + 0.5*(d2-d1)/k, 0.0, 1.0);
@@ -165,5 +167,11 @@ vec3 bg_slimeframe(vec2 fc){
     color = (env*uEnvColor + spec*(uSpecGain / 100.0)*uSpecColor + fres*(0.35*(uFresnelGain / 100.0))*uFresnelColor) * cov;
   bgAlpha = cov;                                           // 背景は透明
   vjDepth = cov;                                           // 深度 (線=手前 1 / 背景 0)
+  // Material-only begin
+  if(uMat > 0.0 && uMatAmt > 0.0 && cov > 0.0){
+    // p and n share the frame's local space, after pan/zoom/roll are removed.
+    color = vjMaterial(color / cov, vec3(p, -d), n, vec3(0.0, 0.0, 1.0), cov) * cov;
+  }
+  // Material-only end
   return color;
 }

@@ -23,7 +23,7 @@ const NATIVE_OPS = { skew: ['skewX', 'skewY'], rotate: ['rotateAngle'], baseline
 
 const TDLooks = {
   saved: null, _loading: null, _onChange: null, _busy: false, _autoSlot: null,
-  _storeUrl(){ return (typeof App !== 'undefined' && App._storeBase ? App._storeBase() : 'presets/store.php') + '?name=tdcombos'; },
+  _storeUrl(){ return (typeof App !== 'undefined' && App._storeBase ? App._storeBase() : 'presets/store.php') + '?name=' + (typeof App !== 'undefined' && App._personalStore ? App._personalStore('tdcombos') : 'tdcombos'); },
   onChange(fn){ this._onChange = fn; },
   _notify(){ if(this._onChange) try{ this._onChange(this); }catch(e){} },
 
@@ -37,7 +37,7 @@ const TDLooks = {
     if(this._loading) return this._loading;
     this._loading = (async ()=>{
       let list = null;
-      try{ const r = await fetch(this._storeUrl(), { cache: 'no-store' }); if(r.ok){ const d = await r.json(); if(Array.isArray(d) && d.length) list = d; } }catch(e){}
+      if(typeof Account === 'undefined' || Account.available()) try{ const r = await fetch(this._storeUrl(), { cache: 'no-store' }); if(r.ok){ const d = await r.json(); if(Array.isArray(d) && d.length) list = d; } }catch(e){}
       if(!list){
         try{ const r = await fetch('mode/textdeform-combos.json' + (VER ? '?v=' + VER : '')); if(r.ok) list = await r.json(); }catch(e){}
       }
@@ -165,7 +165,8 @@ const TDLooks = {
     return { name: name || ('Look ' + ((this.saved || []).length + 1)), style, surf, thumb: this.snapshotThumb() };
   },
   async _save(){
-    const r = await fetch(this._storeUrl(), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(this.saved) });
+    if(typeof Account !== 'undefined' && !Account.available()) return;
+    const r = await fetch(this._storeUrl(), { method: 'POST', headers: App._storeHeaders(), body: JSON.stringify(this.saved) });
     if(!r.ok) throw new Error('store ' + r.status);
   },
   async add(name){ await this.loadSaved(); this.saved.push(this.capture(name)); TD.P.look = 's:' + (this.saved.length - 1); await this._save(); this._notify(); },

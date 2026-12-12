@@ -1,6 +1,7 @@
 // Shadertoy NXf3WB "m@ndelbaum" (desisn.com, CC BY-NC 4.0)
 // Source : https://www.shadertoy.com/view/NXf3WB
 // Mandelbrot ベースの 3D ライティング。音声反応(bass/mids/highs)は除去し 0 固定。
+// @material
 #define MB_MAX_ITER 48
 
 // @param uPalShift -100..100 = 0.0 @desc 素材パレットの位相のずれ (%)。色の組み合わせが変わる
@@ -243,6 +244,14 @@ vec3 bg_mandelbaum(vec2 fc){
   finalCol += albedo*(dif1*lightCol1 + dif2*lightCol2)*ao;
   finalCol += spec1*lightCol1 + spec2*lightCol2;
   finalCol += rimLight*ao;
+
+  if(uMat > 0.0 && uMatAmt > 0.0){
+    // Complex-plane coordinates keep the pattern fixed while the camera pans/zooms.
+    vec3 lp = vec3(target + p*zoom, height * (uReliefDepth / 100.0) / 20.0);
+    mat3 nm = mat3(zoom, 0.0, 0.0, 0.0, zoom, 0.0, 0.0, 0.0, 1.0);
+    vec3 ln = normalize(vec3(normal.xy / zoom, normal.z));
+    finalCol = vjMaterial(finalCol, lp, normal, viewDir, ln, nm);
+  }
 
   finalCol += finalCol*finalCol*0.3;
 

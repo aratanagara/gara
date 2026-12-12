@@ -8,7 +8,7 @@
      (外側は高さを負に延ばし、補間した高さが 0 未満の画素を捨てる)。法線は画素ごとに距離テクスチャから取る。
      ねじり・曲げ・液状の揺れは頂点シェーダ (法線はヤコビアンの余因子で変換)。
    - 材質: スタジオ照明の映り込み (クローム / 黒クローム) + 拡散 (マット / 赤) + 画像テクスチャ (正面 / 三面 / 映り込み)。
-   IF: init(gl) / update() / render({fbo,w,h,slot,beat,clock,opaque}) / P / PDefaults / MATS / setMat(i)
+   IF: init(gl) / update() / render({fbo,w,h,slot,beat,clock,opaque,under}) / P / PDefaults / MATS / setMat(i)
 */
 
 const ChromeType = {
@@ -94,6 +94,11 @@ const ChromeType = {
     irid:0,              // 玉虫色 (%)
     grain:10,            // ざらつき (%)
     surf:0,              // 肌のノイズ (%): 石膏のざらつき・気泡の穴・色むらを形に貼りつけて出す (回しても流れない)
+    trans:0,             // 透過 (%): 屈折した環境とフレネル反射。アルファは縁の被覆率を保つ
+    ior:1.5,             // 屈折率
+    pattern:0,           // 0 none / 1 brushed / 2 marble / 3 concrete / 4 fabric / 5 carbon
+    patScale:100,        // 模様の大きさ (%)
+    patAmt:0,            // 模様の強さ (%)
     tint:[0.86, 0.87, 0.90],   // 地の色
     texAmt:0,            // 画像テクスチャの量 (%)
     texMode:0,           // 0 = 正面に貼る / 1 = 三面から貼る / 2 = 映り込みに使う
@@ -120,22 +125,11 @@ const ChromeType = {
     aa:2,                // 縁のギザ取り (MSAA のサンプル数: 0 = なし / 2 / 4)。1080p で 2x は約 2ms、4x は約 3ms 重くなる
   },
 
-  // 材質プリセット: 選ぶと材質パラメータがまとめて入れ替わる (そのあと個別に動かせる)
-  MATS:[
-    { name:'Matte (石膏)',      metal:0,   rough:85, gloss:15,  envBri:95,  sparkle:0,  irid:0,  grain:8,  surf:100, tint:[0.80,0.79,0.77] },
-    { name:'Chrome',            metal:100, rough:10, gloss:100, envBri:100, sparkle:0,  irid:0,  grain:6,  surf:0, tint:[0.90,0.91,0.94] },
-    { name:'Black Chrome',      metal:100, rough:16, gloss:100, envBri:80,  sparkle:50, irid:18, grain:16, surf:0, tint:[0.30,0.28,0.30] },
-    { name:'Candy Red',         metal:0,   rough:6,  gloss:140, envBri:100, sparkle:0,  irid:0,  grain:4,  surf:0, tint:[0.80,0.02,0.03] },
-    { name:'Gold',              metal:100, rough:14, gloss:100, envBri:100, sparkle:10, irid:0,  grain:6,  surf:0, tint:[1.00,0.78,0.38] },
-    { name:'Pearl',             metal:20,  rough:30, gloss:80,  envBri:110, sparkle:15, irid:80, grain:8,  surf:0, tint:[0.92,0.90,0.92] },
-  ],
-  setMat(i){
-    const n = this.MATS.length; i = Math.max(0, Math.min(n - 1, Math.round(+i || 0)));
-    const m = this.MATS[i];
-    this.P.mat = i;
-    for(const k of ['metal','rough','gloss','envBri','sparkle','irid','grain','surf']) this.P[k] = m[k];
-    this.P.tint = m.tint.slice();
-  },
+  MATS:Material.LIB,
+  MATERIAL:Material.register('chrometype'),
+  MATERIAL_DEFAULTS:Material.DEFAULTS,
+  PATTERNS:Material.PATTERNS,
+  setMat(i){ Material.apply(this.P, i); },
 
   // 形のプリセット: 読める ↔ 紋章 (参考画像) の間で、溶かし・穴・ヒレ・根をまとめて入れ替える
   STYLES:[
@@ -328,19 +322,14 @@ void main(){
     const fs = `#version 300 es
 precision highp float;
 uniform sampler2D uSDF;
-uniform sampler2D uTex;
 uniform vec2 uTexSize;
 uniform vec2 uWorld;
 uniform float uR, uPuff, uThick, uFinThick;
 uniform vec3 uCam;
-uniform float uMetal, uRough, uGloss, uEnvBri, uEnvRot, uSparkle, uIrid, uGrain;
 uniform float uSurf;
-uniform vec3 uTint;
 uniform vec2 uCenter;
-uniform float uTopK, uStripK, uRim, uCavMin, uDepthSh, uDepthR, uContour, uContF, uKeyRot, uKeyEl;
-uniform vec3 uLightCol;
-uniform float uTexAmt, uTexScale, uTexAspect;
-uniform int uTexMode, uHasTex;
+uniform float uRim, uCavMin, uDepthSh, uDepthR, uContour, uContF;
+uniform float uTexScale, uTexAspect;
 uniform float uT;
 in vec2 vUV;
 in float vH;
@@ -350,46 +339,7 @@ flat in int vLayer;
 flat in float vSide;
 out vec4 o;
 ${this._glslProf()}
-float ct_hash(vec3 p){ p = fract(p*vec3(443.897, 441.423, 437.195)); p += dot(p, p.yzx + 19.19); return fract((p.x + p.y)*p.z); }
-// 値ノイズと勾配 (x = 値 0..1 / yzw = 勾配)。石膏の肌 (Surface) に使う
-vec4 ct_vnd(vec3 x){
-  vec3 i = floor(x), f = fract(x);
-  vec3 u = f*f*(3.0 - 2.0*f), du = 6.0*f*(1.0 - f);
-  float a = ct_hash(i), b = ct_hash(i + vec3(1,0,0)), c = ct_hash(i + vec3(0,1,0)), d = ct_hash(i + vec3(1,1,0));
-  float e = ct_hash(i + vec3(0,0,1)), f1 = ct_hash(i + vec3(1,0,1)), g = ct_hash(i + vec3(0,1,1)), h = ct_hash(i + vec3(1,1,1));
-  float k1 = b - a, k2 = c - a, k3 = e - a, k4 = a - b - c + d, k5 = a - c - e + g, k6 = a - b - e + f1, k7 = -a + b + c - d + e - f1 - g + h;
-  return vec4(a + k1*u.x + k2*u.y + k3*u.z + k4*u.x*u.y + k5*u.y*u.z + k6*u.z*u.x + k7*u.x*u.y*u.z,
-              du*vec3(k1 + k4*u.y + k6*u.z + k7*u.y*u.z, k2 + k5*u.z + k4*u.x + k7*u.z*u.x, k3 + k6*u.x + k5*u.y + k7*u.x*u.y));
-}
-// スタジオ照明: 暗い床 / 灰色の壁 / 天井の大きな面光源 / 左右の縦長の光 / 水平の細い光
-vec3 ct_env(vec3 r, float rough){
-  float ca = cos(uEnvRot), sa = sin(uEnvRot);
-  r.xz = vec2(ca*r.x - sa*r.z, sa*r.x + ca*r.z);
-  float y = r.y;
-  float az = atan(r.x, r.z);
-  float w = 0.015 + rough*0.55;
-  vec3 c = mix(vec3(0.015), vec3(0.10), smoothstep(-1.0, -0.05, y));
-  c = mix(c, vec3(0.40, 0.40, 0.41), smoothstep(-0.08, 0.5, y));
-  float top = smoothstep(0.62 - w, 0.80 + w*0.5, y);
-  c += vec3(1.9)*uTopK*top*(0.75 + 0.25*smoothstep(-0.5, 0.5, cos(az*2.0)));
-  float ring = exp(-pow((y - 0.06)/(0.025 + rough*0.35), 2.0));
-  c += vec3(1.25)*ring*(0.55 + 0.45*cos(az*3.0 + 0.7));
-  for(int i=0;i<3;i++){
-    float a0 = i == 0 ? -1.1 : (i == 1 ? 1.25 : 2.75);
-    float da = abs(mod(az - a0 + 3.14159, 6.28318) - 3.14159);
-    float strip = 1.0 - smoothstep(0.10, 0.10 + w*1.6, da);
-    float vert = smoothstep(-0.35 - w, -0.15, y)*(1.0 - smoothstep(0.55, 0.70 + w, y));
-    c += vec3(1.5, 1.48, 1.45)*uStripK*strip*vert*(i == 2 ? 0.55 : 1.0);
-  }
-  c += vec3(0.25)*exp(-pow((y + 0.35)/(0.06 + rough*0.3), 2.0))*smoothstep(-0.2, 0.6, cos(az - 0.4));   // 床の照り返し
-  return c*uEnvBri;
-}
-vec3 ct_envImg(vec3 r){
-  float ca = cos(uEnvRot), sa = sin(uEnvRot);
-  r.xz = vec2(ca*r.x - sa*r.z, sa*r.x + ca*r.z);
-  vec2 uv = vec2(atan(r.x, -r.z)/6.28318 + 0.5, acos(clamp(r.y, -1.0, 1.0))/3.14159);
-  return texture(uTex, uv).rgb*uEnvBri;
-}
+${Material.GLSL}
 vec3 ct_texPlanar(vec2 p){
   vec2 uv = p/(uWorld.y*uTexScale);
   uv.x /= uTexAspect;
@@ -399,7 +349,8 @@ void main(){
   // 縁: 補間した高さが 0 になる線。MSAA 時は alpha-to-coverage で縁をなめらかにする
   // (ぼかすのは線の外側だけ。内側まで薄くすると上面と下面の継ぎ目に背景が透ける)
   float cover = clamp(vH/max(fwidth(vH), 1e-6) + 1.0, 0.0, 1.0);
-  float lpw = uSurf > 0.0 ? length(fwidth(vLP)) : 0.0;   // 1 画素あたりの肌の座標の幅 (細かすぎる粒を消す)
+  bool patterned = uPattern != 0 && uPatAmt > 0.0;
+  float lpw = uSurf > 0.0 || patterned ? length(fwidth(vLP)) : 0.0;   // 1 画素あたりの肌の座標の幅
   if(cover <= 0.0) discard;
   float th = uThick*(vLayer == 0 ? 1.0 : uFinThick)*ct_tap((vUV.x - 0.5)*uWorld.x - uCenter.x);
   vec2 e = 1.0/uTexSize;
@@ -419,7 +370,7 @@ void main(){
     float fr = 100.0, w = 1.0, sp = 0.0;
     for(int i=0;i<3;i++){
       float fade = 1.0 - smoothstep(0.4, 0.95, lpw*fr);
-      vec4 n = ct_vnd(lp*fr + float(i)*17.3);
+      vec4 n = mat_vnd(lp*fr + float(i)*17.3);
       g += n.yzw*w*fade;
       sp += (n.x - 0.5)*w*fade;
       fr *= 2.1; w *= 0.8;
@@ -432,10 +383,10 @@ void main(){
     float pfade = 1.0 - smoothstep(0.1, 0.25, lpw*38.0);
     for(int k=0;k<8;k++){
       vec3 c = b0 + vec3(float(k & 1), float((k >> 1) & 1), float((k >> 2) & 1));
-      float hs = ct_hash(c + 3.7);
+      float hs = mat_hash(c + 3.7);
       if(hs > 0.35) continue;
-      vec3 ctr = c + 0.5 + (vec3(ct_hash(c + 1.1), ct_hash(c + 2.3), ct_hash(c + 4.9)) - 0.5)*0.5;
-      float r = mix(0.10, 0.26, ct_hash(c + 6.1));
+      vec3 ctr = c + 0.5 + (vec3(mat_hash(c + 1.1), mat_hash(c + 2.3), mat_hash(c + 4.9)) - 0.5)*0.5;
+      float r = mix(0.10, 0.26, mat_hash(c + 6.1));
       vec3 dv = pc - ctr;
       float t = dot(dv, dv)/(r*r);
       if(t < 1.0){
@@ -444,72 +395,30 @@ void main(){
       }
     }
     pit *= pfade;
-    float m = ct_vnd(lp*2.6 + 11.7).x;
+    float m = mat_vnd(lp*2.6 + 11.7).x;
     float am = min(uSurf, 1.0);
     pw = am;
     // 粉の粒: 形に貼りつけた細かい点のむら (細かすぎる所は消す)
-    float gr = ct_hash(floor(lp*280.0));
+    float gr = mat_hash(floor(lp*280.0));
     float gfade = 1.0 - smoothstep(0.5, 1.0, lpw*280.0);
     sAlb = 1.0 + am*((m - 0.5)*0.08 + sp*0.10 + (gr - 0.5)*0.22*gfade);
     sCav = 1.0 - am*pit*0.6;
     vec3 gw = mat3(vC0, vC1, vC2)*g;
     N = normalize(N - uSurf*(gw - dot(gw, N)*N));
   }
-  vec3 R = reflect(-V, N);
-  float NV = clamp(dot(N, V), 0.0, 1.0);
-
   vec3 alb = uTint;
-  vec3 env = ct_env(R, uRough);
-  if(uHasTex == 1 && uTexAmt > 0.0){
-    if(uTexMode == 2){
-      env = mix(env, ct_envImg(R), uTexAmt);
-    } else {
-      vec3 tc;
-      if(uTexMode == 1){
-        vec3 an = abs(nL); an = pow(an, vec3(4.0)); an /= (an.x + an.y + an.z);
-        tc = ct_texPlanar(vLP.zy)*an.x + ct_texPlanar(vLP.xz)*an.y + ct_texPlanar(vLP.xy)*an.z;
-      } else {
-        tc = ct_texPlanar(vLP.xy);
-      }
-      alb = mix(alb, tc, uTexAmt);
-    }
+  if(uHasTex == 1 && uTexAmt > 0.0 && uTexMode != 2){
+    vec3 tc;
+    if(uTexMode == 1){
+      vec3 an = abs(nL); an = pow(an, vec3(4.0)); an /= (an.x + an.y + an.z);
+      tc = ct_texPlanar(vLP.zy)*an.x + ct_texPlanar(vLP.xz)*an.y + ct_texPlanar(vLP.xy)*an.z;
+    } else tc = ct_texPlanar(vLP.xy);
+    alb = mix(alb, tc, uTexAmt);
   }
-  alb *= sAlb;
-  env *= uLightCol;
-  // 拡散: 上からの大きな面光源 + 左上の主光
-  vec3 L = normalize(vec3(-0.45, 0.75, 0.55));
-  if(uKeyRot != 0.0 || uKeyEl != 0.0){
-    float laz = atan(L.x, L.z) + uKeyRot, lel = clamp(asin(L.y) + uKeyEl, -0.2, 1.5);
-    L = vec3(sin(laz)*cos(lel), sin(lel), cos(laz)*cos(lel));
-  }
-  float wr = 0.7*pw;   // 粉っぽさ: 光が回り込んで影が浮く (影は控えめ)
-  float dif = max((dot(N, L) + wr)/(1.0 + wr), 0.0);
-  float sky = 0.5 + 0.5*N.y;
-  vec3 irr = vec3(0.26)*sky + vec3(0.08 + 0.12*pw) + vec3(0.9)*dif;
-  irr *= uEnvBri*uLightCol;
-  // 縁の暗がり (高さの低い所 = 穴の縁・付け根を少し落とす)
-  float cav = mix(mix(uCavMin, 1.0, smoothstep(0.0, uR*0.9, vH)), 1.0, 0.45*pw)*sCav;
-  vec3 F0 = mix(vec3(0.06), alb, uMetal);
-  vec3 Fr = F0 + (1.0 - F0)*pow(1.0 - NV, 5.0)*(1.0 - uRough*0.7);
-  vec3 col = alb*irr*(1.0 - uMetal)*cav + env*Fr*uGloss*mix(1.0, cav, 0.5);
-  col += alb*pow(1.0 - NV, 2.5)*0.25*pw*uEnvBri*(1.0 - uMetal);   // 粉の縁のふわっとした明るさ
-  // 主光の鋭いハイライト (非金属のつや)
-  vec3 Hh = normalize(L + V);
-  float sp = pow(max(dot(N, Hh), 0.0), mix(400.0, 12.0, uRough));
-  col += uLightCol*sp*uGloss*(1.0 - uMetal)*0.6*uEnvBri;
-  // 玉虫色 (薄膜): 見る角度で色相が回る
-  if(uIrid > 0.0){
-    vec3 film = 0.5 + 0.5*cos(6.28318*(vec3(0.0, 0.33, 0.67) + 1.3*(1.0 - NV) + 0.12*vLP.x));
-    col = mix(col, col*mix(vec3(1.0), film*1.7, 0.7), uIrid);
-  }
-  // ラメ: 細かい粒が光の向きで瞬く
-  if(uSparkle > 0.0){
-    vec3 cell = floor(vLP*vec3(260.0));
-    float hsh = ct_hash(cell + float(vLayer)*13.0);
-    vec3 fn = normalize(vec3(ct_hash(cell + 1.3), ct_hash(cell + 2.7), ct_hash(cell + 5.1)) - 0.5);
-    float g = pow(max(dot(normalize(N + fn*0.6), Hh), 0.0), 60.0)*step(0.55, hsh);
-    col += vec3(1.0, 0.97, 0.95)*g*uSparkle*2.5*uEnvBri;
-  }
+  float cavity = mix(uCavMin, 1.0, smoothstep(0.0, uR*0.9, vH));
+  vec3 col = mat_shade(N, V, vLP, lpw, nL, mat3(vC0,vC1,vC2), alb,
+                       float(vLayer), cavity, sAlb, sCav, pw);
+  float NV = clamp(dot(N, V), 0.0, 1.0);
   if(uRim > 0.0) col += uLightCol*pow(1.0 - NV, 3.0)*uRim;
   if(uDepthSh > 0.0){
     float zt = clamp(0.5 - vWP.z/(2.0*uDepthR), 0.0, 1.0);
@@ -520,11 +429,8 @@ void main(){
     float ln = 1.0 - clamp(abs(fract(ph - 0.5) - 0.5)/max(fwidth(ph)*1.2, 1e-5), 0.0, 1.0);
     col *= 1.0 - uContour*ln;
   }
-  if(uGrain > 0.0){
-    float n = ct_hash(vec3(gl_FragCoord.xy, floor(uT*24.0)));
-    col *= 1.0 + (n - 0.5)*uGrain;
-  }
-  o = vec4(clamp(col, 0.0, 1.0), cover);   // Post FX (Grad Map など) は 0..1 を前提にしている
+  col = mat_grain(col, gl_FragCoord.xy, uT);
+  o = vec4(clamp(col, 0.0, 1.0), cover * uOpacity);   // Post FX (Grad Map など) は 0..1 を前提にしている
 }`;
     this.prog = this._link(vs, fs);
     this.ok = !!this.prog;
@@ -1329,7 +1235,7 @@ void main(){
     for(let c=0;c<4;c++) for(let r=0;r<4;r++){ let s = 0; for(let k=0;k<4;k++) s += proj[k*4+r]*view[c*4+k]; vp[c*4+r] = s; }
 
     const opaque = opts.opaque !== false;
-    const bg = Array.isArray(P.bgColor) ? P.bgColor : [1, 1, 1];
+    const bg = Array.isArray(App.bgOf(P.bgColor)) ? App.bgOf(P.bgColor) : [1, 1, 1];
 
     // 描く先: MSAA (縁のギザ取り) → 解決して slot の FBO へ
     const aa = Math.round(+P.aa || 0);
@@ -1389,34 +1295,17 @@ void main(){
       if(U.uPos) gl.uniform3f(U.uPos, dz(P.posX)*0.01*halfW, dz(P.posY)*0.01*halfH, 0);
       if(U.uVP) gl.uniformMatrix4fv(U.uVP, false, vp);
       if(U.uCam) gl.uniform3f(U.uCam, 0, 0, camZ);
-      u1('uMetal', Math.max(0, Math.min(1, dz(P.metal)*0.01)));
-      u1('uRough', Math.max(0, Math.min(1, dz(P.rough)*0.01)));
-      u1('uGloss', Math.max(0, dz(P.gloss)*0.01));
-      u1('uEnvBri', Math.max(0, dz(P.envBri)*0.01));
-      u1('uEnvRot', dz(P.envRot)*deg);
-      u1('uSparkle', Math.max(0, dz(P.sparkle)*0.01));
-      u1('uIrid', Math.max(0, Math.min(1, dz(P.irid)*0.01)));
-      u1('uGrain', Math.max(0, dz(P.grain)*0.01)*0.5);
+      Material.bind(gl, U, P, {under:opts.under, underUnit:3, w, h, dz,
+        envTexture:this._texReady ? this.texTex : null, envUnit:1});
       u1('uSurf', Math.max(0, dz(P.surf)*0.01));
-      u1('uTopK', Math.max(0, dz(P.topBox)*0.01));
-      u1('uStripK', Math.max(0, dz(P.sideStrips)*0.01));
       u1('uRim', 0.8*Math.max(0, dz(P.rimLight)*0.01));
       u1('uCavMin', Math.max(0, 1 - 0.28*Math.max(0, Math.min(3, dz(P.cavity)*0.01))));
       u1('uDepthSh', Math.max(0, Math.min(1, dz(P.depthShade)*0.01)));
       u1('uDepthR', Math.max(0.5, scale*bw*0.3));
       u1('uContour', Math.max(0, Math.min(1, dz(P.contour)*0.01)));
       u1('uContF', 1/(0.1/Math.max(0.2, dz(P.contourDens)*0.01)));
-      u1('uKeyRot', dz(P.keyRot)*deg);
-      u1('uKeyEl', dz(P.keyEl)*deg);
-      const lc = Array.isArray(P.lightCol) ? P.lightCol : [1, 1, 1];
-      if(U.uLightCol) gl.uniform3f(U.uLightCol, lc[0], lc[1], lc[2]);
-      const tint = Array.isArray(P.tint) ? P.tint : [0.8, 0.8, 0.8];
-      if(U.uTint) gl.uniform3f(U.uTint, tint[0], tint[1], tint[2]);
-      u1('uTexAmt', this._texReady ? Math.max(0, Math.min(1, dz(P.texAmt)*0.01)) : 0);
       u1('uTexScale', Math.max(0.05, dz(P.texScale)*0.01));
       u1('uTexAspect', this._texAspect || 1);
-      i1('uTexMode', Math.round(+P.texMode || 0));
-      i1('uHasTex', this._texReady ? 1 : 0);
       gl.bindVertexArray(this.vao);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ibo);
       const nInst = dz(P.layers) > 0 ? 3 : 1;
@@ -1431,6 +1320,7 @@ void main(){
       gl.frontFace(gl.CCW); gl.disable(gl.CULL_FACE);
       gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
       gl.bindVertexArray(null);
+      gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, null);
       gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, null);
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, null);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, null);
@@ -1492,10 +1382,10 @@ ChromeType.PARAM_GROUPS = [
     ['Volume', ['thick', 'round', 'puff', 'lumps']],
     ['Deform', ['twist', 'bend', 'liquid', 'liqFreq', 'waveAmp', 'waveFreq']],
     ['Motion', ['spin', 'spinRev', 'revAuto', 'revAtk', 'spinStep', 'tumble', 'tilt', 'roll', 'sway', 'size', 'posY', 'posX', 'lens', 'speed', 'kick']],
-    ['Material', ['mat', 'metal', 'rough', 'envBri', 'envRot', 'sparkle', 'irid', 'grain', 'surf', 'contour', 'contourDens', 'tint']],
+    ['Material', [...Material.KEYS, 'surf', 'contour', 'contourDens']],
     ['Light', ['topBox', 'sideStrips', 'keyRot', 'keyEl', 'rimLight', 'cavity', 'depthShade', 'lightCol']],
     ['Texture', ['texFolder', 'texImage', 'texMode', 'texAmt', 'texScale']],
-    ['Background', ['bgColor', 'aa']],
+    ['Visual BG', ['bgColor', 'aa']],
 ];
 
 ChromeType.PARAM_HELP = {
@@ -1553,18 +1443,10 @@ ChromeType.PARAM_HELP = {
   lens:'画角。小さいと望遠で平ら、大きいと広角で遠近が強い',
   speed:'時間の速さ',
   kick:'拍の効き。拍で膨らみ・揺れが跳ねる',
-  mat:'材質のプリセット。選ぶと下の材質パラメータが入れ替わる',
-  metal:'金属っぽさ',
-  rough:'粗さ。映り込みのぼけ',
-  envBri:'照明の明るさ',
-  envRot:'照明の向き',
-  sparkle:'ラメの量',
-  irid:'玉虫色の量',
-  grain:'ざらつき',
+  ...Material.HELP,
   surf:'肌のノイズ。石膏のざらつき・気泡の穴・色むらを形に貼りつける',
   contour:'縁からの距離で引く同心の等高線',
   contourDens:'等高線の細かさ',
-  tint:'地の色',
   topBox:'天井の面光源の強さ。映り込みの大きな白い面',
   sideStrips:'左右の縦長の光の強さ。映り込みの縦の線',
   keyRot:'主光の向き。拡散・つやのハイライトの向き',
@@ -1581,9 +1463,10 @@ ChromeType.PARAM_HELP = {
   bgColor:'背景色 (Slot A のみ)',
   aa:'縁のギザ取り (MSAA)。上げると重くなる',
 };
-ChromeType.PARAM_NEEDS = {finLen:['fins', 'layers'], finThick:'layers', spread:'layers', splay:'layers', tenLen:'tendrils', holeSize:'holes', web:'holes', liqFreq:'liquid', waveFreq:'waveAmp', contourDens:'contour', texScale:'texAmt', texMode:'texAmt'};
+ChromeType.PARAM_NEEDS = {finLen:['fins', 'layers'], finThick:'layers', spread:'layers', splay:'layers', tenLen:'tendrils', holeSize:'holes', web:'holes', liqFreq:'liquid', waveFreq:'waveAmp', contourDens:'contour', texScale:'texAmt', texMode:'texAmt', ...Material.NEEDS};
 ChromeType.paramOn = function(key){
   const P = this.P, ty = Math.round(P.typing || 0);
+  if(!Material.paramOn(P, key, this.MATERIAL)) return false;
   if((key === 'tyHold' || key === 'tyOrder' || key === 'tyMorph' || key === 'tySource') && !(ty > 0)) return false;
   if((key === 'tyRate' || key === 'tyErase') && ty !== 1) return false;
   if((key === 'texAmt' || key === 'texMode' || key === 'texScale' || key === 'texImage') && !P.texFolder) return false;

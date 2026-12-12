@@ -391,6 +391,26 @@
       "images/photo/dragon_00.jpg",
       "images/photo/tubes_01.jpg"
      ]
+    },
+    {
+     "file": "bg_reliquary.frag",
+     "func": "bg_reliquary",
+     "name": "Reliquary"
+    },
+    {
+     "file": "bg_neuro_forest.frag",
+     "func": "bg_neuro_forest",
+     "name": "Neuro Forest"
+    },
+    {
+     "file": "bg_notation.frag",
+     "func": "bg_notation",
+     "name": "Notation"
+    },
+    {
+     "file": "bg_assemblage.frag",
+     "func": "bg_assemblage",
+     "name": "Assemblage"
     }
    ],
    "exclude": [

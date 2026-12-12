@@ -11,11 +11,11 @@
 */
 
 const GT_UFB = (typeof MT_UNICODE_FB !== 'undefined') ? MT_UNICODE_FB : '"Unifont VJ"';
-// 書体: Aratana (ラテン + 記号) を先頭に、和文は秀英角ゴ銀へ落とす。ほかは MT_FONTS を共有し、SYM TYPE と同じ書体 (追加の書体の全件 + Zapfino) を足す
+// 書体: Aratana (ラテン + 記号) を先頭に、和文は秀英角ゴ銀へ落とす。ほかは MT_FONTS を共有し、追加の書体 (この端末にあるものと kit のもの) と Zapfino (この端末にあるとき) を足す
 //   足す書体に無い和文は、明朝ならリュウミン、ほかは秀英角ゴ銀で出す (SYM TYPE の Title / Body Font と同じ)
 const GT_FONTS = [{ name:'Aratana', ff:'"Aratana","dnp-shuei-gothic-gin-std","Zen Kaku Gothic New","Noto Sans JP","Hiragino Sans",' + GT_UFB + ',sans-serif' }]
   .concat(typeof MT_FONTS !== 'undefined' ? MT_FONTS : []);
-GT_FONTS.push(...(typeof VJ_LOCAL_FONTS !== 'undefined' ? VJ_LOCAL_FONTS : []).concat([{ name:'Zapfino', ff:'"Zapfino"', serif:true }])
+GT_FONTS.push(...(typeof vjLocalFonts === 'function' ? vjLocalFonts() : []).concat(typeof vjHasFont === 'function' && vjHasFont('"Zapfino"') ? [{ name:'Zapfino', ff:'"Zapfino"', serif:true }] : [])
   .filter(f=>!GT_FONTS.some(x=>x.name === f.name))
   .map(f=>({ name:f.name, ff:f.ff + ',' + (f.serif ? '"VJ Ryumin R","a-otf-ryumin-pr6n"' : '"dnp-shuei-gothic-gin-std"') + ',' + GT_UFB + ',' + (f.serif ? 'serif' : 'sans-serif') })));
 
@@ -71,7 +71,7 @@ const GlitchType = {
 
   // ── パラメータ (UI から操作)。% は 100 = 既定の効き ──
   P:{
-    source:'land',       // Custom が空のときの文: GT_SOURCES のキー (land / higuchi / petitprince / petitprince_ja) / deleuze = ドゥルーズの引用
+    source:GT_SOURCES.land ? 'land' : 'deleuze', // 公開版は同梱の引用から始める。非公開の本文を選択肢に出さない。
     lang:'fr',           // 主の言語 fr / en / ja (Source = Deleuze のとき)
     sub:'ja',            // 添える言語 none / fr / en / ja
     order:1,             // 0 = 順番 / 1 = ランダム
@@ -317,6 +317,7 @@ void main(){
     const orig = this._graphemes(o.text);   // 元の文字列での位置 (行末で落とした空白も数える) = 組み替えても同じ字は同じ番号
     let op = 0;
     lines.forEach((ln, li)=>{
+      ln = VJText.visualRTL(ln);   // 組版時だけ。確定した行を表示順にしてから字へ分ける
       const g = this._graphemes(ln);
       const low = ln.toLowerCase();
       const kAt = keyRe ? low.indexOf(keyRe) : -1;
@@ -592,7 +593,7 @@ void main(){
       if(this._layName === name || base.layout !== 'auto') break;
       name = this._layName;
     }
-    const paper = this.P.paper;
+    const paper = App.bgOf(this.P.paper);
     this.P = base;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
 
@@ -857,7 +858,7 @@ void main(){
     const g = [], keyM = [], segs = [];
     for(const qi of ord){
       const q = list[qi];
-      const gg = this._graphemes(P.upper > 0 ? q.main.toUpperCase() : q.main);
+      const gg = this._graphemes(VJText.visualRTL(P.upper > 0 ? q.main.toUpperCase() : q.main));
       const start = g.length;
       let kStart = -1, kLen = 0;
       if(P.keyword > 0 && q.key){

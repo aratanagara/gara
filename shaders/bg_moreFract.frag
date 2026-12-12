@@ -1,6 +1,7 @@
 // Shadertoy 7XSGW3 "More Fract" (Martijn Steinrucken / The Art of Code, MIT)
 // Source : https://www.shadertoy.com/view/7XSGW3
 // raymarched IFS。元の iChannel0 キューブマップ反射は手続き的な環境色で代替。
+// @material
 #define MF_MAX_STEPS 96
 #define MF_MAX_DIST 10.0
 #define MF_SURF_DIST 0.002
@@ -201,6 +202,16 @@ vec3 bg_moreFract(vec2 fc){
     col *= mfPal(pt, e, e, e, 0.35*(uIrid / 100.0)*vec3(0.0,0.33,0.66));
     if(uRim != 0.0){
       col += pow(1.0 - max(dot(nrm, -rd), 0.0), 6.0) * (uRim / 100.0) * 0.45 * uRimColor;
+    }
+    if(uMat > 0.0 && uMatAmt > 0.0){
+      // The fractal's object frame precedes its internal folds/deformation.
+      mat2 r = mfRot(radians(uAngle));
+      vec3 lp = p / (uScale / 100.0);
+      lp.xz = r * lp.xz;
+      vec3 ln = nrm;
+      ln.xz = r * ln.xz;
+      mat3 nm = transpose(mat3(vec3(r[0].x, 0.0, r[0].y), vec3(0.0, 1.0, 0.0), vec3(r[1].x, 0.0, r[1].y))) / (uScale / 100.0);
+      col = vjMaterial(col, lp, nrm, -rd, ln, nm);
     }
   } else if(uBackGlow != 0.0){
     col = mfEnv(rd) * (uBackGlow / 100.0) * 0.5;

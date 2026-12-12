@@ -841,7 +841,7 @@ void main(){
     const tilt = flat ? Math.max(-0.35, Math.min(0.35, dz(P.tilt))) : dz(P.tilt);   // 面は寝ないよう傾きを制限
     const S = 0.9 * Math.max(0.1, dz(P.size));
     const ink = P.ink || [0.914, 0.933, 0.949];
-    const paper = P.paper || [0,0,0];
+    const paper = App.bgOf(P.paper) || [0,0,0];
     const bodyCol = (Math.round(P.bodyLink == null ? 1 : P.bodyLink) === 1) ? ink : (P.bodyCol || ink);
     const deform = dz(P.deform);
     // マウス剥がれ: フレーム時間、マウス (このスロットがアクティブなときだけ押下を拾う)、進む速さ

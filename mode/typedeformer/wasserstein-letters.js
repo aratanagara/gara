@@ -108,11 +108,11 @@
  function cacheStats(){var c=caches(),stats={entries:0,bytes:0,maxBytes:64*MiB,hits:0,misses:0,stages:{}};if(c)Object.keys(c).forEach(function(k){var s=c[k].stats();stats.stages[k]=s;stats.entries+=s.entries;stats.bytes+=s.bytes;stats.hits+=s.hits;stats.misses+=s.misses;});return stats;}
 
  function endpoint(s,q,t,color){
-  var out=(globalThis.TypeDeformerRenderContext ? globalThis.TypeDeformerRenderContext.createCanvas() : document.createElement('canvas'));out.width=s.w;out.height=s.h;var ctx=out.getContext('2d'),a=q.a,b=q.b,D=a.D,original=t===0?s:q.target,bb=t===0?a.bounds:b.bounds,scale=D/(t===0?a.D:b.D);
+  var out=(globalThis.TypeDeformerRenderContext ? globalThis.TypeDeformerRenderContext.createCanvas() : document.createElement('canvas'));out.width=s.w;out.height=s.h;var ctx=out.getContext('2d', { willReadFrequently: true }),a=q.a,b=q.b,D=a.D,original=t===0?s:q.target,bb=t===0?a.bounds:b.bounds,scale=D/(t===0?a.D:b.D);
   ctx.drawImage(original.canvas,bb.x0,bb.y0,bb.w,bb.h,a.bounds.cx-bb.w*scale/2,a.bounds.cy-bb.h*scale/2,bb.w*scale,bb.h*scale);ctx.globalCompositeOperation='source-in';ctx.fillStyle='rgb('+color.join(',')+')';ctx.fillRect(0,0,s.w,s.h);return out;
  }
  function render(s,p,color,accent){
-  var out=(globalThis.TypeDeformerRenderContext ? globalThis.TypeDeformerRenderContext.createCanvas() : document.createElement('canvas'));out.width=s.w;out.height=s.h;var ctx=out.getContext('2d'),t=p.wassersteinProgress,q=prepare(s,p,p.wassersteinView==='tracks'||t!==0&&t!==1);if(!q)return out;
+  var out=(globalThis.TypeDeformerRenderContext ? globalThis.TypeDeformerRenderContext.createCanvas() : document.createElement('canvas'));out.width=s.w;out.height=s.h;var ctx=out.getContext('2d', { willReadFrequently: true }),t=p.wassersteinProgress,q=prepare(s,p,p.wassersteinView==='tracks'||t!==0&&t!==1);if(!q)return out;
   var a=q.a,b=q.b,D=a.D,cx=a.bounds.cx,cy=a.bounds.cy,mass=q.transport?q.transport.total:1;
   if(p.wassersteinView==='tracks')drawTracks(ctx,q,t,cx,cy,D,color);
   else if(t===0||t===1)ctx.drawImage(endpoint(s,q,t,color),0,0);
@@ -121,7 +121,7 @@
    if(p.wassersteinView==='ink'){
     trace(ctx,fields.paths,cx,cy,D);ctx.fillStyle='rgb('+color.join(',')+')';ctx.filter='blur('+(Math.pow(1-p.wassersteinSharpness,2)*D/70)+'px)';ctx.fill('evenodd');ctx.filter='none';
    }else{
-    var tile=(globalThis.TypeDeformerRenderContext ? globalThis.TypeDeformerRenderContext.createCanvas() : document.createElement('canvas'));tile.width=tile.height=N;var tc=tile.getContext('2d'),im=tc.createImageData(N,N);
+    var tile=(globalThis.TypeDeformerRenderContext ? globalThis.TypeDeformerRenderContext.createCanvas() : document.createElement('canvas'));tile.width=tile.height=N;var tc=tile.getContext('2d', { willReadFrequently: true }),im=tc.createImageData(N,N);
     for(var k=0;k<density.length;k++){im.data[k*4]=color[0];im.data[k*4+1]=color[1];im.data[k*4+2]=color[2];im.data[k*4+3]=Math.round(clamp(density[k]*N*N*area,0,1)*255);}if(root.TypeDeformerRenderContext)root.TypeDeformerRenderContext.field(im,function(x,y,rgba){var value=root.TypeDeformerRenderContext.sample(density,N,N,x-.5,y-.5);rgba[0]=color[0];rgba[1]=color[1];rgba[2]=color[2];rgba[3]=clamp(value*N*N*area,0,1)*255;});tc.putImageData(im,0,0);ctx.drawImage(tile,cx-D/2,cy-D/2,D,D);
    }
    // Display-only endpoint reconstruction: fade the finite-grid error over the

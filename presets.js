@@ -6442,7 +6442,7 @@ void mainImage( out vec4 fragColor, in vec2 fragCoord ){
 // @param uWireFill 0..100 = 0 @desc ワイヤーフレームの面の濃さ (%)。0 で線だけ (Slot B では面が透ける)
 // @param uWireColor color = #ffffff @desc ワイヤーフレームの線の色
 // @param uWireWindows 0..100 = 0 @desc ワイヤーフレームの窓の輪郭線の量 (%)。Wire が 0 のときは効かない
-// @param uFog 0..100 = 0 @desc フォグの量 (%)。遠くほど背景 (A BG / 透過) へ溶かす。地平線へ向かう路面の格子やビルがフェードする
+// @param uFog 0..100 = 0 @desc フォグの量 (%)。遠くほど背景 (Background / 透過) へ溶かす。地平線へ向かう路面の格子やビルがフェードする
 // @param uFogDist 30..300 = 100 @desc フォグが掛かり始める距離 (%)。小さいほど手前から霞む
 uniform float uSlotIsA;
 uniform float uTowerScale;    // ビルの高さの倍率 (%)

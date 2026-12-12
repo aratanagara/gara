@@ -8,6 +8,8 @@
 //         ヘルパは fr_ で名前空間化。
 // =====================================================
 
+// @material
+
 mat3 fr_rotmat(vec3 v, float angle){
   float c = cos(angle), s = sin(angle);
   return mat3(
@@ -124,6 +126,16 @@ vec3 fr_normal(vec3 p){
     fr_de(p+e.xxy) - fr_de(p-e.xxy)));
 }
 
+// Material-only begin
+vec3 fr_materialPos(vec3 p){
+  p /= uScale / 100.0;
+  p = fr_rotmat(normalize(vec3(0.4, 1.0, 0.2)), time*0.3 + radians(uAngle)) * p;
+  float tw = 0.8*sin(time*0.5)*(uTwist / 100.0);
+  float c = cos(p.y*tw), s = sin(p.y*tw);
+  p.xz = mat2(c, -s, s, c) * p.xz;
+  return p;
+}
+// Material-only end
 vec3 bg_fragile(vec2 fc){
   vec2 I = (fc - resolution*0.5) / max(bgZoom, 0.001) + resolution*0.5 + bgCamPx;
   vec2 coord = (I*2.0 - resolution) / resolution.y;
@@ -152,6 +164,9 @@ vec3 bg_fragile(vec2 fc){
   float jit = fract(sin(dot(fc, vec2(12.9898, 78.233))) * 43758.5453);  // バンディング対策のディザ
   float totdist = jit*0.12, glassfade = 1.0, ref = 0.0, vol = 0.0, maxdist = 11.0 * (uFarClip / 100.0);
   float glassT = -1.0;
+  // Material-only begin
+  vec3 frMatPos, frMatNormal, frMatView;
+  // Material-only end
   vec3 spec = vec3(0.0);
   float shp = 40.0 * (uShinePow / 100.0);
   for(int r = 0; r < 56; r++){ if(r >= int(uSteps + 0.5)) break;                                    // 軽量化: 60→46 ステップ
@@ -168,6 +183,13 @@ vec3 bg_fragile(vec2 fc){
       spec += lightcol2*pow(max(dot(refl, light2), 0.0), shp)*intens*0.75;
     }
     if(d < 0.0 && ref < 0.05){
+      // Material-only begin
+      if(uMat > 0.0 && uMatAmt > 0.0 && glassT < 0.0){
+        frMatPos = p;
+        frMatNormal = fr_normal(p);
+        frMatView = -raydir;
+      }
+      // Material-only end
       ref = 1.0;
       if(glassT < 0.0) glassT = totdist;
       if(dot(raydir, n) < -0.05) raydir = normalize(refract(raydir, n, 0.88 * (uRefract / 100.0)));
@@ -191,6 +213,17 @@ vec3 bg_fragile(vec2 fc){
   float lum = dot(col, vec3(0.299, 0.587, 0.114));
   bgAlpha = clamp(lum*2.5, 0.0, 1.0);                             // 背景は透過(両スロット)
   { float frR = (1.7 * (uLoopRadius / 100.0) + 1.0) * (uScale / 100.0); vjDepth = (glassT >= 0.0) ? clamp(1.0 - (glassT - (camDist - frR)) / (2.0 * frR), 0.0, 1.0) : 0.0; }   // 深度 (最初のガラス面。手前 1 → 奥・ミス 0)
+  // Material-only begin
+  // Keep the original luminance-derived coverage, then shade only the first glass face.
+  if(uMat > 0.0 && uMatAmt > 0.0 && glassT >= 0.0){
+    vec3 lp = fr_materialPos(frMatPos);
+    vec3 e = vec3(0.001, 0.0, 0.0);
+    mat3 nm = transpose(mat3(fr_materialPos(frMatPos + e.xyy) - fr_materialPos(frMatPos - e.xyy),
+                             fr_materialPos(frMatPos + e.yxy) - fr_materialPos(frMatPos - e.yxy),
+                             fr_materialPos(frMatPos + e.yyx) - fr_materialPos(frMatPos - e.yyx))) / 0.002;
+    col = vjMaterial(col, lp, frMatNormal, frMatView, normalize(inverse(nm)*frMatNormal), nm);
+  }
+  // Material-only end
   if(uVignette != 0.0){ vec2 vq = (fc * 2.0 - resolution) / resolution.y; col *= 1.0 - clamp(dot(vq, vq) * 0.35, 0.0, 1.0) * uVignette / 100.0; }
   if(uGrain != 0.0) col += (fract(sin(dot(fc, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * uGrain / 100.0 * 0.6 * bgAlpha;
   return col;

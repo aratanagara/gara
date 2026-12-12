@@ -1,3 +1,4 @@
+var _glULoc = (typeof globalThis !== 'undefined' && globalThis._glULoc) || (globalThis._glULoc = (gl, p, n) => { if(!p) return null; let m = p._uLocMap; if(!m) m = p._uLocMap = new Map(); let l = m.get(n); if(l === undefined){ l = gl.getUniformLocation(p, n); m.set(n, l); } return l; });
 'use strict';
 /* Slicer engine — /Users/aratanagara/Dropbox/shader/slicer の 3D 断片散布シェーダを VJ 用に移植。
    - 既存の vj WebGL2 コンテキストを共有
@@ -135,12 +136,14 @@ uniform mat4 u_proj;
 uniform mat4 u_view;
 ${this.DISP_GLSL}
 out vec2 v_uv;
+out vec3 v_vp;              // 視点座標 (厚みのある断片の面の向きの陰影)
 void main(){
   v_uv = a_uv;
   vec3 base = a_pos;
   if(uFx3dHeightOn > 0.5) base += a_nrm * fx3dHeight(clamp(a_uv, 0.0, 1.0));
   vec3 pos = slDisp(a_ctr + (base - a_ctr) * fx3dPop(floor(a_seed / 7.3713 + 0.5)), a_seed);
   vec2 plane = a_plane.zw + (a_plane.xy - a_plane.zw) * fx3dPop(floor(a_seed / 7.3713 + 0.5));
+  v_vp = (u_view * vec4(pos, 1.0)).xyz;
   gl_Position = fx3dApply(fx3dShape(u_proj * u_view * vec4(pos, 1.0), clamp(v_uv, 0.0, 1.0), plane));   // Code / Chain では素通し
 }`; },
   // 3D FX の Needle: 断片の代わりに描く針の面 (buildScene の spikesFor)。a_k = (w, 面の種, 格子 1 つぶんの長さ, 断片番号)。
@@ -189,7 +192,9 @@ uniform vec3 u_tint;       // 断片の色掛け
 uniform float u_sat;       // 断片の彩度 (1=そのまま)
 uniform float u_shade;     // 奥を暗くする (0..1)
 uniform float u_camDist;
+uniform float u_thick;     // 1 = Build の高さで断片に厚みが付いている (面の向きで陰影を付け、側面を暗く)
 in vec2 v_uv;
+in vec3 v_vp;
 out vec4 fragOut;
 void main(){
   vec4 t0 = texture(u_map, v_uv);
@@ -201,6 +206,7 @@ void main(){
   }
   c *= u_tint;
   if(u_shade > 0.0) c *= 1.0 - u_shade * clamp((1.0 / gl_FragCoord.w - u_camDist) * 0.8, 0.0, 1.0);
+  if(u_thick > 0.5) c *= 0.45 + 0.55 * abs(normalize(cross(dFdx(v_vp), dFdy(v_vp))).z);
   fragOut = vec4(fx3dShapeShade(c, c), 1.0);
 }`,
   POST_VS:`#version 300 es
@@ -344,29 +350,29 @@ void main(){
       a_seed: gl.getAttribLocation(this.prog,'a_seed'),
       a_ctr:  gl.getAttribLocation(this.prog,'a_ctr'),
       a_plane:gl.getAttribLocation(this.prog,'a_plane'),
-      u_popM: gl.getUniformLocation(this.prog,'uPopM'),
-      u_proj: gl.getUniformLocation(this.prog,'u_proj'),
-      u_view: gl.getUniformLocation(this.prog,'u_view'),
-      u_map:  gl.getUniformLocation(this.prog,'u_map'),
-      u_time: gl.getUniformLocation(this.prog,'u_time'),
-      u_warpAmp:  gl.getUniformLocation(this.prog,'u_warpAmp'),
-      u_warpFreq: gl.getUniformLocation(this.prog,'u_warpFreq'),
-      u_drift:    gl.getUniformLocation(this.prog,'u_drift'),
-      u_tint:     gl.getUniformLocation(this.prog,'u_tint'),
-      u_sat:      gl.getUniformLocation(this.prog,'u_sat'),
-      u_shade:    gl.getUniformLocation(this.prog,'u_shade'),
-      u_camDist:  gl.getUniformLocation(this.prog,'u_camDist'),
+      u_popM: _glULoc(gl, this.prog,'uPopM'),
+      u_proj: _glULoc(gl, this.prog,'u_proj'),
+      u_view: _glULoc(gl, this.prog,'u_view'),
+      u_map:  _glULoc(gl, this.prog,'u_map'),
+      u_time: _glULoc(gl, this.prog,'u_time'),
+      u_warpAmp:  _glULoc(gl, this.prog,'u_warpAmp'),
+      u_warpFreq: _glULoc(gl, this.prog,'u_warpFreq'),
+      u_drift:    _glULoc(gl, this.prog,'u_drift'),
+      u_tint:     _glULoc(gl, this.prog,'u_tint'),
+      u_sat:      _glULoc(gl, this.prog,'u_sat'),
+      u_shade:    _glULoc(gl, this.prog,'u_shade'),
+      u_camDist:  _glULoc(gl, this.prog,'u_camDist'),
     };
     this.pLocs = {
       a_xy:       gl.getAttribLocation(this.postProg,'a_xy'),
-      u_color:    gl.getUniformLocation(this.postProg,'u_color'),
-      u_depth:    gl.getUniformLocation(this.postProg,'u_depth'),
-      u_invRes:   gl.getUniformLocation(this.postProg,'u_invRes'),
-      u_strength: gl.getUniformLocation(this.postProg,'u_strength'),
-      u_radius:   gl.getUniformLocation(this.postProg,'u_radius'),
-      u_bias:     gl.getUniformLocation(this.postProg,'u_bias'),
-      u_enabled:  gl.getUniformLocation(this.postProg,'u_enabled'),
-      u_seam:     gl.getUniformLocation(this.postProg,'u_seam'),
+      u_color:    _glULoc(gl, this.postProg,'u_color'),
+      u_depth:    _glULoc(gl, this.postProg,'u_depth'),
+      u_invRes:   _glULoc(gl, this.postProg,'u_invRes'),
+      u_strength: _glULoc(gl, this.postProg,'u_strength'),
+      u_radius:   _glULoc(gl, this.postProg,'u_radius'),
+      u_bias:     _glULoc(gl, this.postProg,'u_bias'),
+      u_enabled:  _glULoc(gl, this.postProg,'u_enabled'),
+      u_seam:     _glULoc(gl, this.postProg,'u_seam'),
     };
     // 全画面 quad
     this.quadBuf = gl.createBuffer();
@@ -486,6 +492,9 @@ void main(){
 
     const posArr=[], uvArr=[], seedArr=[], idxArr=[], ctrArr=[], nrmArr=[], planeArr=[];
     const heightFX = !!this._fx;
+    // 3D FX: 断片の裏面と側面 (Build の高さで表だけが法線方向へ出る = 高さの分の厚みの板)。高さが無いときは描かない (idxArr の後ろに置き、表だけの数を numIdxFront に)
+    const thickIdx = [];
+    let leafTris = [];
     let vi = 0;
     const SEED = (this.P.seed || 0) * 0.137;
     const rnd  = (s)=> Math.abs(Math.sin((s+SEED)*127.1+1.3)*43758.5453%1);
@@ -533,16 +542,20 @@ void main(){
       }
       return [fx/A*0.5+0.5, FLIPV ? fy*0.5+0.5 : 1-(fy*0.5+0.5)];
     }
-    function emit(fx, fy, fid, p){
+    // base = true: 法線 0 = Build の高さで動かない頂点 (厚みのある断片の裏面と側面の下端)
+    function emit(fx, fy, fid, p, base){
       const w = wpos(fx, fy, p);
       posArr.push(w[0], w[1], w[2]);
       if(heightFX){
         planeArr.push(fx, fy, p.cx, p.cy);
-        const E = 1e-3, a = wpos(fx + E, fy, p), b = wpos(fx, fy + E, p);
-        const T = a.map((v, i)=>v - w[i]), B = b.map((v, i)=>v - w[i]);
-        const n = [T[1]*B[2]-T[2]*B[1], T[2]*B[0]-T[0]*B[2], T[0]*B[1]-T[1]*B[0]];
-        const len = Math.hypot(...n) || 1;
-        nrmArr.push(n[0] / len, n[1] / len, n[2] / len);
+        if(base) nrmArr.push(0, 0, 0);
+        else {
+          const E = 1e-3, a = wpos(fx + E, fy, p), b = wpos(fx, fy + E, p);
+          const T = a.map((v, i)=>v - w[i]), B = b.map((v, i)=>v - w[i]);
+          const n = [T[1]*B[2]-T[2]*B[1], T[2]*B[0]-T[0]*B[2], T[0]*B[1]-T[1]*B[0]];
+          const len = Math.hypot(...n) || 1;
+          nrmArr.push(n[0] / len, n[1] / len, n[2] / len);
+        }
       }
       const uv = uvOf(fx, fy);
       uvArr.push(uv[0], uv[1]);
@@ -615,6 +628,7 @@ void main(){
       if(spk && d===SUBDIV) fragTris.push([ax,ay,bx,by,cx,cy]);
       if(d<=0){
         idxArr.push(emit(ax,ay,fid,p), emit(bx,by,fid,p), emit(cx,cy,fid,p));
+        if(heightFX) leafTris.push([ax,ay,bx,by,cx,cy]);
         return;
       }
       const mx=(ax+bx)/2,my=(ay+by)/2;
@@ -629,6 +643,25 @@ void main(){
     function subdivQuad(ax,ay,bx,by,cx,cy,dx,dy,fid,p,d){
       subdivTri(ax,ay,bx,by,dx,dy,fid,p,d);
       subdivTri(bx,by,cx,cy,dx,dy,fid,p,d);
+    }
+    // 断片の裏面 (表と逆の巻き順) と、輪郭の辺 (断片の三角形のうち 1 枚にしか属さない辺) から立てる側面
+    function thickFor(fid, p){
+      const key = (x, y)=>Math.round(x * 1e6) + ',' + Math.round(y * 1e6);
+      const edges = new Map();
+      for(const t of leafTris){
+        thickIdx.push(emit(t[0],t[1],fid,p,true), emit(t[4],t[5],fid,p,true), emit(t[2],t[3],fid,p,true));
+        for(let e=0;e<3;e++){
+          const ax=t[e*2], ay=t[e*2+1], bx=t[(e+1)%3*2], by=t[(e+1)%3*2+1];
+          const k1 = key(ax,ay), k2 = key(bx,by), k = k1 < k2 ? k1 + '|' + k2 : k2 + '|' + k1;
+          const g = edges.get(k);
+          if(g) g.n++; else edges.set(k, { n:1, ax, ay, bx, by });
+        }
+      }
+      for(const g of edges.values()){
+        if(g.n !== 1) continue;
+        const a = emit(g.ax,g.ay,fid,p), b = emit(g.bx,g.by,fid,p), a0 = emit(g.ax,g.ay,fid,p,true), b0 = emit(g.bx,g.by,fid,p,true);
+        thickIdx.push(a, b, b0, a, b0, a0);
+      }
     }
     function makeParams(fid, cx, cy){
       const s=fid*13.71+3.3;
@@ -651,6 +684,7 @@ void main(){
       const cy=rnds(s+0.2)*SCAT_Y;
       const p=makeParams(fid, cx, cy);
       fragTris = [];
+      leafTris = [];
       const sizeSeed = rnd(s+0.50);
       const sizeClass = rnd(s+0.51);
       let baseSize;
@@ -736,6 +770,7 @@ void main(){
         subdivQuad(ax,ay,bx,by,ccx,ccy,dx,dy,fid,p,SUBDIV);
       }
       if(spk) spikesFor(fid, p);
+      if(heightFX) thickFor(fid, p);
     }
 
     const gl = this.gl;
@@ -771,8 +806,9 @@ void main(){
     this.idxBuf = gl.createBuffer();
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.idxBuf);
     // 頂点数が多いので UNSIGNED_INT 推奨 (WebGL2 ネイティブ対応)
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(idxArr), gl.STATIC_DRAW);
-    this.numIdx = idxArr.length;
+    this.numIdxFront = idxArr.length;
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(thickIdx.length ? idxArr.concat(thickIdx) : idxArr), gl.STATIC_DRAW);
+    this.numIdx = idxArr.length + thickIdx.length;
     if(spk){
       if(!this.spkBuf){
         this.spkBuf = gl.createBuffer();
@@ -793,8 +829,10 @@ void main(){
   markDirty(){ this._needsRebuild = true; },
 
   // 画像ロード
-  async loadFromUrl(url){
+  async loadFromUrl(url, restore = null){
     if(!url) return false;
+    if(!restore) this._pendingImage = null;   // 手動の選択が先読み中のプリセットに優先する
+    const req = this._imageRequest = (this._imageRequest || 0) + 1;
     const safe = /^(blob:|data:|https?:|file:)/i.test(url) ? url : url.split('/').map(encodeURIComponent).join('/');
     this._loads = (this._loads || 0) + 1;   // 読み込み中の数 (App.ensureLazyImages が既定の画像で割り込まないように)
     return new Promise((res0)=>{
@@ -802,6 +840,7 @@ void main(){
       const img = new Image();
       if(/^https?:/i.test(safe)){ try{ img.crossOrigin = 'anonymous'; }catch(e){} }
       img.onload = ()=>{
+        if(req !== this._imageRequest || (restore && this._pendingImage !== restore)){ res(false); return; }
         try{
           const gl = this.gl;
           this.imgW = img.width; this.imgH = img.height;
@@ -868,8 +907,8 @@ void main(){
           // 画像名を記録し、その画像に保存済みのパラメータがあれば適用してから構築する
           this.curName = /^(blob:|data:)/i.test(url) ? null
             : decodeURIComponent(url.split('?')[0].split('#')[0].split('/').pop() || '') || null;
-          if(this._skipImgParams || !this.curName || !this._applyImgParams(this.curName)) this.noteAutoBase();
-          this.buildScene();
+          if(restore || this._skipImgParams || !this.curName || !this._applyImgParams(this.curName)) this.noteAutoBase();
+          this.markDirty();   // 使用中のスロットの次の update で一度だけ構築する
         }catch(e){ console.warn('Slicer texture:', e); }
         res(true);
       };
@@ -930,27 +969,32 @@ void main(){
     });
     return true;
   },
-  // プリセット/状態復元: 画像を読み直してから、プリセットのパラメータを上書きで再適用する。
-  //   画像ごとの保存 (_applyImgParams) はここでは効かせない (プリセットの値が勝つ)。
-  restoreImage(name, params){
+  // パラメータと保存対象の画像名はすぐ復元し、デコードとメッシュの用意は Slicer の描画に合わせる。
+  restoreImage(name, params, defer = false){
     if(!name) return;
-    const applyParams = ()=>{
-      if(params && typeof params === 'object') Object.assign(this.P, params);
-      this.noteAutoBase();
-      this.markDirty();
-      if(typeof UI !== 'undefined' && UI.refreshSlicer) UI.refreshSlicer();
-    };
-    if(this.curName === name){ applyParams(); return; }
-    const pick = ()=>{
-      const it = (this.library || []).find(x => x.name === name);
-      if(!it){ applyParams(); return; }
-      this._skipImgParams = true;
-      this.loadFromUrl(it.url).then(()=>{ this._skipImgParams = false; applyParams(); });
-    };
-    if(this.library && this.library.length) pick();
-    else{
-      this._loads = (this._loads || 0) + 1;   // 一覧を取る間も読み込み中として数える
-      this.scanFolder('images/slicer').then(list=>{ this.library = list; this._loads--; pick(); });
+    if(params && typeof params === 'object') Object.assign(this.P, params);
+    this.noteAutoBase();
+    this.markDirty();
+    if(!this._pendingImage || this._pendingImage.name !== name || (defer && this._pendingImage.started)){
+      this._imageRequest = (this._imageRequest || 0) + 1;
+      this._pendingImage = this.curName === name ? null : {name, started:false};
+    }
+    if(!defer) this.flushRestoredImage();
+  },
+  async flushRestoredImage(){
+    const target = this._pendingImage;
+    if(!target || target.started) return;
+    target.started = true;
+    try{
+      const list = this.library && this.library.length ? this.library : await this.scanFolder('images/slicer');
+      if(this._pendingImage !== target) return;
+      const it = list.find(x=>x.name === target.name);
+      if(it) await this.loadFromUrl(it.url, target);
+    }finally{
+      if(this._pendingImage === target){
+        this._pendingImage = null;
+        if(typeof UI !== 'undefined' && UI.refreshSlicer) UI.refreshSlicer();
+      }
     }
   },
   // Auto モードのドリフト中心を現在値で更新 (画像ロード・スライダー操作・保存時に呼ぶ)
@@ -1094,7 +1138,7 @@ void main(){
     gl.viewport(0, 0, sw, sh);
     let bg;
     if(this.P.bgMode === 'white') bg = [1,1,1];
-    else if(this.P.bgMode === 'color') bg = this.P.bgColor || [0,0,0];
+    else if(this.P.bgMode === 'color') bg = App.bgOf(this.P.bgColor) || [0,0,0];
     else if(this.P.bgMode === 'image') bg = this.bgFromImage || [0.5,0.5,0.5];
     else bg = [0,0,0];
     // Slot B: 背景色を塗らず透明(0,0,0,0)でクリア → 断片の縁に背景色が滲まず真に透過。
@@ -1170,7 +1214,8 @@ void main(){
           gl.vertexAttrib3f(this.locs.a_nrm, 0, 0, 1);
         }
       }
-      GL._fx3dHeightBind(this.prog, null, !!this._fx);   // Code との共有プログラムは毎回明示的に OFF
+      const thick = GL._fx3dHeightBind(this.prog, null, !!this._fx) && !(typeof Fx3d !== 'undefined' && Fx3d.shapeFrame);   // Code との共有プログラムは毎回明示的に OFF。厚みは Globe / Tunnel の形と一緒のときは付けない (高さを後で全頂点に足すので裏面も持ち上がる)
+      gl.uniform1f(_glULoc(gl, this.prog, 'u_thick'), thick ? 1 : 0);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.uvBuf);
       gl.enableVertexAttribArray(this.locs.a_uv);
       gl.vertexAttribPointer(this.locs.a_uv, 2, gl.FLOAT, false, 0, 0);
@@ -1185,10 +1230,10 @@ void main(){
       // ポップ (3D FX のときだけ。Code の Slicer はプログラムを共有するので明示的に切る)
       if(this._fx && typeof Fx3d !== 'undefined') Fx3d.popUniforms(gl, this.prog, 'slicer'); else gl.uniform1f(this.locs.u_popM, 0);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.idxBuf);
-      if(!nvOn) gl.drawElements(gl.TRIANGLES, this.numIdx, gl.UNSIGNED_INT, 0);
+      if(!nvOn) gl.drawElements(gl.TRIANGLES, thick ? this.numIdx : this.numIdxFront, gl.UNSIGNED_INT, 0);   // 裏面と側面は Build の高さがあるときだけ
       if(nvOn){
         if(sp){
-          const U = (n)=>gl.getUniformLocation(sp, n);
+          const U = (n)=>_glULoc(gl, sp, n);
           gl.useProgram(sp);
           gl.uniformMatrix4fv(U('u_proj'), false, proj);
           gl.uniformMatrix4fv(U('u_view'), false, view);

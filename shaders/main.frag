@@ -40,8 +40,6 @@ void main(){
   }
 
   vec3 bg = getBackground(bgFC);
-  float cb = colorBeat(bt);
-  bg = mix(bg, palPick(fract(cb * 0.05)), 0.00);
 
   if(showVisual == 0){
     vec3 finalBg = applyPaletteAll(bg, gl_FragCoord.xy);
@@ -59,6 +57,8 @@ void main(){
     gl_FragColor = vec4(finalBg, 1.0);
     return;
   }
+
+  float cb = colorBeat(bt);
 
   uv = applyGlitchUV(uv, gl_FragCoord.xy);
   uv = applyGlitchUV_Multi(uv, gl_FragCoord.xy);

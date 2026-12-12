@@ -433,7 +433,7 @@ void main(){
     const useMask = useRBO && this._ensureMask(w, h);
     gl.viewport(0, 0, w, h);
     const opaque = (opts.opaque !== false);
-    const paper = P.paper || [0,0,0];
+    const paper = App.bgOf(P.paper) || [0,0,0];
     gl.disable(gl.CULL_FACE);
     gl.disable(gl.BLEND);
 

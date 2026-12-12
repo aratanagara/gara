@@ -1,3 +1,4 @@
+var _glULoc = (typeof globalThis !== 'undefined' && globalThis._glULoc) || (globalThis._glULoc = (gl, p, n) => { if(!p) return null; let m = p._uLocMap; if(!m) m = p._uLocMap = new Map(); let l = m.get(n); if(l === undefined){ l = gl.getUniformLocation(p, n); m.set(n, l); } return l; });
 'use strict';
 /* 3D FX (Post FX 版) — Code エンジンの 3D 描画を「その時点の画面」を素材にして行う。
    Photo = PhotoPlane / Slicer = Slicer / Layers = Layer を Object.create で派生させ、画面 (_finalFBO.tex) を素材に描く。
@@ -86,7 +87,7 @@ const Fx3d = {
   fold(gl, pr, proj, paperD, view, paperScale){
     GL.fx3dShapeUniforms(pr, proj, paperD, this.shapeFrame && { ...this.shapeFrame, paperScale }, view);
     const s = this.shapeFrame;
-    GL.fx3dUniforms(pr, s ? s.state.cam.proj : proj, s ? 1.35 : paperD, this.foldFrame);
+    GL.fx3dUniforms(pr, s ? s.state.cam.proj : proj, s ? 1.35 : paperD, this.foldFrame, true);   // true = 3D Warp を掛ける (3D FX の段だけ)
   },
 
   // ── 面を覆う針 (Needle を物体の面へ) ──
@@ -99,17 +100,17 @@ const Fx3d = {
   nvScale(x){ const k = this.spikeFrame && this.spikeFrame.thick; return k && k !== 1 ? x / k : x; },
   spikeUniforms(gl, pr, frame){
     const s = frame || this.spikeFrame || { a: 0, beat: 0, bm: 0, hit: 0, t: 0, scat: 0 };
-    gl.uniform1f(gl.getUniformLocation(pr, 'uSpLen'), (s.len != null ? s.len : 1) / (s.thick || 1));   // 高さは面の大きさ (太さ) に比例するので、長さは太さで割って独立にする
-    gl.uniform1f(gl.getUniformLocation(pr, 'uSpTri'), s.sides != null && s.sides < 4 ? 1 : 0);
-    gl.uniform1f(gl.getUniformLocation(pr, 'uSpBev'), s.bev || 0);   // 稜線の面取り (折り系の統合パスだけが渡す)
-    gl.uniform1f(gl.getUniformLocation(pr, 'uSpBevW'), s.bevW != null ? s.bevW : 0.16);
-    gl.uniform1f(gl.getUniformLocation(pr, 'uSpBevD'), s.bevD != null ? s.bevD : 0.3);
-    gl.uniform1f(gl.getUniformLocation(pr, 'uSpA'), s.a);
-    gl.uniform1f(gl.getUniformLocation(pr, 'uSpBeat'), s.beat);
-    gl.uniform1f(gl.getUniformLocation(pr, 'uSpBM'), s.bm);
-    gl.uniform1f(gl.getUniformLocation(pr, 'uSpHit'), s.hit);
-    gl.uniform1f(gl.getUniformLocation(pr, 'uSpT'), s.t);
-    gl.uniform1f(gl.getUniformLocation(pr, 'uSpScat'), s.scat);
+    gl.uniform1f(_glULoc(gl, pr, 'uSpLen'), (s.len != null ? s.len : 1) / (s.thick || 1));   // 高さは面の大きさ (太さ) に比例するので、長さは太さで割って独立にする
+    gl.uniform1f(_glULoc(gl, pr, 'uSpTri'), s.sides != null && s.sides < 4 ? 1 : 0);
+    gl.uniform1f(_glULoc(gl, pr, 'uSpBev'), s.bev || 0);   // 稜線の面取り (折り系の統合パスだけが渡す)
+    gl.uniform1f(_glULoc(gl, pr, 'uSpBevW'), s.bevW != null ? s.bevW : 0.16);
+    gl.uniform1f(_glULoc(gl, pr, 'uSpBevD'), s.bevD != null ? s.bevD : 0.3);
+    gl.uniform1f(_glULoc(gl, pr, 'uSpA'), s.a);
+    gl.uniform1f(_glULoc(gl, pr, 'uSpBeat'), s.beat);
+    gl.uniform1f(_glULoc(gl, pr, 'uSpBM'), s.bm);
+    gl.uniform1f(_glULoc(gl, pr, 'uSpHit'), s.hit);
+    gl.uniform1f(_glULoc(gl, pr, 'uSpT'), s.t);
+    gl.uniform1f(_glULoc(gl, pr, 'uSpScat'), s.scat);
   },
   _withHooks(src, use, glsl){
     if(!src.includes(use)) return src;
@@ -137,7 +138,8 @@ const Fx3d = {
     const muted = p && p.fx3dAmount === 0;
     const t = this._now(), live = this.popMode() !== 'off' ? this.popDur() + this.POP_STAG : 0;
     for(const name of this.ORDER){
-      const e = safe ? 0 : Math.max(0, Math.min(1, +(p && p[this.KEY[name]]) || 0)), s = this._ps(name);
+      let e = safe ? 0 : Math.max(0, Math.min(1, +(p && p[this.KEY[name]]) || 0)); const s = this._ps(name);
+      if(e > 0.001 && this.EXTRA[name] && this.EXTRA[name].varAmount) e = this.EXTRA[name].varAmount(e, p);   // 量の Var (Gravity Var)
       if(muted){ s.on = false; s.tOff = -1e9; s.held = 0; this.effE[name] = 0; continue; }
       if(e > 0.001){ if(!s.on){ s.on = true; s.tOn = t; } s.held = e; this.effE[name] = e; continue; }
       if(s.on){ s.on = false; s.tOff = t; }
@@ -221,7 +223,7 @@ float fx3dPop(float idx){
 }
 `,
   popUniforms(gl, pr, name){
-    const U = (n)=>gl.getUniformLocation(pr, n), m = this.POP_MODE[this.popMode()];
+    const U = (n)=>_glULoc(gl, pr, n), m = this.POP_MODE[this.popMode()];
     gl.uniform1f(U('uPopM'), m);
     if(!m) return;
     const s = this._ps(name), t = this._now(), D = this.popDur(), S = this.POP_STAG, c = s.cnt;
@@ -240,21 +242,63 @@ float fx3dPop(float idx){
   // ── 自前レンダラ共有ヘルパ ──
   // 準備中は PENDING、完了後はプログラム。失敗時は null (失敗も覚えて再試行しない)
   PENDING: Symbol('fx3d pending'),
+  _issueLink(gl, id, vs, fs){
+    const v = gl.createShader(gl.VERTEX_SHADER), f = gl.createShader(gl.FRAGMENT_SHADER), p = gl.createProgram();
+    if(!v || !f || !p){
+      gl.deleteShader(v); gl.deleteShader(f); gl.deleteProgram(p);
+      console.error('fx3d program failed:', id, 'create failed');
+      return null;
+    }
+    gl.shaderSource(v, vs); gl.compileShader(v);
+    gl.shaderSource(f, fs); gl.compileShader(f);
+    gl.attachShader(p, v); gl.attachShader(p, f); gl.linkProgram(p);
+    return {p, v, f};
+  },
+  _pollLink(gl, id, r){
+    const ext = GL._parallelCompileExt;
+    if(ext && !gl.getProgramParameter(r.p, ext.COMPLETION_STATUS_KHR)) return this.PENDING;
+    const ok = gl.getProgramParameter(r.p, gl.LINK_STATUS);
+    if(!ok){
+      console.error('fx3d program failed:', id, gl.getProgramInfoLog(r.p), gl.getShaderInfoLog(r.v), gl.getShaderInfoLog(r.f));
+      gl.deleteProgram(r.p);
+    }
+    gl.deleteShader(r.v); gl.deleteShader(r.f);
+    return ok ? r.p : null;
+  },
+  // スロットのソースに依存するメッシュ用。リンクが揃うまでは元の画面を描き続ける。
+  meshLinks(gl){
+    const jobs = [];
+    return {
+      add(target, key, vs, fs){
+        target[key] = null;
+        const job = Fx3d._issueLink(gl, key, vs, fs);
+        if(job) jobs.push({target, key, job});
+      },
+      ready(){
+        for(let i = jobs.length - 1; i >= 0; i--){
+          const {target, key, job} = jobs[i];
+          const p = Fx3d._pollLink(gl, key, job);
+          if(p === Fx3d.PENDING) continue;
+          target[key] = p; jobs.splice(i, 1);
+        }
+        return jobs.length === 0;
+      },
+      cancel(){
+        for(const {job} of jobs){ gl.deleteProgram(job.p); gl.deleteShader(job.v); gl.deleteShader(job.f); }
+        jobs.length = 0;
+      },
+    };
+  },
   prog(gl, id, vs, fs){
     const c = this._progs || (this._progs = {});
     if(id in c) return c[id];
     const pending = this._pendingProgs || (this._pendingProgs = {});
     if(id in pending){
       const r = pending[id];
-      if(gl.getProgramParameter(r.p, r.ext.COMPLETION_STATUS_KHR) !== true) return this.PENDING;
+      const program = this._pollLink(gl, id, r);
+      if(program === this.PENDING) return program;
       delete pending[id];
-      const ok = gl.getProgramParameter(r.p, gl.LINK_STATUS);
-      if(!ok){
-        console.error('fx3d program failed:', id, gl.getProgramInfoLog(r.p), gl.getShaderInfoLog(r.v), gl.getShaderInfoLog(r.f));
-        gl.deleteProgram(r.p);
-      }
-      gl.deleteShader(r.v); gl.deleteShader(r.f);
-      return (c[id] = ok ? r.p : null);
+      return (c[id] = program);
     }
     vs = this._withHooks(vs, 'fx3dNeedleH(', GL.needleCellGLSL());
     vs = this._withHooks(vs, 'fx3dPop(', this.POP_GLSL);
@@ -267,16 +311,9 @@ float fx3dPop(float idx){
     fs = this._withHooks(fs, 'fx3dShapeShade(', GL.fx3dShapeShadeGLSL());
     const ext = GL._parallelCompileExt;
     if(ext){
-      const v = gl.createShader(gl.VERTEX_SHADER), f = gl.createShader(gl.FRAGMENT_SHADER), p = gl.createProgram();
-      if(!v || !f || !p){
-        gl.deleteShader(v); gl.deleteShader(f); gl.deleteProgram(p);
-        console.error('fx3d program failed:', id, 'create failed');
-        return (c[id] = null);
-      }
-      gl.shaderSource(v, vs); gl.compileShader(v);
-      gl.shaderSource(f, fs); gl.compileShader(f);
-      gl.attachShader(p, v); gl.attachShader(p, f); gl.linkProgram(p);
-      pending[id] = { p, v, f, ext };
+      const job = this._issueLink(gl, id, vs, fs);
+      if(!job) return (c[id] = null);
+      pending[id] = job;
       return this.PENDING;   // 初回は状態を照会せず、次のフレーム以降に完了を確かめる
     }
     const v = GL._compile(gl.VERTEX_SHADER, vs), f = GL._compile(gl.FRAGMENT_SHADER, fs);
@@ -296,6 +333,20 @@ float fx3dPop(float idx){
       return !base || base.spikeProgram(GL.gl) !== this.PENDING;
     }
     return true;
+  },
+  // ホバーと MIDI / キーを含む呼出の入口で、保存された 3D 段の派生プログラムも発行する。
+  preparePreset(post){
+    if(!GL.gl || !GL._parallelCompileExt) return;
+    const names = this.order(post).filter(n=>+post[this.KEY[n]] > 0.001);
+    const fold = ['origami','kaiser','kaiserOld','fx3dRoll','uzumaki','needle'].some(k=>+post[k] > 0.001);
+    for(const name of names){
+      const spike = +post.origami > 0.001 && this.canSpike(name);
+      if(name === 'extrude'){
+        this.EXTRA.extrude?.programs(GL.gl, {post, preview:true, finishDepth:!!GL._fx3dFinishParams(post),
+          heightOnly:post.fx3dStack !== 'chain' && (fold || names.length > 1)});
+      } else if(this.EXTRA[name]?.programs) this.EXTRA[name].programs(GL.gl, spike);
+      else if(name === 'slicer' && spike) this.base(name)?.spikeProgram(GL.gl);
+    }
   },
   // 起動後の空き時間に既定のプログラムだけを先読み。描画・FBO 確保・Pop の更新はしない。
   warmup(){
@@ -327,7 +378,7 @@ vec2 fx3dAB(vec2 ab){ return ab * (1.0 + 2.0 * uOvM) - uOvM; }
 vec2 fx3dSrc(vec2 uv){ return 1.0 - abs(1.0 - mod((uv + uOvM) / (1.0 + 2.0 * uOvM), 2.0)); }
 vec2 fx3dSrcC(vec2 uv){ return (uOvM.x > 0.0 || uOvM.y > 0.0) ? fx3dSrc(uv) : clamp(uv, 0.0, 1.0); }   // 余白なしは従来どおり端を伸ばす (clamp)
 `,
-  ovUniforms(gl, pr, o){ const m = (o && o.ovM) || [0, 0]; gl.uniform2f(gl.getUniformLocation(pr, 'uOvM'), m[0], m[1]); },
+  ovUniforms(gl, pr, o){ const m = (o && o.ovM) || [0, 0]; gl.uniform2f(_glULoc(gl, pr, 'uOvM'), m[0], m[1]); },
   // 余白を面に載せたぶん面を縮める率 (k = 0 で 1 = 元の画面と画素一致 → k = 1 で 1 / (1 + 2m) = 面の大きさは従来どおりで、画面の外の絵まで載る)
   ovShrink(o, k){ const m = (o && o.ovM) || [0, 0]; return [1 + (1 / (1 + 2 * m[0]) - 1) * k, 1 + (1 / (1 + 2 * m[1]) - 1) * k]; },
   // カメラ。az / el はラジアン、原点を見る。dist = 1.35 で z=0 の紙 q=(uv-0.5)*2*(asp,1) が画面をちょうど満たす
@@ -343,7 +394,17 @@ vec2 fx3dSrcC(vec2 uv){ return (uOvM.x > 0.0 || uOvM.y > 0.0) ? fx3dSrc(uv) : cl
     const f = 1.35, zn = 0.03, zf = 30.0;
     const proj = [f/asp,0,0,0, 0,f,0,0, 0,0,(zf+zn)/(zn-zf),-1, 0,0,2*zf*zn/(zn-zf),0];
     this.noteProj(proj, dist);   // 仕上げ段 (GL._applyFx3dFinish) が深度から法線・距離を戻すための投影
-    return { view: (typeof GL !== 'undefined' && GL._stretchView) ? GL._stretchView(view) : view, proj, eye };   // 3D Stretch X / Y / Z
+    const V = (typeof GL !== 'undefined' && GL._stretchView) ? GL._stretchView(view) : view;   // 3D Stretch X / Y / Z と Camera Orbit / Tilt
+    if(typeof GL !== 'undefined' && GL._camOrbit){   // 回したカメラの位置 = V の逆の原点 (Extrude のレイキャストは eye から光線を飛ばす)
+      const a = V[0], b = V[4], c = V[8], e = V[1], g = V[5], h = V[9], i = V[2], j = V[6], k = V[10], det = a * (g * k - h * j) - b * (e * k - h * i) + c * (e * j - g * i);
+      if(Math.abs(det) > 1e-9){
+        const tx = V[12], ty = V[13], tz = V[14];
+        eye[0] = -((g * k - h * j) * tx + (c * j - b * k) * ty + (b * h - c * g) * tz) / det;
+        eye[1] = -((h * i - e * k) * tx + (a * k - c * i) * ty + (c * e - a * h) * tz) / det;
+        eye[2] = -((e * j - g * i) * tx + (b * i - a * j) * ty + (a * g - b * e) * tz) / det;
+      }
+    }
+    return { view: V, proj, eye };
   },
   // 仕上げ段 (GL._applyFx3dFinish) 用: 最後に描いた 3D 段の投影 (px, py, C, D = 投影行列の [0] [5] [10] [14]) と、紙が画面を満たす距離 zref。
   //   GL が段の描画前に null へ戻し、エンジンのカメラ (camera() / Slicer / PhotoPlane) が書く。書かなければ GL が camera() と同じ既定を使う

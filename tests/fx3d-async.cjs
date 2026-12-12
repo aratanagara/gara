@@ -16,12 +16,12 @@ function setup(idle = true){
     setTimeout: (fn, delay)=>timers.push({ fn, delay }), clearTimeout(){}, requestAnimationFrame: fn=>frames.push(fn),
     ...(idle ? { requestIdleCallback: fn=>idles.push(fn) } : {}),
   });
-  for(const file of ['mode/slicer.js', 'fx3d.js', 'fx3d-extrude.js', 'fx3d-blinds.js', 'fx3d-cubes.js',
+  for(const file of ['mode/slicer.js', 'fx3d.js', 'fx3d-rock.js', 'fx3d-bands.js', 'fx3d-extrude.js', 'fx3d-blinds.js', 'fx3d-cubes.js',
     'fx3d-diorama.js', 'fx3d-globe.js', 'fx3d-gravity.js', 'fx3d-layers.js', 'fx3d-points.js', 'fx3d-tunnel.js', 'app.js']){
     vm.runInContext(fs.readFileSync(path.join(root, file), 'utf8'), ctx, { filename: file });
   }
   timers.length = frames.length = idles.length = 0;
-  return { ...vm.runInContext('({GL, Fx3d, App, Slicer})', ctx), timers, frames, idles, errors };
+  return { ...vm.runInContext('({GL, Fx3d, App, Slicer, Shader, RockMesh, BandMesh})', ctx), timers, frames, idles, errors };
 }
 function mockGL(){
   let serial = 0;
@@ -161,6 +161,41 @@ const source = '#version 300 es\nprecision highp float;\nvoid main(){}';
   assert.equal(GL._fx3dNeedleTaken, false); assert.equal(GL._fx3dPostFold, null);
   assert.equal(Fx3d.spikeFrame, null); assert.equal(Fx3d.shapeFrame, null); assert.equal(Fx3d.finishDepth, false);
   run({}); assert.equal(gl.calls.length, 0, '量 0 は従来どおり全段を飛ばす');
+}
+{
+  const {GL, Fx3d, Shader, RockMesh, BandMesh} = setup(), gl = mockGL();
+  GL.gl = gl; GL._parallelCompileExt = {COMPLETION_STATUS_KHR:gl.COMPLETION_STATUS_KHR};
+  Shader.preprocess = src=>({code:src});
+  const slot = {kind:'shader', src:source, prog:{}};
+  const ex = Fx3d.EXTRA.extrude, post = {fx3dExtrude:1, fx3dExtrudeMode:'rock', fx3dStack:'chain'};
+  const extPrograms = [];
+  Fx3d.prog = (_, id)=>{ extPrograms.push(id); return {}; };
+  Fx3d.preparePreset({...post, fx3dFinishAO:0.5});
+  assert.ok(extPrograms.includes('extrudeDepth'));
+  Fx3d.preparePreset({...post, fx3dStack:'build', fx3dCubes:0.7});
+  assert.ok(extPrograms.includes('extrudeHeight'));
+  assert.equal(gl.programs.length, 0, 'ホバー中は出力中のスロットのメッシュを替えない');
+  for(const [engine, bands, count] of [[RockMesh,false,9], [BandMesh,true,1]]){
+    ex._rockPick = ()=>({sl:slot, bands});
+    const before = gl.programs.length;
+    assert.equal(Fx3d.ready('extrude', {post}), false);
+    assert.equal(gl.programs.length - before, count);
+    assert.equal(Fx3d.ready('extrude', {post}), false);
+    assert.equal(gl.programs.length - before, count);
+    const previous = gl.programs.slice(before);
+    slot.src += ' ';
+    assert.equal(Fx3d.ready('extrude', {post}), false);
+    assert.ok(previous.every(p=>gl.calls.some(c=>c[0] === 'deleteProgram' && c[1] === p)));
+    for(const p of gl.programs.slice(before + count)) p.ready = true;
+    assert.equal(Fx3d.ready('extrude', {post}), true);
+    assert.ok(bands ? engine._cache.mesh : engine._cache.center && engine._cache.ball.mesh);
+  }
+  GL._linkDeferred('testVisualProg', source, source);
+  const job = GL._initProgPending[0]; GL._pollInitProgs();
+  assert.equal(GL.testVisualProg, null);
+  job.prog.ready = true; GL._pollInitProgs();
+  assert.equal(GL.testVisualProg, job.prog);
+  assert.ok([job.vs, job.fs].every(s=>gl.calls.some(c=>c[0]==='deleteShader' && c[1]===s)));
 }
 for(const idle of [true, false]){
   const { GL, Fx3d, timers, frames, idles } = setup(idle), gl = mockGL();

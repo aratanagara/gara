@@ -204,14 +204,20 @@ function fieldParams(o){
   const ph = b - n, env = easeOut(ph / 0.26) * (1 - (x=>x * x * (3 - 2 * x))(Math.max(0, Math.min(1, (ph - 0.74) / 0.26))));
   const fa = h1(n, 6.1) * 6.2832, fsd = (0.35 + 0.55 * h1(n, 7.3)) * (asp >= 1 ? 1 : asp);   // 線は中心から外寄り = 画面の端の側がめくれ返る
   const ft = Math.PI * Math.min(1, kq * 1.6) * env;
-  // 渦の向き: 拍 (drone は 4 秒) ごとにくじを引き、前の反転から 2 拍以上たっていれば 3 割で反転 = ランダムな周期。反転した拍の前半でなめらかに切り替える
+  // 渦の向き: 拍 (drone は 4 秒) ごとにくじを引き、前の反転から 2 拍以上たっていれば Gravity Dir Random の確率 (0.5 = 3 割、1 = 6 割) で反転 = ランダムな周期。
+  //   反転した拍の前半でなめらかに切り替える。Dir Random = 0 では反転しない (反転中なら次の拍で戻す)。基準の向きは Gravity Dir (Normal / Reverse。切り替えは約 0.3 秒で回り直す)
+  const gp = o.post || {}, base = gp.fx3dGravityDir === 'reverse' ? -1 : 1;
+  const fp = 0.6 * Math.max(0, Math.min(1, App.deadParam(gp.fx3dGravityDirRandom != null ? +gp.fx3dGravityDirRandom : 0.5)));
   if(gst.dn === undefined || n < gst.dn || n - gst.dn > 64){ gst.dn = n; gst.dSign = 1; gst.dPrev = 1; gst.dLast = n; }
   while(gst.dn < n){
     gst.dn++;
     gst.dPrev = gst.dSign;
-    if(gst.dn - gst.dLast >= 2 && h1(gst.dn, 9.3) < 0.3){ gst.dSign = -gst.dSign; gst.dLast = gst.dn; }
+    if(fp > 0 ? (gst.dn - gst.dLast >= 2 && h1(gst.dn, 9.3) < fp) : gst.dSign < 0){ gst.dSign = -gst.dSign; gst.dLast = gst.dn; }
   }
-  const dir = gst.dPrev + (gst.dSign - gst.dPrev) * easeOut(ph / 0.5);
+  const now = performance.now() / 1000;
+  if(gst.bv === undefined){ gst.bv = base; gst.bt = now; }
+  gst.bv += (base - gst.bv) * Math.min(1, Math.max(0, now - gst.bt) * 8); gst.bt = now;
+  const dir = (gst.dPrev + (gst.dSign - gst.dPrev) * easeOut(ph / 0.5)) * gst.bv;
   return { C, W, R, M, fa, fsd, ft, kq, dir };
 }
 
@@ -220,6 +226,15 @@ Fx3d.EXTRA.gravity = {
   foldHook: true,
   spikes: true,
   FIELD,
+  // Gravity Var / Warp Var: 拍 (drone は 4 秒) ごとに量を ±半分までランダムに揺らす。前の拍の値から Ease でつなぐ。0.15 (量がそれ未満ならその量) より下げない = 消えない。key = Var のキー、salt = 乱数の系列
+  varAmount(e, p, key = 'fx3dGravityVar', salt = 13.9){
+    const v = Math.max(0, Math.min(1, App.deadParam(+(p && p[key]) || 0)));
+    if(!v) return e;
+    const b = App.beatMode === 'beat' ? (App.visualBeat ? App.visualBeat() : BPM.beatCount()) : (GL.clock || 0) * 0.25;
+    const n = Math.floor(b), ee = easeOut((b - n) / 0.6), lo = Math.min(e, 0.15);
+    const at = (m)=>Math.max(lo, Math.min(1, e + v * (h1(m, salt) - 0.5)));
+    return at(n - 1) + (at(n) - at(n - 1)) * ee;
+  },
   // 場の uniform (uG*) を送る。GL の foldStack も Uzumaki のあとに場を掛けるときに使う (o.noFlip でめくれを止める)
   fieldUniforms(gl, pr, o){
     const F = fieldParams(o), U = (n)=>gl.getUniformLocation(pr, n);
@@ -254,8 +269,13 @@ Fx3d.EXTRA.gravity = {
     const spin = Math.max(0, Math.min(1, o.dz(+post.fx3dGravitySpin)));
     const asp = o.asp, k = o.k, t = o.clock || 0;
     const kq = 1 - Math.pow(1 - k, 3);
-    // 斜めから覗く (奥行きが読める)。余白が広いので傾けても縁は画面に入らない
-    const cam = Fx3d.camera(asp, 0.26 * kq * Math.sin(0.2 * t), -0.22 * kq + 0.08 * kq * Math.sin(0.17 * t), 1.35 - 0.12 * kq);
+    // 斜めから覗く (奥行きが読める)。余白が広いので傾けても縁は画面に入らない。Gravity Cam = 揺れとあおりの倍率 (0 = 正面で固定)
+    // Gravity Cam Var = 拍 (drone は 4 秒) ごとに Cam をランダムに ±半分まで揺らす。前の拍の値から Ease でつなぐ
+    const cb = o.beatMode ? (o.beat || 0) : t * 0.25, cn = Math.floor(cb), ce = easeOut((cb - cn) / 0.6);
+    const cv = Math.max(0, Math.min(1, App.deadParam(+post.fx3dGravityCamVar || 0)));
+    const cAt = (m)=>Math.max(0, Math.min(1, App.deadParam(post.fx3dGravityCam != null ? +post.fx3dGravityCam : 0.5) + cv * (h1(m, 11.7) - 0.5)));
+    const cm = 2 * (cAt(cn - 1) + (cAt(cn) - cAt(cn - 1)) * ce);
+    const cam = Fx3d.camera(asp, 0.26 * kq * cm * Math.sin(0.2 * t), (-0.22 * kq + 0.08 * kq * Math.sin(0.17 * t)) * cm, 1.35 - 0.12 * kq);
     const M = Fx3d.msaa(gl, o.w, o.h);
     gl.bindFramebuffer(gl.FRAMEBUFFER, M.fbo);
     gl.viewport(0, 0, o.w, o.h);

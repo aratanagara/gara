@@ -7,6 +7,7 @@
 //   iTime,iResolution → time,resolution / bgZoom・bgCamPx でズーム/パン対応。
 //   ヘルパは fm_ で名前空間化。
 // =====================================================
+// @material
 const int   FM_STEPS = 56;     // 元 500 → 軽量化(さらに削減)
 const float FM_MAXD  = 36.0;   // 元 10000 → 近景中心に短縮
 const float FM_EPS   = 0.1;
@@ -273,6 +274,12 @@ vec3 fm_shade(vec3 p, vec3 n, vec3 wd, float dist, vec2 fc){
   col += spec * (1.0 - 0.85*matte) * vec3(1.0) * 0.55 * (uGlow / 100.0);
   float fres = pow(1.0 - clamp(abs(dot(n, wd)), 0.0, 1.0), 4.0);
   col += fres * (1.0 - 0.6*matte) * vec3(0.8, 0.85, 0.95) * 0.22 * (uGlow / 100.0) * (uFresnel / 100.0);
+  if(uMat > 0.0 && uMatAmt > 0.0){
+    // Object-domain origin/scale from fm_sdf; camera orbit never enters this frame.
+    float matScale = 8.0 * (uPatternScale / 100.0);
+    vec3 lp = (p + vec3(40.0 + uSlide, 0.0, 0.0)) / matScale;
+    col = vjMaterial(col, lp, n, -wd, n, mat3(1.0 / matScale));
+  }
   if(uDepthFade != 0.0){ col *= exp(-dist * 0.06 * uDepthFade / 100.0); }
   if(uVignette != 0.0){ vec2 vq = (fc - 0.5 * resolution.xy) / resolution.y; col *= 1.0 - clamp(uVignette / 100.0, 0.0, 1.5) * smoothstep(0.25, 0.95, length(vq)); }
   return clamp(col, 0.0, 1.0);

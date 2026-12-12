@@ -33,29 +33,44 @@ function controller(app, root){
   st.quit = false;
   st.hold = crashed ? Date.now() : 0;   // 落ちたあとの起動: Projector を開き直して生の絵が出るまでループを出す
   let kept = false;   // Cmd + Q でループを残して終了するところ (このあとの display の変更は無視する)
-  const save = () => { st.beat = Date.now(); writeState(file, Object.assign(readState(file), { display: st.display, alive: st.alive, beat: st.beat, hold: st.hold, quit: st.quit })); };
+  let _saving = false, _saveDirty = false;
+  const saveAsync = () => {
+    st.beat = Date.now();
+    if(_saving){ _saveDirty = true; return; }
+    _saving = true;
+    const snap = { display: st.display, alive: st.alive, beat: st.beat, hold: st.hold, quit: st.quit };
+    fs.promises.readFile(file, 'utf8').then(t => { try{ return JSON.parse(t); }catch(_){ return {}; } }, () => ({})).then(cur => {
+      const payload = JSON.stringify(Object.assign(cur, snap));
+      const tmp = file + '.tmp';
+      return fs.promises.writeFile(tmp, payload).then(() => fs.promises.rename(tmp, file));
+    }).catch(() => {}).finally(() => {
+      _saving = false;
+      if(_saveDirty){ _saveDirty = false; saveAsync(); }
+    });
+  };
+  const saveSync = () => { st.beat = Date.now(); writeState(file, Object.assign(readState(file), { display: st.display, alive: st.alive, beat: st.beat, hold: st.hold, quit: st.quit })); };
   const running = () => { const p = readState(file).pid; if(!p) return false; try{ process.kill(p, 0); return true; }catch(_){ return false; } };
   const ensure = () => {
     if(running()) return;
     const args = (process.defaultApp ? [root] : []).concat([FLAG, '--gara-backdrop-state=' + file]);
     try{ const c = spawn(process.execPath, args, { detached: true, stdio: 'ignore' }); c.on('error', e => console.warn('[backdrop]', e.message)); c.unref(); }catch(e){ console.warn('[backdrop]', e.message); }   // 起動失敗の 'error' は後から出る
   };
-  setInterval(save, 500);   // 生存の合図
-  save();
+  setInterval(saveAsync, 500);   // 生存の合図 (メインスレッドをブロックしない非同期書き出し)
+  saveSync();
   if(crashed) ensure();
   return {
     crashed,                                   // 起動時: 前回は落ちる前に Projector を全画面にしていた
     clipPath: clipFile(file),
     lastDisplay: () => st.display,
     // Projector を全画面にした (displayId) / 窓に戻した・閉じた (null)
-    setDisplay(id){ if(kept) return; st.display = id; if(id == null) st.hold = 0; save(); if(id != null) ensure(); },
-    setAlive(on){ st.alive = !!on; save(); },
+    setDisplay(id){ if(kept) return; st.display = id; if(id == null) st.hold = 0; saveAsync(); if(id != null) ensure(); },
+    setAlive(on){ st.alive = !!on; saveAsync(); },
     // ループを出す (Projector を全画面にしているときだけ) / ページが生の絵を出した
-    hold(){ if(st.display == null) return; st.hold = Date.now(); save(); ensure(); },
-    ready(){ if(!st.hold || kept) return; st.hold = 0; save(); },
+    hold(){ if(st.display == null) return; st.hold = Date.now(); saveAsync(); ensure(); },
+    ready(){ if(!st.hold || kept) return; st.hold = 0; saveAsync(); },
     // Cmd + Q: Projector を全画面にしていればループを残して終わる (true)。次に開いたときは落ちたときと同じく Projector を開き直す
-    keep(){ if(st.display == null) return false; kept = true; st.hold = Date.now(); save(); ensure(); return true; },
-    quit(){ if(kept) return; st.quit = true; st.display = null; st.alive = false; st.hold = 0; save(); },
+    keep(){ if(st.display == null) return false; kept = true; st.hold = Date.now(); saveSync(); ensure(); return true; },
+    quit(){ if(kept) return; st.quit = true; st.display = null; st.alive = false; st.hold = 0; saveSync(); },
   };
 }
 

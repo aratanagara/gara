@@ -6,6 +6,7 @@
 //   2026-07-26: 保存プリセットに焼き込まれていた旧版 (シェーダ再編成前) を正とし、
 //   その本体をそのまま復元 + 調整用パラメータを追加。既定値 = 旧版と同一の描画。
 // =====================================================
+// @material
 // @mattealpha  3D FX の紙抜きは深度ではなく透過で行う (背景は紙の色だけ。深度で抜くと物体の元の位置に影が残る)
 
 // ─── 調整用パラメータ (既定値は旧版と完全に同一の描画になる) ─────────────────
@@ -212,6 +213,14 @@ vec3 bg_flower(vec2 fc){
   col += spec * uSpecColor * (0.7*(uSpecGain/100.0));                            // ハイライト
   float fres = pow(1.0 - ndv, 3.0);
   col += fres * vec3(0.85, 0.90, 1.0) * uRimColor * (0.45*(uRimGain/100.0));               // 縁光り(厚みの輪郭)
+  if(uMat > 0.0 && uMatAmt > 0.0){
+    // hp already removes tumble; remove blade spin/phase as well.
+    float spin = time*2.2*(uSpin*0.01) + uBladePhase*0.0174532925;
+    float c = cos(spin), s = sin(spin);
+    mat3 toLocal = mat3(c, s, 0.0, -s, c, 0.0, 0.0, 0.0, 1.0);
+    mat3 nm = mat3(rgt, upv, pN) * transpose(toLocal);
+    col = vjMaterial(col, toLocal * hp, nrm, V, toLocal * ln, nm);
+  }
   // uEdge: 極細のフレネルで縁だけを光らせ、その内側を締めて輪郭線として立てる (0 で無効=従来)
   float ew = clamp(uEdge*0.01, 0.0, 1.0);
   if(ew > 0.0){
@@ -232,5 +241,7 @@ vec3 bg_flower(vec2 fc){
   cutIn = min(cutIn, cutEnd*0.9);
   float mask = 1.0 - smoothstep(cutIn, cutEnd, mag);
   bgAlpha = mask;
+  // The radial silhouette is coverage, not surface transparency.
+  if(uMat > 0.0 && uMatAmt > 0.0) bgAlpha = mask * vjMaterialAlpha(1.0);
   return mix(vec3(0.0), col, mask);
 }

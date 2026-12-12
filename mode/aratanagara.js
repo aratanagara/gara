@@ -1,3 +1,4 @@
+var _glULoc = (typeof globalThis !== 'undefined' && globalThis._glULoc) || (globalThis._glULoc = (gl, p, n) => { if(!p) return null; let m = p._uLocMap; if(!m) m = p._uLocMap = new Map(); let l = m.get(n); if(l === undefined){ l = gl.getUniformLocation(p, n); m.set(n, l); } return l; });
 /* Aratanagara engine: static paper meshes, GPU-side warp/front-back/lighting. */
 'use strict';
 
@@ -394,7 +395,7 @@ void main(){
 
   _dz(v){ return (typeof App !== 'undefined' && App.deadParam) ? App.deadParam(v) : v; },
   _pieceN(){ return this.pieceCount || Math.round(this._dz(this.P.pieces)); },
-  _u(name){ const c = this._ulc || (this._ulc = {}); return name in c ? c[name] : (c[name] = this.gl.getUniformLocation(this.prog, name)); },
+  _u(name){ const c = this._ulc || (this._ulc = {}); return name in c ? c[name] : (c[name] = _glULoc(this.gl, this.prog, name)); },
   // 紙片の数が変わったら (指を離して 6 フレーム止まってから) 頂点を作り直す
   _remesh(){
     const n = this._pieceN();
@@ -613,8 +614,8 @@ void main(){
     gl.bindVertexArray(this.aaVAO);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.aaTex);
-    gl.uniform1i(gl.getUniformLocation(this.aaProg,'uTex'), 0);
-    gl.uniform2f(gl.getUniformLocation(this.aaProg,'uTexel'), 1 / w, 1 / h);
+    gl.uniform1i(_glULoc(gl, this.aaProg,'uTex'), 0);
+    gl.uniform2f(_glULoc(gl, this.aaProg,'uTexel'), 1 / w, 1 / h);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindVertexArray(null);
   },
@@ -632,7 +633,7 @@ void main(){
     else gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, this.depth);
     gl.viewport(0,0,w,h);
     const opaque = slot === 'A';
-    const bgc = (this.P && Array.isArray(this.P.bgColor)) ? this.P.bgColor : [0.690, 0.733, 0.800];
+    const bgc = (this.P && Array.isArray(App.bgOf(this.P.bgColor))) ? App.bgOf(this.P.bgColor) : [0.690, 0.733, 0.800];
     gl.clearColor(bgc[0], bgc[1], bgc[2], opaque ? 1 : 0);
     gl.clearDepth(1);
     gl.enable(gl.DEPTH_TEST);
@@ -641,9 +642,9 @@ void main(){
     gl.disable(gl.CULL_FACE);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.useProgram(this.prog);
-    gl.uniform2f(gl.getUniformLocation(this.prog,'uRes'), w, h);
+    gl.uniform2f(_glULoc(gl, this.prog,'uRes'), w, h);
     const nowT = (typeof clock === 'number') ? clock : (typeof GL !== 'undefined' && typeof GL.clock === 'number' ? GL.clock : performance.now()/1000);
-    gl.uniform1f(gl.getUniformLocation(this.prog,'uTime'), nowT);
+    gl.uniform1f(_glULoc(gl, this.prog,'uTime'), nowT);
     // ── 前進時間(uFlowTime)。drone=急加速急減速の連続 warp / beat=拍ごとにランダムリセット ──
     {
       if(this._ftPrev === undefined){ this._ftPrev = nowT; this._flowTime = nowT; }
@@ -668,14 +669,14 @@ void main(){
         }
         this._flowTime += dt * speedF;
       }
-      gl.uniform1f(gl.getUniformLocation(this.prog,'uFlowTime'), this._flowTime);
+      gl.uniform1f(_glULoc(gl, this.prog,'uFlowTime'), this._flowTime);
     }
-    gl.uniform1f(gl.getUniformLocation(this.prog,'uAlpha'), 1);
-    gl.uniform1f(gl.getUniformLocation(this.prog,'uHiOnly'), this.highlightOnly ? 1 : dz(P.flatBlue)/100);
-    gl.uniform1f(gl.getUniformLocation(this.prog,'uFog'), (this.fogAmt || 0) + dz(P.haze)/100);
-    gl.uniform3f(gl.getUniformLocation(this.prog,'uBg'), bgc[0], bgc[1], bgc[2]);
-    gl.uniform1f(gl.getUniformLocation(this.prog,'uCamDist'), (this.camDist || 1.0) * (dz(P.camDist)/100));
-    gl.uniform1f(gl.getUniformLocation(this.prog,'uRoam'), (this.roam || 0.0) + dz(P.roam)/100);
+    gl.uniform1f(_glULoc(gl, this.prog,'uAlpha'), 1);
+    gl.uniform1f(_glULoc(gl, this.prog,'uHiOnly'), this.highlightOnly ? 1 : dz(P.flatBlue)/100);
+    gl.uniform1f(_glULoc(gl, this.prog,'uFog'), (this.fogAmt || 0) + dz(P.haze)/100);
+    gl.uniform3f(_glULoc(gl, this.prog,'uBg'), bgc[0], bgc[1], bgc[2]);
+    gl.uniform1f(_glULoc(gl, this.prog,'uCamDist'), (this.camDist || 1.0) * (dz(P.camDist)/100));
+    gl.uniform1f(_glULoc(gl, this.prog,'uRoam'), (this.roam || 0.0) + dz(P.roam)/100);
     gl.uniform1f(this._u('uShard'), dz(P.shardSize)/100);
     gl.uniform1f(this._u('uSpread'), dz(P.spread)/100);
     gl.uniform1f(this._u('uDrift'), dz(P.drift)/100);

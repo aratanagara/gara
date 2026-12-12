@@ -7,6 +7,7 @@
 //   iTime,iResolution → time,resolution / bgZoom・bgCamPx でズーム/パン。
 //   ヘルパは tw_ で名前空間化。
 // =====================================================
+// @material
 
 #define TW_R(p,a) p=cos(a)*p+sin(a)*vec2(-p.y,p.x);
 const float TW_PI       = 3.141592653589793;
@@ -115,6 +116,19 @@ float tw_df(vec3 p){
   return min(s1, s2) * sc;
 }
 
+// Material-only continuous coordinates: keep the lattice unwrapped at cell seams.
+vec3 tw_materialPos(vec3 p, float family){
+  p /= uScale / 100.0;
+  p += vec3(
+    sin(p.z*1.55*(uSwayFreq / 100.0) + time) + sin(p.z*1.34*(uSwayFreq / 100.0) + time),
+    0.0,
+    sin(p.x*1.34*(uSwayFreq / 100.0) + time) + sin(p.x*1.55*(uSwayFreq / 100.0) + time)
+  ) * 0.5 * (uWarp / 100.0);
+  float wf = TW_PI * (uWaveFreq / 100.0);
+  p.y += family*sin(p.z*wf)*sin(p.x*wf)*0.25*(uWave / 100.0) - 0.5;
+  return p;
+}
+
 vec2 tw_rm(vec3 pos, vec3 dir, float threshold, float td){
   vec3 startPos = pos;
   float l = 0.0;
@@ -189,6 +203,22 @@ vec3 bg_twistors(vec2 fc){
     float aoW = 0.65, aoB = 0.35;
     if(uAoDepth != 100.0){ aoW = 0.65 * (uAoDepth / 100.0); aoB = 1.0 - aoW; }
     col = (mix(env*0.55, env, fres) + spe*vec3(1.6)*(uGlow / 100.0)*uHighlightTint) * (aoB + aoW*ao);
+    if(uMat > 0.0 && uMatAmt > 0.0){
+      vec3 a = tw_materialPos(point, 1.0), b = tw_materialPos(point, -1.0);
+      float halfSize = 0.15 * (uSize / 100.0), halfHeight = halfSize * (uBarHeight / 100.0);
+      float sx = uBarSpaceX / 100.0, sz = uBarSpaceZ / 100.0;
+      float d1 = max(max(abs(mod(a.x, sx) - 0.5*sx) - halfSize, abs(a.y) - halfHeight), -halfSize);
+      float d2 = max(max(abs(mod(b.z, sz) - 0.5*sz) - halfSize, abs(b.y) - halfHeight), -halfSize);
+      float family = d1 < d2 ? 1.0 : -1.0;
+      vec3 lp = family > 0.0 ? a : b;
+      vec3 eMat = vec3(0.001, 0.0, 0.0);
+      mat3 nm = transpose(mat3(tw_materialPos(point+eMat.xyy, family) - tw_materialPos(point-eMat.xyy, family),
+                               tw_materialPos(point+eMat.yxy, family) - tw_materialPos(point-eMat.yxy, family),
+                               tw_materialPos(point+eMat.yyx, family) - tw_materialPos(point-eMat.yyx, family))) / 0.002;
+      if(abs(determinant(nm)) < 1e-6) nm = mat3(100.0 / uScale);
+      vec3 surface = mix(env*0.55, env, fres) + spe*vec3(1.6)*(uGlow / 100.0)*uHighlightTint;
+      col = vjMaterial(surface, lp, n, -rayDir, normalize(inverse(nm)*n), nm) * (aoB + aoW*ao);
+    }
     col *= exp2(-march.y*0.06*(uFog / 100.0));
   }
 

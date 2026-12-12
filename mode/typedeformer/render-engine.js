@@ -1977,7 +1977,7 @@ function hatchCopperRender(targetCtx, glyphs, width, height, pixelScale, L, fm, 
         function value(key) { return surfaceAggregate(glyphs, 'hatchEngrave', key, environment.params[key]).value; }
         var mask = buildSurfaceMask(glyphs, 'hatchEngrave', width, height, pixelScale, L, fm);
         compositeSurfaceSource(targetCtx, mask, 'hatchEngrave', coverBase);
-        var source = mask.getContext('2d').getImageData(0, 0, width, height).data;
+        var source = mask.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, width, height).data;
         // Assignment affects ink mass, never the contour or counter geometry.
         var fullGlyphs = [];
         for (var g = 0; g < glyphs.length; g++) if (surfaceGlyphStrength(glyphs[g], 'hatchEngrave') > 0.002
@@ -1986,7 +1986,7 @@ function hatchCopperRender(targetCtx, glyphs, width, height, pixelScale, L, fm, 
           full.surface = Object.assign({}, glyphs[g].surface, { hatchEngrave: 1 }); full.opacity = 1;
           fullGlyphs.push(full);
         }
-        var shape = buildSurfaceMask(fullGlyphs, 'hatchEngrave', width, height, pixelScale, L, fm).getContext('2d').getImageData(0, 0, width, height).data;
+        var shape = buildSurfaceMask(fullGlyphs, 'hatchEngrave', width, height, pixelScale, L, fm).getContext('2d', { willReadFrequently: true }).getImageData(0, 0, width, height).data;
         var phase = environment.compositionState.enabled ? (((environment.compositionState.phase % 1) + 1) % 1) * Math.PI * 2 : 0;
         var units = Math.max(0.001, pixelScale * L.s);
         var plate = hatchCopperPlate(source, shape, width, height, units, {
@@ -5334,7 +5334,7 @@ function renderMarblingTypeDirect(ctx, glyphs, pixelScale, L, fm, livePreview) {
           ctx.save();
           try {
             spectralGlyphFrame(ctx, g, pixelScale, L, fm, ticket.result.glyph.nativeMetrics);
-            var tolerance = MarblingType.marblingPixelTolerance(globalThis.TypeDeformerRenderContext?TypeDeformerRenderContext.physical(ctx.canvas).getContext('2d').getTransform():ctx.getTransform(), .2), key = JSON.stringify([source.key, settings]);
+            var tolerance = MarblingType.marblingPixelTolerance(globalThis.TypeDeformerRenderContext?TypeDeformerRenderContext.physical(ctx.canvas).getContext('2d', { willReadFrequently: true }).getTransform():ctx.getTransform(), .2), key = JSON.stringify([source.key, settings]);
             var group = groups.get(key);
             if (!group) { group = { compiled: ticket.result, sourceKey: source.key, settings: settings, tolerance: tolerance, generated: false, shape: null, error: null, remaining: 0 }; groups.set(key, group); }
             group.tolerance = Math.min(group.tolerance, tolerance); group.remaining++; entry.group = group;
@@ -5756,7 +5756,7 @@ function renderAuxeticTypeDirect(targetCtx, glyphs, pixelScale, L, fm, livePrevi
           ctx.save();
           try {
             spectralGlyphFrame(ctx, g, pixelScale, L, fm, data);
-            var tolerance = AuxeticType.auxeticPixelTolerance(globalThis.TypeDeformerRenderContext?TypeDeformerRenderContext.physical(ctx.canvas).getContext('2d').getTransform():ctx.getTransform(), .2);
+            var tolerance = AuxeticType.auxeticPixelTolerance(globalThis.TypeDeformerRenderContext?TypeDeformerRenderContext.physical(ctx.canvas).getContext('2d', { willReadFrequently: true }).getTransform():ctx.getTransform(), .2);
             var groupKey = JSON.stringify([sourceKey, settings]), group = groups.get(groupKey);
             if (!group) { group = { data: data, settings: settings, tolerance: tolerance, remaining: 0, generated: false, shape: null, path: null, error: null }; groups.set(groupKey, group); }
             group.tolerance = Math.min(group.tolerance, tolerance); group.remaining++; item.group = group;
@@ -6232,7 +6232,7 @@ function renderConformalTypeDirect(targetCtx, glyphs, pixelScale, L, fm, livePre
           ctx.save();
           try {
             spectralGlyphFrame(ctx, g, pixelScale, L, fm, data);
-            var tolerance = ConformalType.conformalPixelTolerance(globalThis.TypeDeformerRenderContext?TypeDeformerRenderContext.physical(ctx.canvas).getContext('2d').getTransform():ctx.getTransform(), .2);
+            var tolerance = ConformalType.conformalPixelTolerance(globalThis.TypeDeformerRenderContext?TypeDeformerRenderContext.physical(ctx.canvas).getContext('2d', { willReadFrequently: true }).getTransform():ctx.getTransform(), .2);
             var key = JSON.stringify([sourceKey, settings]), group = groups.get(key);
             if (!group) { group = { data: data, settings: settings, tolerance: tolerance, remaining: 0, generated: false, shape: null, path: null, error: null }; groups.set(key, group); }
             group.tolerance = Math.min(group.tolerance, tolerance); group.remaining++; item.group = group;
@@ -7666,7 +7666,7 @@ function counterformVariantKey(sourceKey, settings) {
 
 function counterformPresentation(source, body, rendered, cropX, cropY, factor) {
         var R = TypeDeformerRenderContext, s = rendered.settings, w = body.width, h = body.height;
-        var glyph = R.createCanvas(w, h, {factor:factor}), ctx = glyph.getContext('2d');
+        var glyph = R.createCanvas(w, h, {factor:factor}), ctx = glyph.getContext('2d', { willReadFrequently: true });
         ctx.font = source.font; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = '#fff';
         ctx.fillText(source.ch, source.left, source.ascentPx);
         var alpha = R.alphaSampler(glyph), tapers = rendered.mask.presentationTapers || [];
@@ -7718,7 +7718,7 @@ function counterformVariantData(ch, settings, g, factor) {
         var pad = 2, x = Math.max(0, bounds[0] - pad), y = Math.max(0, bounds[1] - pad);
         var right = Math.min(source.width - 1, bounds[2] + pad), bottom = Math.min(source.height - 1, bounds[3] + pad);
         var width = right - x + 1, height = bottom - y + 1;
-        var canvas = globalThis.TypeDeformerRenderContext ? TypeDeformerRenderContext.createCanvas(width,height,{factor:factor}) : environment.createRenderCanvas(), ctx = canvas.getContext('2d');
+        var canvas = globalThis.TypeDeformerRenderContext ? TypeDeformerRenderContext.createCanvas(width,height,{factor:factor}) : environment.createRenderCanvas(), ctx = canvas.getContext('2d', { willReadFrequently: true });
         canvas.width = width; canvas.height = height; var image = ctx.createImageData(width, height);
         for (var py = 0; py < height; py++) for (var px = 0; px < width; px++) {
           if (!rendered.mask[(y + py) * source.width + x + px]) continue;
@@ -19910,7 +19910,7 @@ function renderRibbonLamina(targetCtx, glyphs, width, height, pixelScale, L, fm,
         var raster = result.ctx.createImageData(maxX - minX, maxY - minY);
         raster.originX = minX; raster.originY = minY;
         raster.depth = new Float32Array(raster.width * raster.height); raster.depth.fill(-Infinity);
-        var source = mask.getContext('2d').getImageData(bounds[0], bounds[1], bounds[2] - bounds[0], bounds[3] - bounds[1]);
+        var source = mask.getContext('2d', { willReadFrequently: true }).getImageData(bounds[0], bounds[1], bounds[2] - bounds[0], bounds[3] - bounds[1]);
         source.originX = bounds[0]; source.originY = bounds[1];
         for (var f = 0; f < faces.length; f++) {
           var face = faces[f];
@@ -20945,7 +20945,7 @@ function renderCopyTransfer(targetCtx, glyphs, width, height, pixelScale, L, fm,
         var units = Math.max(0.0001, pixelScale * L.s);
         var mask = buildSurfaceMask(glyphs, 'copyDecay', width, height, pixelScale, L, fm);
         compositeSurfaceSource(targetCtx, mask, 'copyDecay', coverBase);
-        var weighted = mask.getContext('2d').getImageData(0, 0, width, height).data;
+        var weighted = mask.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, width, height).data;
         // Draw full coverage only for selected glyphs. Preserve glyph opacity
         // in assignment mass, not in the nonlinear density simulation.
         var fullGlyphs = [];
@@ -20955,7 +20955,7 @@ function renderCopyTransfer(targetCtx, glyphs, width, height, pixelScale, L, fm,
           fullGlyphs.push(full);
         }
         var fullMask = buildSurfaceMask(fullGlyphs, 'copyDecay', width, height, pixelScale, L, fm);
-        var rgba = fullMask.getContext('2d').getImageData(0, 0, width, height).data;
+        var rgba = fullMask.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, width, height).data;
         var minX = width, minY = height, maxX = -1, maxY = -1;
         for (var i = 0; i < width * height; i++) if (rgba[i * 4 + 3]) {
           var px = i % width, py = (i / width) | 0;
@@ -21516,7 +21516,7 @@ function renderRisoDuotone(targetCtx, glyphs, width, height, pixelScale, L, fm, 
           fullGlyphs.push(full);
         }
         var shape;
-        try { shape = buildSurfaceMask(fullGlyphs, 'risoSeparation', width, height, pixelScale, L, fm).getContext('2d').getImageData(0, 0, width, height).data; }
+        try { shape = buildSurfaceMask(fullGlyphs, 'risoSeparation', width, height, pixelScale, L, fm).getContext('2d', { willReadFrequently: true }).getImageData(0, 0, width, height).data; }
         catch (error) { return; }
         var time = environment.compositionState.enabled ? (((environment.compositionState.phase % 1) + 1) % 1) * Math.PI * 2 : 0;
         var plates = risoDuotonePlates(source.data, width, height, units, {
@@ -26008,7 +26008,7 @@ function glyphVesselUnits(tokens, unitMode) {
         for (var i = 0; i < tokens.length; i++) if (tokens[i] && !tokens[i].space && tokens[i].glyph) visible.push(tokens[i]);
         if (unitMode === 'glyph') return visible;
         var canvas = glyphVesselUnits.canvas || (glyphVesselUnits.canvas = (globalThis.TypeDeformerRenderContext ? globalThis.TypeDeformerRenderContext.createCanvas() : environment.createRenderCanvas()));
-        var measureCtx = canvas.getContext('2d');
+        var measureCtx = canvas.getContext('2d', { willReadFrequently: true });
         if (measureCtx) measureCtx.font = environment.params.fontWeight + ' ' + environment.params.fontSize + 'px ' + environment.params.fontFamily;
         var words = [], current = [];
         function flushWord() {
@@ -26821,7 +26821,7 @@ function updateCompositionWebGLTextTexture(state) {
         if (!state.maskCanvas) state.maskCanvas = (globalThis.TypeDeformerRenderContext ? globalThis.TypeDeformerRenderContext.createCanvas() : environment.createRenderCanvas());
         var canvas = state.maskCanvas;
         canvas.width = physicalSize; canvas.height = physicalSize;
-        var ctx = canvas.getContext('2d');ctx.setTransform(density,0,0,density,0,0);
+        var ctx = canvas.getContext('2d', { willReadFrequently: true });ctx.setTransform(density,0,0,density,0,0);
         ctx.clearRect(0, 0, maskSize, maskSize);
         ctx.fillStyle = '#fff';
         ctx.textAlign = 'center';

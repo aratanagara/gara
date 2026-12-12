@@ -2,10 +2,11 @@
 // 内蔵の静的 HTTP サーバ (desktop/server.js) でアプリ一式を配信し、BrowserWindow で開く。
 // file:// だと fetch(manifest.json 等) が失敗するため必ず HTTP で配信する。
 // プリセット/グラデ等の store.php 同期は app.js 側が本番サーバを参照する(既存動作)。
-const { app, BrowserWindow, session, Menu, dialog, desktopCapturer, powerSaveBlocker, screen } = require('electron');
+const { app, BrowserWindow, session, Menu, dialog, desktopCapturer, powerSaveBlocker, screen, ipcMain, shell, components } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { createServer } = require('./server');
+const { captureSave } = require('./capture-save');
 const backdrop = require('./backdrop');
 // macOS の表示オプション (desktop/native/presentation.mm → desktop/bin/presentation.node)。Projector の全画面の間だけメニューバーと Dock を出さない
 const presentation = (() => {
@@ -25,11 +26,11 @@ if(backdrop.isBackdrop()){ backdrop.runBackdrop(app); return; }
 app.commandLine.appendSwitch('force_high_performance_gpu');
 if(process.platform === 'win32'){
   try{
-    const { execFileSync } = require('child_process');
-    execFileSync('reg.exe', [
+    const { execFile } = require('child_process');
+    execFile('reg.exe', [
       'add', 'HKCU\\Software\\Microsoft\\DirectX\\UserGpuPreferences',
       '/v', process.execPath, '/t', 'REG_SZ', '/d', 'GpuPreference=2;', '/f',
-    ], { stdio: 'ignore' });
+    ], { windowsHide: true }, () => {});
   }catch(_){ /* レジストリに書けなくても起動は継続 */ }
 }
 // 動画ループ素材をユーザー操作なしで自動再生する
@@ -136,7 +137,7 @@ async function createWindow(){
   if(!bd.crashed) hc.restore();   // 前回止めたまま落ちていたら戻す (落ちて Projector を開き直すときは止めたまま)
   const mediaRoot = resolveMediaRoot();
   if(mediaRoot) console.log('素材フォルダ:', mediaRoot);
-  const server = createServer(ROOT, mediaRoot, { claude: true, liveCode: () => liveCode,
+  const server = createServer(ROOT, mediaRoot, { liveCode: () => liveCode,
     backdrop: { clipPath: bd.clipPath, display: () => bd.lastDisplay(), ready: () => bd.ready() } });
   // ポートは固定する。ランダム割当だとオリジンが起動ごとに変わり、localStorage
   // (プリセットキャッシュ / デフォルト / MIDI learn / 前回状態) が毎回空になる。
@@ -160,7 +161,7 @@ async function createWindow(){
   // WebMIDI / webcam / マイク等の権限をアプリ内で自動許可 (details 引数の有無どちらの Electron でも動くよう防御的に)
   session.defaultSession.setPermissionRequestHandler((wc, permission, cb) => {
     const allow = ['media', 'midi', 'midiSysex', 'fullscreen', 'pointerLock', 'clipboard-read', 'clipboard-sanitized-write',
-                   'display-capture', 'audioCapture', 'videoCapture', 'window-placement', 'notifications'];
+                   'display-capture', 'audioCapture', 'videoCapture', 'window-placement', 'notifications', 'local-fonts'];
     cb(allow.includes(permission));
   });
   session.defaultSession.setPermissionCheckHandler(() => true);
@@ -183,7 +184,9 @@ async function createWindow(){
   // スクリーンショット / 録画などのダウンロードは、保存ダイアログを出さず Downloads へ直接保存する。
   //   app.js は <a download> + Blob URL でダウンロードを発火する → Electron が will-download を発火 →
   //   setSavePath() を呼ぶとダイアログは出ない。同名衝突は連番を付けて回避。
-  session.defaultSession.on('will-download', (event, item) => {
+  const captures = captureSave({ app, dialog, ipcMain, getWindow:() => win, origin:'http://127.0.0.1:' + port });
+  session.defaultSession.on('will-download', (event, item, sender) => {
+    if(captures.handleDownload(event, item, sender)) return;
     try{
       const dir = app.getPath('downloads');
       const name = item.getFilename() || ('gara-' + Date.now());
@@ -210,6 +213,9 @@ async function createWindow(){
     autoHideMenuBar: true,
     title: 'GARA VJ',
     webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
       backgroundThrottling: false,   // 裏に回っても描画を止めない (VJ 用)
     },
   });
@@ -234,9 +240,16 @@ async function createWindow(){
 
   // Projector 窓 (app.js の window.open) にも誤閉じ確認を付ける。アプリ側の「閉じる」操作は
   // 閉じる前にタイトルへ印を付けるので (Projector.close)、そのときだけ確認なしで閉じる。
-  //   about:blank#gara-devtools は窓を開かず開発者ツールを開閉する (上部の Console ボタン)
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    if(url === 'about:blank#gara-devtools'){ win.webContents.toggleDevTools(); return { action: 'deny' }; }
+  win.webContents.setWindowOpenHandler(({ url, frameName }) => {
+    // Spotify のログインの小窓 (mode/spotify.js)。戻り先 (spotify-callback.html) が本体と同じ保存領域に結果を書くので、アプリの中で開く (Projector にしない)
+    if(frameName === 'spauth') return { action: 'allow', overrideBrowserWindowOptions: { width: 480, height: 760, autoHideMenuBar: true } };
+    // 外部の http(s) (Music の検索・Spotify のログインなど) は既定のブラウザで開く。Projector 窓 (about:blank) にしない
+    let u = null;
+    try{ u = new URL(url); }catch(_){}
+    if(u && /^https?:$/.test(u.protocol) && !/^(127\.0\.0\.1|localhost|\[::1\])$/.test(u.hostname)){
+      shell.openExternal(url);
+      return { action: 'deny' };
+    }
     return {
       action: 'allow',
       overrideBrowserWindowOptions: { backgroundColor: '#000000', webPreferences: { backgroundThrottling: false } },
@@ -245,7 +258,8 @@ async function createWindow(){
   // Projector 窓: メインと別のディスプレイへ移した瞬間にフルスクリーン (macOS はアニメーションなしの simple fullscreen = 窓がほぼ見えない)。
   //   最後にフルスクリーンにしたディスプレイを覚え、落ちて開き直した窓は最初からそこで全画面にする。Esc で窓に戻す
   let projDisplayId = bd.crashed ? bd.lastDisplay() : null;   // 落ちて再起動したときは、前の全画面の画面へ
-  win.webContents.on('did-create-window', (child) => {
+  win.webContents.on('did-create-window', (child, details) => {
+    if(details?.frameName === 'spauth') return;   // Spotify のログインの小窓は Projector ではない
     projChild = child;
     bd.setAlive(true);
     const isFs = () => child.isSimpleFullScreen() || child.isFullScreen();
@@ -291,7 +305,10 @@ async function createWindow(){
       try{ intended = /closing/.test(child.getTitle()); }catch(_){}
       if(intended) return;
       e.preventDefault();
-      const r = dialog.showMessageBoxSync(child, {
+      // 確認はメインの窓に出す (Projector は全画面・最前面なので、Projector に付けると裏に隠れる)
+      const host = (win && !win.isDestroyed()) ? win : child;
+      if(host === win){ if(win.isMinimized()) win.restore(); win.show(); win.focus(); }
+      const r = dialog.showMessageBoxSync(host, {
         type: 'warning', buttons: ['キャンセル', '閉じる'], defaultId: 0, cancelId: 0,
         message: 'Projector を閉じますか?', detail: 'VJ 中の誤操作防止のため確認しています。',
       });
@@ -431,6 +448,14 @@ function installMenu(){
       { role: 'undo' }, { role: 'redo' }, { type: 'separator' },
       { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' },
     ] },
+    { label: 'ウィンドウ', submenu: [
+      // Cmd+W = 外部ディスプレイの Projector だけを閉じる (確認は Projector の close が出す)。メインの窓は閉じない
+      { label: 'Projector を閉じる', accelerator: 'CmdOrCtrl+W', click: () => {
+        const w = BrowserWindow.getFocusedWindow();
+        if(w && w !== win && w !== projChild){ w.close(); return; }   // Spotify のログインの小窓など
+        if(projChild && !projChild.isDestroyed()) projChild.close();
+      } },
+    ] },
     { label: '表示', submenu: [
       { role: 'togglefullscreen' },
       { type: 'separator' },
@@ -482,9 +507,20 @@ if(!app.requestSingleInstanceLock()){
 }
 
 app.whenReady().then(() => {
+  // castlabs 版 Electron の Widevine (Spotify のフル尺 = Music の Web Playback SDK) はバックグラウンドで準備し、ウィンドウ起動をブロックしない
+  if(components) components.whenReady().catch(e => console.warn('[widevine]', e));
   // 本番中にディスプレイスリープ / スクリーンセーバで Projector が消えないようにする
   // (Chromium は見えている video の再生中しか抑止しないため、明示的に止める)
   powerSaveBlocker.start('prevent-display-sleep');
+  // YouTube はページの住所が IP (127.0.0.1) だと、レーベルの音源 (「- Topic」など) の埋め込みを断る (error 150)。
+  // 名前の住所なら鳴るので、YouTube へ送る Referer だけ gara.localhost に読み替える (保存領域の住所は変えない)
+  session.defaultSession.webRequest.onBeforeSendHeaders(
+    { urls: ['https://*.youtube.com/*', 'https://*.youtube-nocookie.com/*'] },
+    (d, cb) => {
+      const h = d.requestHeaders, k = Object.keys(h).find(n => n.toLowerCase() === 'referer');
+      if(k) h[k] = h[k].replace(/^http:\/\/127\.0\.0\.1(?=[:/])/, 'http://gara.localhost');
+      cb({ requestHeaders: h });
+    });
   installMenu();
   createWindow();
   app.on('activate', () => { if(BrowserWindow.getAllWindows().length === 0) createWindow(); });

@@ -18,3 +18,8 @@ presets/history/
 
 # 個人の Claude 指示 (共有は CLAUDE.md)
 CLAUDE.local.md
+mode/sym/_new/REPORT-*.md
+
+# Google ログインの設定 (サーバーにだけ置く)
+presets/auth-config.php
+presets/_auth/*.json

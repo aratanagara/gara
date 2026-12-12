@@ -6,6 +6,7 @@
 //   iTime,iResolution → time,resolution / bgZoom・bgCamPx でズーム/パン。マウスは自動公転に。
 //   ヘルパ/グローバルは wr_ で名前空間化。
 // =====================================================
+// @material
 #define WR_MDIST 350.0
 #define WR_STEPS 110.0
 #define WR_PI 3.1415926535
@@ -218,6 +219,44 @@ vec3 wr_map(vec3 p){
   a.x = max(wr_box(p, vec3(scl*1.4*(uCubeBound / 100.0))), a.x);
   return vec3(a.x * sc, a.y, wr_nsdf * sc);
 }
+// Material-only copy of the SDF domain transform; never changes wr_rdg/wr_nsdf.
+vec3 wr_materialPos(vec3 p){
+  float t = time, sc = uScale / 100.0;
+  p /= sc;
+  float ang0 = radians(uAngle);
+  p.xz *= wr_rot(ang0);
+  // 4次元: 3D 主回転(XY/YZ/XZ) + W 軸を仮想4次元として導入し、
+  // XW/YW/ZW 回転で (x,w)/(y,w)/(z,w) を組み替え、最終的に w を z に投影。
+  float ph1 = t*0.18;
+  float ph2 = t*0.23 + 1.3;
+  float ph3 = t*0.31 + 2.1;
+  float ph4 = t*0.27 + 0.7;
+  // 4次元目 W の初期値(時間で振動 + 位置依存で「視点の w 移動」感を出す)
+  float w = sin(t*0.22) * 1.4 + cos(t*0.17 + length(p.xy)*0.08) * 0.6;
+  // XW 回転: (x, w) → (x*c - w*s, x*s + w*c)
+  float c, s;
+  c = cos(ph1); s = sin(ph1);
+  vec2 xw = vec2(p.x*c - w*s, p.x*s + w*c); p.x = xw.x; w = xw.y;
+  // YW 回転
+  c = cos(ph2); s = sin(ph2);
+  vec2 yw = vec2(p.y*c - w*s, p.y*s + w*c); p.y = yw.x; w = yw.y;
+  // ZW 回転
+  c = cos(ph3); s = sin(ph3);
+  vec2 zw = vec2(p.z*c - w*s, p.z*s + w*c); p.z = zw.x; w = zw.y;
+  // W を Z 方向に射影(残り w が空間を歪ませる)
+  p.z += w * 0.55 * (uWarp / 100.0);
+  // 主 3D 回転(従来の自転)
+  float rXY = t*0.5*WR_PI/3. + sin(ph4)*0.45;
+  float rYZ = t*0.4*WR_PI/3. + cos(ph4)*0.45;
+  float rXZ = sin(ph1 + ph3)*0.5;
+  p.xy *= wr_rot(rXY);
+  p.yz *= wr_rot(rYZ);
+  p.xz *= wr_rot(rXZ);
+  return p / vec3(1.0 + sin(ph2)*0.15*(uStretchPulse / 100.0),
+                  1.0 + cos(ph3)*0.15*(uStretchPulse / 100.0),
+                  1.0 + sin(ph4)*0.15*(uStretchPulse / 100.0));
+}
+
 vec3 wr_norm(vec3 p){
   vec2 e = vec2(0.01, 0.);
   return normalize(wr_map(p).x - vec3(wr_map(p-e.xyy).x, wr_map(p-e.yxy).x, wr_map(p-e.yyx).x));
@@ -265,6 +304,15 @@ vec3 bg_ravecube(vec2 fc){
     float fres = pow(1.0 - abs(dot(rd, n)), 4.0 * (uRimSharp / 100.0));
     if(uSpecColor != vec3(1.0) || uRimColor != vec3(1.0)) chrome += (spec * uSpecColor * 1.2 + fres * vec3(0.7, 0.75, 0.9) * uRimColor * 0.5) * (uGlow / 100.0);
     else chrome += (spec * vec3(1.0) * 1.2 + fres * vec3(0.7, 0.75, 0.9) * 0.5) * (uGlow / 100.0);
+    if(uMat > 0.0 && uMatAmt > 0.0){
+      vec3 lp = wr_materialPos(p), eMat = vec3(0.001, 0.0, 0.0);
+      mat3 nm = transpose(mat3(wr_materialPos(p+eMat.xyy) - wr_materialPos(p-eMat.xyy),
+                               wr_materialPos(p+eMat.yxy) - wr_materialPos(p-eMat.yxy),
+                               wr_materialPos(p+eMat.yyx) - wr_materialPos(p-eMat.yyx))) / 0.002;
+      // A collapsed 4D projection has no inverse normal frame.
+      if(abs(determinant(nm)) < 1e-6) nm = mat3(100.0 / uScale);
+      chrome = vjMaterial(chrome, lp, n, -rd, normalize(inverse(nm)*n), nm);
+    }
     float ao = WR_AO(0.3, n, p) * WR_AO(0.5, n, p) * WR_AO(0.9, n, p);
     col = chrome * pow(clamp(ao, 0.0, 1.0), 0.4);
     if(uAoPow != 100.0) col = chrome * pow(clamp(ao, 0.0, 1.0), 0.4*(uAoPow / 100.0));

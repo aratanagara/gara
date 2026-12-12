@@ -17,7 +17,7 @@ const BandMesh = {
   },
   _progs(gl, slot){
     if(this._cache && this._cache.src === slot.src) return this._cache;
-    if(this._cache && this._cache.mesh) gl.deleteProgram(this._cache.mesh);
+    if(this._cache){ this._cache.links.cancel(); if(this._cache.mesh) gl.deleteProgram(this._cache.mesh); }
     const pp = Shader.preprocess(slot.src);
     const base = pp.code.replace(/\bvoid\s+main\s*\(\s*(void)?\s*\)/, 'void vjSlotMain_()');
     const SEG = this.SEG;
@@ -100,16 +100,15 @@ void main(){
   O.rgb *= mix(1.0, lit, uBmShade);
   _vjFragOut = vec4(O.rgb, 1.0);
 }`;
-    const v = GL._compile(gl.VERTEX_SHADER, meshVS), f = GL._compile(gl.FRAGMENT_SHADER, meshFS);
-    const p = GL._link(v, f);
-    if(!p || p.err){ console.error('BandMesh program failed', v && v.err, f && f.err); }
-    this._cache = { src: slot.src, mesh: (p && !p.err) ? p : null, ul: new Map() };
+    const links = Fx3d.meshLinks(gl);
+    this._cache = {src: slot.src, ul:new Map(), links};
+    links.add(this._cache, 'mesh', meshVS, meshFS);
     return this._cache;
   },
   // 描く (o.fbo へ。呼び出し側が MSAA・深度を用意する)
   draw(gl, slot, fbo, w, h, view, proj, k, asp, thick, shade){
     const pr = this._progs(gl, slot);
-    if(!pr.mesh || !slot.prog) return false;
+    if(!pr.links.ready() || !pr.mesh || !slot.prog) return false;
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.viewport(0, 0, w, h);
     gl.useProgram(pr.mesh);

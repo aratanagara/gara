@@ -576,7 +576,7 @@ const ImageConstruct = {
     }
     gl.viewport(0,0,w,h); gl.depthMask(true); gl.clearDepth(1);
     const opaque=slot!=='B' && opts.opaque!==false;
-    gl.clearColor(...(opaque ? P.bg : [0,0,0]),opaque ? 1 : 0);
+    gl.clearColor(...(opaque ? App.bgOf(P.bg) : [0,0,0]),opaque ? 1 : 0);
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.CULL_FACE);
     gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD);
@@ -621,12 +621,12 @@ const ImageConstruct = {
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
       gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([255,255,255,255]));
     } else { gl.bindVertexArray(this.shapeVAO); gl.bindBuffer(gl.ARRAY_BUFFER,this.shapeVBO); }
-    const sig=JSON.stringify([P.depth,P.shapesAmount,P.shapesColor,P.bg,P.paper,P.frameColor]);
+    const sig=JSON.stringify([P.depth,P.shapesAmount,P.shapesColor,App.bgOf(P.bg),P.paper,P.frameColor]);
     // 登場アニメーションで動いている図形があるフレームは、頂点を作り直す (出終わったら一度作り直して以降はキャッシュ)
     const anims=plan.shapes.map((o,i)=>i<scene.visibleShapes ? this._shapeAppearOf(scene,i,o) : null), moving=anims.some(Boolean);
     if(this._shapePlan!==plan || this._shapeSig!==sig || moving || this._shapeMoving){
       this._shapeMoving=moving;
-      const ink=[0,0,0], palette=P.shapesColor===3 ? [[0.8,0.13,0.1],ink,[0.95,0.91,0.8]] : P.shapesColor===2 ? [P.frameColor,P.paper,P.bg] : P.shapesColor===1 ? [P.frameColor,ink,P.paper] : [ink,ink,ink];
+      const ink=[0,0,0], palette=P.shapesColor===3 ? [[0.8,0.13,0.1],ink,[0.95,0.91,0.8]] : P.shapesColor===2 ? [P.frameColor,P.paper,App.bgOf(P.bg)] : P.shapesColor===1 ? [P.frameColor,ink,P.paper] : [ink,ink,ink];
       const data=new Float32Array(plan.shapes.length*6*11);
       const kinds={band:1,line:1,bar:1,circle:2,arc:3,dot:4,triangle:5};
       plan.shapes.forEach((o,i)=>{

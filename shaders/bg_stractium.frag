@@ -8,6 +8,8 @@
 //        ヘルパは st_ で名前空間化(saturate/noise/Rotate 等の衝突回避)。
 // =====================================================
 
+// @material
+
 const int   ST_SIN_REPS  = 5;     // 元 9。ディテール量(軽量化)
 const int   ST_MARCH_REPS = 124;   // 元 250
 const float ST_MARCH_MULT = 0.14;  // 元 0.1(激しい変形でも斑点が出にくいよう細かめ)
@@ -169,6 +171,12 @@ vec2 st_DistanceToObject(vec3 p){
   return vec2(final * sc, material);
 }
 
+// Shared object frame of both distance-field variants, before the SinRep detail.
+vec3 st_materialPos(vec3 p){
+  p /= uScale / 100.0;
+  return st_RotateY(p, p.y*0.7*(uTwist / 100.0) - cos(st_localTime)*0.7 + radians(uAngle));
+}
+
 float st_IntersectSphereAndRay(vec3 pos, float radius, vec3 posA, vec3 posB, out vec3 iA, out vec3 iB){
   vec3 ev = normalize(posB - posA);
   float dp = dot(ev, pos - posA);
@@ -284,6 +292,14 @@ vec3 bg_stractium(vec2 fc){
 
     if(uRimGain != 0.0) finalColor += pow(1.0 - st_saturate(dot(normal, -relVec)), 3.0) * vec3(0.12, 0.2, 0.36) * uRimColor * (uRimGain / 100.0) * ambient;
     if(uGloss != 0.0) finalColor += st_sunCol * pow(max(dot(ref, sunDir), 0.0), 24.0) * sunShadow * (uGloss / 100.0) * 100.0;
+    if(uMat > 0.0 && uMatAmt > 0.0){
+      vec3 lp = st_materialPos(pos);
+      vec3 e = vec3(0.001, 0.0, 0.0);
+      mat3 nm = transpose(mat3(st_materialPos(pos + e.xyy) - st_materialPos(pos - e.xyy),
+                               st_materialPos(pos + e.yxy) - st_materialPos(pos - e.yxy),
+                               st_materialPos(pos + e.yyx) - st_materialPos(pos - e.yyx))) / 0.002;
+      finalColor = vjMaterial(finalColor, lp, normal, -relVec, normalize(inverse(nm) * normal), nm);
+    }
     if(uFogAmount != 100.0 || uFogColor != vec3(1.0))
       finalColor = mix(vec3(0.98, 0.981, 0.981) * uFogColor + min(vec3(0.25), st_GetSunColorSmall(relVec, sunDir))*2.0,
                        finalColor, exp(-t*(0.007 * (uFogAmount / 100.0))));

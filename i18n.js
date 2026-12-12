@@ -2,6 +2,33 @@
 // Never pass user content through translation or HTML bindings.
 (function () {
   const pairs = {
+  "書体の一覧は読み直しで反映します。いま読み直しますか？": ["書体の一覧は読み直しで反映します。いま読み直しますか？", "Font list changes take effect after reloading. Reload now?"],
+  "Display の表示設定と保存値を初期値に戻しますか？ 現在の設定と以前の保存値には戻せません。": ["Display の表示設定と保存値を初期値に戻しますか？ 現在の設定と以前の保存値には戻せません。", "Reset the current and saved Display settings to their defaults? The current and previous saved settings cannot be restored."],
+  "追加書体「{name}」を一覧から外して再読み込みしますか？ 書体ファイルは削除されず、Add で登録し直せます。": ["追加書体「{name}」を一覧から外して再読み込みしますか？ 書体ファイルは削除されず、Add で登録し直せます。", "Remove the added font “{name}” from the list and reload? The font file is kept, and you can register it again with Add."],
+  "未送信の保存を送ってからログアウトし、guest に切り替えますか？ アカウントの保存データは残り、再ログインで使えます。": ["未送信の保存を送ってからログアウトし、guest に切り替えますか？ アカウントの保存データは残り、再ログインで使えます。", "Send pending saves, then sign out and switch to guest? Your account data is kept and will be available when you sign in again."],
+  "共有の非表示一覧を空にして、隠した Visual を全員の一覧へ戻しますか？ 元の非表示一覧には戻せず、削除した取り込み素材も復元されません。": ["共有の非表示一覧を空にして、隠した Visual を全員の一覧へ戻しますか？ 元の非表示一覧には戻せず、削除した取り込み素材も復元されません。", "Clear the shared hidden list and restore hidden Visuals for everyone? The previous hidden list cannot be restored, and deleted imported media will not be recovered."],
+  "この User のサーバー上の MIDI マップを、この端末のマップで上書きしますか？ 他の端末にも反映され、上書き前のマップには戻せません。": ["この User のサーバー上の MIDI マップを、この端末のマップで上書きしますか？ 他の端末にも反映され、上書き前のマップには戻せません。", "Overwrite this user's server MIDI map with this device's map? This affects other devices, and the previous map cannot be restored."],
+  "この端末の MIDI マップを、この User のサーバー上のマップで上書きしますか？ この端末だけの割り当ては失われ、元に戻せません。": ["この端末の MIDI マップを、この User のサーバー上のマップで上書きしますか？ この端末だけの割り当ては失われ、元に戻せません。", "Overwrite this device's MIDI map with this user's server map? Assignments saved only on this device will be lost and cannot be restored."],
+  "この端末の診断ログをすべて消去しますか？ 消したログは元に戻せません。": ["この端末の診断ログをすべて消去しますか？ 消したログは元に戻せません。", "Clear all diagnostic logs on this device? Deleted logs cannot be restored."],
+  "動画・画像を含む全ファイルを ZIP でダウンロードしますか？ 保存データは消えませんが、通信量と空き容量を多く使います。": ["動画・画像を含む全ファイルを ZIP でダウンロードしますか？ 保存データは消えませんが、通信量と空き容量を多く使います。", "Download all files, including videos and images, as a ZIP? Saved data is kept, but this uses substantial bandwidth and disk space."],
+  "Full Cache を ON にして、全素材のダウンロードと動画の復号を始めますか？ 通信量と空き容量を多く使い、OFF に戻しても保存済みキャッシュは残ります。": ["Full Cache を ON にして、全素材のダウンロードと動画の復号を始めますか？ 通信量と空き容量を多く使い、OFF に戻しても保存済みキャッシュは残ります。", "Turn Full Cache ON and download all assets and decode videos? This uses substantial bandwidth and disk space; turning it OFF keeps cached data."],
+  "Spotify からログアウトし、この端末の連携情報を削除しますか？ フル尺の再生には再ログインが必要です。": ["Spotify からログアウトし、この端末の連携情報を削除しますか？ フル尺の再生には再ログインが必要です。", "Log out of Spotify and remove its credentials from this device? You will need to log in again for full-length playback."],
+  "共有の Spotify Client ID を入力した値で上書きしますか？ 全員の次回ログインから使われ、元に戻すには以前の ID の再入力が必要です。": ["共有の Spotify Client ID を入力した値で上書きしますか？ 全員の次回ログインから使われ、元に戻すには以前の ID の再入力が必要です。", "Overwrite the shared Spotify Client ID with the entered value? Everyone will use it on their next login; restoring it requires entering the previous ID again."],
+  "共有の Spotify Client ID を削除し、連携を無効にしますか？ 再開するには Client ID の再入力が必要です。": ["共有の Spotify Client ID を削除し、連携を無効にしますか？ 再開するには Client ID の再入力が必要です。", "Delete the shared Spotify Client ID and disable the integration? A Client ID must be entered again to re-enable it."],
+  "共有の YouTube API キーを入力した値で上書きしますか？ 全員に反映され、元に戻すには以前のキーの再入力が必要です。": ["共有の YouTube API キーを入力した値で上書きしますか？ 全員に反映され、元に戻すには以前のキーの再入力が必要です。", "Overwrite the shared YouTube API key with the entered value? This affects everyone; restoring it requires entering the previous key again."],
+  "共有の YouTube API キーを削除しますか？ 全員の検索・タイムスタンプ取得が使えなくなり、再開にはキーの再入力が必要です。": ["共有の YouTube API キーを削除しますか？ 全員の検索・タイムスタンプ取得が使えなくなり、再開にはキーの再入力が必要です。", "Delete the shared YouTube API key? Search and timestamp loading will stop for everyone until a key is entered again."],
+  "ダウンロード (既定)": ["ダウンロード (既定)", "Download (default)"],
+  "フォルダ選択": ["フォルダ選択", "Selected folder"],
+  "選択…": ["選択…", "Choose…"],
+  "録画・スクショ共通。この端末だけに保存します。ファイル名は日時から自動生成し、同名があれば連番を付けます。": ["録画・スクショ共通。この端末だけに保存します。ファイル名は日時から自動生成し、同名があれば連番を付けます。", "Applies to recordings and screenshots on this device. Names include the date or timestamp; duplicates get a number."],
+  "この環境ではダウンロードで保存します。": ["この環境ではダウンロードで保存します。", "This device saves captures as downloads."],
+  "保存先: {0}": ["保存先: {0}", "Save folder: {0}"],
+  "ブラウザのダウンロード先へ保存します (アプリ版は Downloads)。": ["ブラウザのダウンロード先へ保存します (アプリ版は Downloads)。", "Uses your browser download location (Downloads in the desktop app)."],
+  "保存先を設定できませんでした。もう一度フォルダを選択してください。": ["保存先を設定できませんでした。もう一度フォルダを選択してください。", "Could not set the save folder. Please select a folder again."],
+  "フォルダの許可が必要です。次の撮影・録画時に再確認します。": ["フォルダの許可が必要です。次の撮影・録画時に再確認します。", "Folder permission is needed. The next capture will request it again."],
+  "フォルダに保存できないため、今回はダウンロードで保存します。": ["フォルダに保存できないため、今回はダウンロードで保存します。", "Folder access was denied. This capture is saved as a download."],
+  "フォルダへの保存に失敗したため、ダウンロードで保存します。": ["フォルダへの保存に失敗したため、ダウンロードで保存します。", "Could not save to the folder. Saving as a download instead."],
+  "保存しました: {0}": ["保存しました: {0}", "Saved: {0}"],
   "映像の粒を均し、元の色からなめらかな光沢グラデーションを作る": ["映像の粒を均し、元の色からなめらかな光沢グラデーションを作る", "Smooth grain and shape the original colors into a glossy gradient."],
   "粒を均す範囲。大きくすると広い面がなめらかになる": ["粒を均す範囲。大きくすると広い面がなめらかになる", "Set the smoothing radius. Raise it to blend larger patches of grain."],
   "光沢の強さ。0 で粒を均す効果だけになる": ["光沢の強さ。0 で粒を均す効果だけになる", "Set the strength of the sheen. At 0 only the smoothing is applied."],
@@ -98,7 +125,8 @@
   "トーンのインク色": ["トーンのインク色", "Tone ink color"],
   "トーンの紙色": ["トーンの紙色", "Tone paper color"],
   "0 = Ink/Paper の色。1 = 元の色を紙にして Ink を重ねる": ["0 = Ink/Paper の色。1 = 元の色を紙にして Ink を重ねる", "0 = Ink/Paper colors. 1 = use original colors as paper and overlay Ink."],
-  "tone.help": ["Tone は Novel のあと、Audio の前に適用。通常の Grad Map で再彩色できます。A BG = None / @gradmask の Grad Map は合成段のままです。", "Tone follows Novel and comes before Audio. It can be recolored with normal Grad Map. With A BG = None or @gradmask, Grad Map remains in the composite stage."],
+  "0 = Ink/Paper の 2 色。1 = 元の色のまま、RGB ごとに階調化 (グラデだけが粒・網点になる。Grain Noise + Levels 2〜4 で粒状のグラデ)": ["0 = Ink/Paper の 2 色。1 = 元の色のまま、RGB ごとに階調化 (グラデだけが粒・網点になる。Grain Noise + Levels 2〜4 で粒状のグラデ)", "0 = two colors (Ink/Paper). 1 = keep the original colors and quantize each RGB channel (only gradients turn into grain / dots. Grain Noise + Levels 2-4 gives a grainy gradient)."],
+  "tone.help": ["Tone は Novel のあと、Audio の前に適用。通常の Grad Map で再彩色できます。Background = None / @gradmask の Grad Map は合成段のままです。", "Tone follows Novel and comes before Audio. It can be recolored with normal Grad Map. With Background = None or @gradmask, Grad Map remains in the composite stage."],
   "高さ": ["高さ", "Height"],
   "分け方": ["分け方", "Partition"],
   "凹凸": ["凹凸", "Relief"],
@@ -254,10 +282,6 @@
   "書き換えがあれば Reload Page で反映します。": [
     "書き換えがあれば Reload Page で反映します。",
     "If files were edited, use Reload Page to apply them."
-  ],
-  "Grad / Blend プレビューバーを描き直す間隔 (拍)。長いほど軽い。Grad Map・Hue・Invert を変えたときとスロットを切り替えたときは、間隔を待たずに描き直す": [
-    "Grad / Blend プレビューバーを描き直す間隔 (拍)。長いほど軽い。Grad Map・Hue・Invert を変えたときとスロットを切り替えたときは、間隔を待たずに描き直す",
-    "How often the Grad / Blend preview bars are redrawn (beats). Longer is lighter. Changing Grad Map, Hue or Invert, or switching slots, redraws right away"
   ],
   "Pollock の量。0 より大きくすると現フレームを捕獲して徐々に描く (0 = 効果なし)": [
     "Pollock の量。0 より大きくすると現フレームを捕獲して徐々に描く (0 = 効果なし)",
@@ -435,9 +459,9 @@
     "Slot A の背景色 = 出力の下地。Slot A が透過している所 (なし / 透過シェーダ / Image の余白) がこの色になる",
     "Output background color, visible through transparent areas of Slot A"
   ],
-  "透過: 背景色なし。A BG の所に Grad Map を掛けず、#000000 の上に出す (もう一度で黒に戻す)": [
-    "透過: 背景色なし。A BG の所に Grad Map を掛けず、#000000 の上に出す (もう一度で黒に戻す)",
-    "Transparent background: skip Grad Map on A BG and display over black. Click again for a black background."
+  "透過: 背景色なし。Background の所に Grad Map を掛けず、#000000 の上に出す (もう一度で黒に戻す)": [
+    "透過: 背景色なし。Background の所に Grad Map を掛けず、#000000 の上に出す (もう一度で黒に戻す)",
+    "Transparent background: skip Grad Map on Background and display over black. Click again for a black background."
   ],
   "黒 (既定) に戻す": [
     "黒 (既定) に戻す",
@@ -1507,6 +1531,10 @@
     "Post FX 全体を既定値へ戻す (確認あり)",
     "Reset all Post FX to defaults (with confirmation)"
   ],
+  "Reset All: FX 全体を既定値へ戻す (確認あり)": [
+    "Reset All: FX 全体を既定値へ戻す (確認あり)",
+    "Reset All: restore all FX defaults (with confirmation)"
+  ],
   "色調の現在値を既定値として保存": [
     "色調の現在値を既定値として保存",
     "Save current color settings as defaults"
@@ -1559,13 +1587,13 @@
     "表示する項目 (隠した項目の値もそのまま掛かる)",
     "Visible controls; hidden settings still apply"
   ],
-  "ON の間だけ Visual タブの Shader / Code / Movie のタイル右上に × を出す (取り込んだ動画は保存ごと削除、ほかは一覧から隠す)": [
-    "ON の間だけ Visual タブの Shader / Code / Movie のタイル右上に × を出す (取り込んだ動画は保存ごと削除、ほかは一覧から隠す)",
-    "While on, shows a × at the top right of Shader / Code / Movie tiles in the Visual tab (imported videos are deleted with their data; others are only hidden from the list)"
+  "管理者のみ。ON の間だけ全 Visual のタイル右上に × を出す (取り込んだ画像・動画は保存ごと削除、組み込みは一覧から隠す)": [
+    "管理者のみ。ON の間だけ全 Visual のタイル右上に × を出す (取り込んだ画像・動画は保存ごと削除、組み込みは一覧から隠す)",
+    "Admins only. While on, shows a × at the top right of every Visual tile (imported images/videos are deleted with their data; built-in visuals are hidden from the list)"
   ],
-  "Delete Mode の × で隠した Shader / Code / Movie を Visual タブへ戻す (全端末で共通)": [
-    "Delete Mode の × で隠した Shader / Code / Movie を Visual タブへ戻す (全端末で共通)",
-    "Restore Shader / Code / Movie items hidden with the Delete Mode × to the Visual tab (shared by all devices)"
+  "管理者のみ。Delete Mode の × で隠した全種類の Visual を一覧へ戻す (削除した取り込み素材は戻らない)": [
+    "管理者のみ。Delete Mode の × で隠した全種類の Visual を一覧へ戻す (削除した取り込み素材は戻らない)",
+    "Admins only. Restore all types of Visual hidden with Delete Mode (deleted imports are not restored)"
   ],
   "色相の帯ごとに色相を回す": [
     "色相の帯ごとに色相を回す",
@@ -1739,9 +1767,9 @@
     "Relief (旧Chrome Relief): 輝度勾配法線に金属スペキュラ+フレネル。プラスチック/金属のレリーフ",
     "Relief: metallic highlights and Fresnel reflections on brightness-based normals"
   ],
-  "1 = 物体だけに掛ける (A BG の色の所には掛けない) / 0 = 背景にも掛ける (従来)": [
-    "1 = 物体だけに掛ける (A BG の色の所には掛けない) / 0 = 背景にも掛ける (従来)",
-    "1 = objects only, excluding A BG; 0 = include background"
+  "1 = 物体だけに掛ける (Background の色の所には掛けない) / 0 = 背景にも掛ける (従来)": [
+    "1 = 物体だけに掛ける (Background の色の所には掛けない) / 0 = 背景にも掛ける (従来)",
+    "1 = objects only, excluding Background; 0 = include background"
   ],
   "水彩/インクのにじみ。輪郭が滲んで溶け、エッジに顔料の暗溜まりが出る": [
     "水彩/インクのにじみ。輪郭が滲んで溶け、エッジに顔料の暗溜まりが出る",
@@ -2559,6 +2587,12 @@
     "低い値での上下の動きの穏やかさ。0.6 以上の見た目は変わらない",
     "Soften vertical motion at low values; no change above 0.6"
   ],
+  "Grid Stretch": ["Grid Stretch", "Grid Stretch"],
+  "Grid Stretch Count": ["Grid Stretch Count", "Grid Stretch Count"],
+  "Grid Stretch Line": ["Grid Stretch Line", "Grid Stretch Line"],
+  "画面をランダムな長方形に分け、一部を1列・1行の画素を引き延ばした縞にする。1拍ごとに組み替え、量を上げるほど縞のマスが増える。0で元の映像": ["画面をランダムな長方形に分け、一部を1列・1行の画素を引き延ばした縞にする。1拍ごとに組み替え、量を上げるほど縞のマスが増える。0で元の映像", "Split the image into random rectangles and stretch a single pixel column or row into stripes in some cells. Reshuffle every beat; raise the amount to affect more cells. 0 = original image."],
+  "長方形の分割の細かさ。上げるほど分割を深くし、最小のマスを小さくする": ["長方形の分割の細かさ。上げるほど分割を深くし、最小のマスを小さくする", "Control rectangle subdivision. Higher values add deeper splits and allow smaller cells."],
+  "マスの境界に引く1pxの線の濃さ。元の映像の明るさを反転した色を使う。0で線なし": ["マスの境界に引く1pxの線の濃さ。元の映像の明るさを反転した色を使う。0で線なし", "Set the opacity of 1px cell borders, using the original image with inverted brightness. 0 = no lines."],
   "ランダムなピクセルを横に引き延ばし、ランダムな周期・高さのバーコード状の行に。行ごとに違う速さで変異する": [
     "ランダムなピクセルを横に引き延ばし、ランダムな周期・高さのバーコード状の行に。行ごとに違う速さで変異する",
     "Stretch random pixels into barcode-like rows with varied heights, timing and speeds"
@@ -2823,9 +2857,9 @@
     "保存したAudioの既定値へ戻す (保存が無ければ初期値)",
     "Restore saved Audio defaults, or original values"
   ],
-  "【これを上げないと Drive Atk / Drive Rel は効きません】Lens / Blur・Feedback / Glitch / Tone を音で持ち上げる。値が 0 の FX は鳴らない。色調補正・Grad / Auto Map・Material・Texture・Quality は対象外": [
-    "【これを上げないと Drive Atk / Drive Rel は効きません】Lens / Blur・Feedback / Glitch / Tone を音で持ち上げる。値が 0 の FX は鳴らない。色調補正・Grad / Auto Map・Material・Texture・Quality は対象外",
-    "Raise this to enable Drive Atk / Drive Rel. Audio boosts active Lens / Blur / Feedback / Glitch / Tone FX; FX at 0 stay off. Excludes color, Grad / Auto Map, Material, Texture and Quality."
+  "【これを上げないと Drive Atk / Drive Rel は効きません】Audio 欄の Mosaic / Shake / Spectrum Warp / Bass Zoom-Pump / Freeze-Shatter / Pop Up / Pixelsort を音で持ち上げる。値が 0 の FX は鳴らない。ほかの欄の FX は持ち上げない": [
+    "【これを上げないと Drive Atk / Drive Rel は効きません】Audio 欄の Mosaic / Shake / Spectrum Warp / Bass Zoom-Pump / Freeze-Shatter / Pop Up / Pixelsort を音で持ち上げる。値が 0 の FX は鳴らない。ほかの欄の FX は持ち上げない",
+    "Raise this to enable Drive Atk / Drive Rel. Audio boosts the Audio FX Mosaic / Shake / Spectrum Warp / Bass Zoom-Pump / Freeze-Shatter / Pop Up / Pixelsort; FX at 0 stay off. FX in other sections are not boosted."
   ],
   "0=音の持続 (energy) 寄り / 1=打点 (hit/onset) 寄り": [
     "0=音の持続 (energy) 寄り / 1=打点 (hit/onset) 寄り",
@@ -3055,9 +3089,9 @@
     "切替演出のスタイル (shader/mode 共通)",
     "Transition style for shaders and modes"
   ],
-  "プリセット適用や Grad Preset 切替 (1-9/0/-/G キー) 時に、Post の数値パラメータを何拍かけて補間するか (0=即時 / Sync=上の Beat 拍数に追従)": [
-    "プリセット適用や Grad Preset 切替 (1-9/0/-/G キー) 時に、Post の数値パラメータを何拍かけて補間するか (0=即時 / Sync=上の Beat 拍数に追従)",
-    "Post parameter fade when applying presets or Grad Presets (1–9 / 0 / − / G). 0 = instant; Sync follows Beat above."
+  "プリセット適用や Grad Preset 切替 (1-9/0/- キー) 時に、Post の数値パラメータを何拍かけて補間するか (0=即時 / Sync=上の Beat 拍数に追従)": [
+    "プリセット適用や Grad Preset 切替 (1-9/0/- キー) 時に、Post の数値パラメータを何拍かけて補間するか (0=即時 / Sync=上の Beat 拍数に追従)",
+    "Post parameter fade when applying presets or Grad Presets (1–9 / 0 / −). 0 = instant; Sync follows Beat above."
   ],
   "音声入力を使わない": [
     "音声入力を使わない",
@@ -3151,10 +3185,6 @@
     "ON のとき、起動時に前回の状態を復元 (3 秒ごとに自動保存)。OFF で毎回クリーン起動",
     "Restore the last state on startup (autosaved every 3 seconds). Off starts clean."
   ],
-  "Grad / Blend プレビューバーの表示 (重いとき用)。P キーと同じ": [
-    "Grad / Blend プレビューバーの表示 (重いとき用)。P キーと同じ",
-    "Show Grad / Blend preview bars; hide to reduce load. Same as P."
-  ],
   "起動時に iMouse を拾うかどうか。今の状態は M キーで切り替える (ここでは変わらない)": [
     "起動時に iMouse を拾うかどうか。今の状態は M キーで切り替える (ここでは変わらない)",
     "Capture iMouse on startup. M changes the current state; this setting does not."
@@ -3199,9 +3229,9 @@
     "プリセットタイルにマウスを乗せたときのライブ再生。OFF にすると重いシェーダの上を通っても描画しない",
     "Play live previews when hovering preset tiles. Off avoids rendering heavy shaders on hover."
   ],
-  "起動後に動画を順に先読みする。OFF = 先読みしない (弱い回線で帯域を節約。OFF は次回起動から。ON に戻すとその場で始まる)": [
-    "起動後に動画を順に先読みする。OFF = 先読みしない (弱い回線で帯域を節約。OFF は次回起動から。ON に戻すとその場で始まる)",
-    "Preload videos after startup. Off saves bandwidth on slow connections and takes effect next launch; On starts immediately."
+  "動画やプリセットにカーソルを置くと先頭フレームを先読みする。Web 配信では起動後に動画も順にキャッシュする": [
+    "動画やプリセットにカーソルを置くと先頭フレームを先読みする。Web 配信では起動後に動画も順にキャッシュする",
+    "Preload the first frame when hovering over a movie or preset. On the web, also cache movies in sequence after startup."
   ],
   "ON 中は動画・画像・シェーダを端末へ保存し、全動画の逆再生用 RGBA フレームバッファも IndexedDB へ永続保存します。ON にするとその場で全素材のダウンロードと復号が走ります": [
     "ON 中は動画・画像・シェーダを端末へ保存し、全動画の逆再生用 RGBA フレームバッファも IndexedDB へ永続保存します。ON にするとその場で全素材のダウンロードと復号が走ります",
@@ -3230,6 +3260,10 @@
   "プリセットタイルのクリック・ドロップによる切替を拍の頭まで待つ (小節は 4 拍。待機中に押し直すと最後の操作に置き換わる)": [
     "プリセットタイルのクリック・ドロップによる切替を拍の頭まで待つ (小節は 4 拍。待機中に押し直すと最後の操作に置き換わる)",
     "Wait for a beat / bar boundary before loading a clicked or dropped preset (4 beats per bar). A new action replaces the pending one."
+  ],
+  "プリセットを切り替えたとき、新しいプリセットのシェーダ・素材・文字の準備が整うまで前の出力を止めたまま出し、整ったら切り替えて、そのプリセットの時間を頭から始める (BPM・拍はそのまま)。10 秒で準備が終わらなければ従来どおり背景色を先に出して切り替える。OFF = 背景色を先に出して準備を待つ": [
+    "プリセットを切り替えたとき、新しいプリセットのシェーダ・素材・文字の準備が整うまで前の出力を止めたまま出し、整ったら切り替えて、そのプリセットの時間を頭から始める (BPM・拍はそのまま)。10 秒で準備が終わらなければ従来どおり背景色を先に出して切り替える。OFF = 背景色を先に出して準備を待つ",
+    "While switching presets, keep showing the previous output frozen until the new preset's shaders, media and text are ready, then switch and start its time from 0 (BPM and beat stay as they are). If it is not ready within 10 seconds, switch the usual way, painting the background first. OFF = paint the background first and wait for it."
   ],
   "全 Visual・全 Slot 共通。無限回転エンコーダの増分値を蓄積して連続パラメータを動かす": [
     "全 Visual・全 Slot 共通。無限回転エンコーダの増分値を蓄積して連続パラメータを動かす",
@@ -3380,8 +3414,12 @@
     "Export / restore all presets and all saved defaults as one JSON (gara-backup). Excludes presets that use video, image / video files and device settings. Import also reads the old format (saved defaults only). Presets are matched by stable id: same id is overwritten, others are added (the list never shrinks; deleted ones are not restored). Presets using a Visual missing from this build are skipped. On read-only deployments (public build) they go only into this device's preset list. Current exports only the active Visual's saved defaults."
   ],
   "html.737": [
-    "Draw フリーズ (シェーダ類の時間更新 ON/OFF。描画は継続)",
-    "Freeze shader animation time; rendering continues"
+    "Draw フリーズ (シェーダ類の時間更新 ON/OFF。描画は継続)。2 回連打 = 初期フレームに戻して静止 (3 回目で頭から再生)",
+    "Freeze shader animation time; rendering continues. Double-tap = rewind to the first frame and hold (third tap plays from the start)"
+  ],
+  "Draw: 初期フレームで静止 (Space で再生)": [
+    "Draw: 初期フレームで静止 (Space で再生)",
+    "Draw: holding the first frame (Space to play)"
   ],
   "html.738": [
     "二度押し (1 秒以内) で全スロットを「なし(透明)」に + 各パラメータを保存値/初期値へリセット (Settings の Esc Reset で無効にできる)。Settings / Help を開いているときは閉じるだけ",
@@ -3507,10 +3545,6 @@
     "フルスクリーン",
     "Fullscreen"
   ],
-  "html.770": [
-    "Grad / Blend プレビューバーの表示トグル (負荷対策)",
-    "Show / hide Grad / Blend preview bars to reduce load"
-  ],
   "html.771": [
     "IMAGON トグル",
     "Toggle IMAGON"
@@ -3568,8 +3602,8 @@
     "How do I reset a value?"
   ],
   "html.785": [
-    "スライダーはダブルクリックでデフォルト値に戻ります。各欄の Reset はその欄を保存したデフォルトへ (保存が無ければ初期値。保存は消えません)、FX タブの Reset All FX は FX だけをまとめて、<kbd>R</kbd> は FX / Params / Transition などをまとめて戻します (スロットは残ります。Slot A / B を選んでいる間はそのスロットだけ)。直前の操作は <kbd>Cmd/Ctrl + Z</kbd> で取り消せます。",
-    "Double-click a slider to restore its default. Each section's Reset restores its saved defaults, or original values if none are saved (saved defaults are kept); Reset All FX on the FX tab resets only FX; <kbd>R</kbd> resets FX / Params / Transition together while keeping slots (only the selected slot while Slot A / B is selected). <kbd>Cmd/Ctrl + Z</kbd> undoes the last change."
+    "スライダーはダブルクリックでデフォルト値に戻ります。各欄の Reset はその欄を保存したデフォルトへ (保存が無ければ初期値。保存は消えません)、FX タブの Reset All は FX だけをまとめて、<kbd>R</kbd> は FX / Params / Transition などをまとめて戻します (スロットは残ります。Slot A / B を選んでいる間はそのスロットだけ)。直前の操作は <kbd>Cmd/Ctrl + Z</kbd> で取り消せます。",
+    "Double-click a slider to restore its default. Each section's Reset restores its saved defaults, or original values if none are saved (saved defaults are kept); Reset All on the FX tab resets only FX; <kbd>R</kbd> resets FX / Params / Transition together while keeping slots (only the selected slot while Slot A / B is selected). <kbd>Cmd/Ctrl + Z</kbd> undoes the last change."
   ],
   "html.786": [
     "今の状態を残したい",
@@ -3584,8 +3618,8 @@
     "Stage FX before committing"
   ],
   "html.797": [
-    "FX タブと Params タブ (Visual の欄) の欄を右クリック (または <kbd>Option</kbd> + クリック) すると、出力には掛けずに仮置きになり、ステージの右半分に仮置きを足した絵が出ます。<kbd>Enter</kbd> でまとめて確定、<kbd>Backspace</kbd> で破棄します。",
-    "Right-click an FX control or a Visual control on the Params tab (or <kbd>Option</kbd> + click) to stage a value without applying it to the output; the right half of the stage shows the picture with the staged changes. <kbd>Enter</kbd> commits them all; <kbd>Backspace</kbd> discards them."
+    "FX タブと Params タブ (Visual の欄)、ステージ下の Blend ボタンを右クリック (または <kbd>Option</kbd> + クリック) すると、出力には掛けずに仮置きになり、ステージの右半分に仮置きを足した絵が出ます。<kbd>Enter</kbd> でまとめて確定、<kbd>Backspace</kbd> で破棄します。FX の Grad の「現在」行はクリックで再適用、右クリックで仮置きできます。",
+    "Right-click an FX control, a Visual control on the Params tab, or a Blend button below the stage (or <kbd>Option</kbd> + click) to stage a value without applying it to the output. The right half of the stage shows the staged changes. <kbd>Enter</kbd> commits them; <kbd>Backspace</kbd> discards them. Click the Current row in FX → Grad to reapply the gradient, or right-click to stage it."
   ],
   "html.798": [
     "よく使う行をまとめたい",
@@ -3624,8 +3658,8 @@
     "Playback is slow or choppy"
   ],
   "html.793": [
-    "<kbd>P</kbd> で Grad / Blend のプレビューバーを隠す、Settings の Output (FPS Cap・Resolution) を下げる、FX を減らす、の順で試してください。",
-    "Try hiding Grad / Blend previews with <kbd>P</kbd>, lowering FPS Cap / Resolution in Settings → Output, then reducing FX."
+    "Settings の Output (FPS Cap・Resolution) を下げる、FX を減らす、の順で試してください。",
+    "Try lowering FPS Cap / Resolution in Settings → Output, then reducing FX."
   ],
   "html.794": [
     "録画したい",
@@ -4463,9 +4497,25 @@
     "隠した Visual を {0} 件戻しました",
     "Restored {0} hidden visuals"
   ],
-  "誰が使いますか？ 保存デフォルトと MIDI マップの保存先になります (あとで Settings の User で変えられます)": [
-    "誰が使いますか？ 保存デフォルトと MIDI マップの保存先になります (あとで Settings の User で変えられます)",
-    "Who is using this? Saved defaults and the MIDI map are stored per user (you can change it later in Settings → User)"
+  "ログインの窓口につながりません": [
+    "ログインの窓口につながりません",
+    "Cannot reach the sign-in server"
+  ],
+  "Google ログインはまだ設定されていません。開いた画面で設定してから、もう一度押してください": [
+    "Google ログインはまだ設定されていません。開いた画面で設定してから、もう一度押してください",
+    "Google sign-in is not set up yet. Set it up in the window that opened, then press again"
+  ],
+  "開いた画面で Google にログインしてください": [
+    "開いた画面で Google にログインしてください",
+    "Sign in with Google in the window that opened"
+  ],
+  "ログインできませんでした": [
+    "ログインできませんでした",
+    "Could not sign in"
+  ],
+  "ログアウトして guest に戻ります": [
+    "ログアウトして guest に戻ります",
+    "Sign out and return to guest"
   ],
   "User を {0} に切り替えて読み直します": [
     "User を {0} に切り替えて読み直します",
@@ -4771,10 +4821,6 @@
     "色相反転 (+180°)",
     "Hue rotated 180°"
   ],
-  "編集中のグラデ (タイルの Option + クリックで拾った Grad もここ)": [
-    "編集中のグラデ (タイルの Option + クリックで拾った Grad もここ)",
-    "Current gradient being edited (gradients picked with Option + click on a tile land here)"
-  ],
   " ・Grad Map はオフのまま": [
     " ・Grad Map はオフのまま",
     " · Grad Map stays off"
@@ -4899,10 +4945,6 @@
     "字の書体。Default = 明朝 / Ugomeki・Glitch Type と共通の書体 (端末にインストールされた書体と Adobe Fonts を含む)。書体を変えるとアトラスを作り直す",
     "Glyph typeface. Default = Mincho / the typefaces shared with Ugomeki and Glitch Type (including installed fonts and Adobe Fonts). Changing it rebuilds the atlas"
   ],
-  "Slot A / B 選択中は、この欄の値 (スロット別の値) を保存できません。A+B を選んでから Save してください": [
-    "Slot A / B 選択中は、この欄の値 (スロット別の値) を保存できません。A+B を選んでから Save してください",
-    "While Slot A / B is selected, this section shows per-slot values, which cannot be saved. Select A+B and then Save"
-  ],
   "A+B 選択中: Visual の読み込みと Params は止まっています。Slot A / B (下段の A / B のタイルでも可) を選んでください": [
     "A+B 選択中: Visual の読み込みと Params は止まっています。Slot A / B (下段の A / B のタイルでも可) を選んでください",
     "A+B selected: loading Visuals and Params are paused. Select Slot A or B (or tap the A / B tile below)"
@@ -5018,14 +5060,6 @@
   "プリセット: ": [
     "プリセット: ",
     "Preset: "
-  ],
-  "Grad / Blend プレビュー: 表示": [
-    "Grad / Blend プレビュー: 表示",
-    "Grad / Blend previews: shown"
-  ],
-  "Grad / Blend プレビュー: 非表示": [
-    "Grad / Blend プレビュー: 非表示",
-    "Grad / Blend previews: hidden"
   ],
   "Visual の絵がまだ来ていません": [
     "Visual の絵がまだ来ていません",
@@ -5686,6 +5720,14 @@
   "ASCII Render シーンの配色": [
     "ASCII Render シーンの配色",
     "ASCII Render scene colors"
+  ],
+  "Blend: {0} (右クリック / Option + クリックで仮置き)": [
+    "Blend: {0} (右クリック / Option + クリックで仮置き)",
+    "Blend: {0} (right-click / Option-click to stage)"
+  ],
+  "現在のグラデを再適用 (右クリック / Option + クリックで仮置き)": [
+    "現在のグラデを再適用 (右クリック / Option + クリックで仮置き)",
+    "Reapply the current gradient (right-click / Option-click to stage)"
   ],
   "グラデの向きを反転 (左右入れ替え)": [
     "グラデの向きを反転 (左右入れ替え)",

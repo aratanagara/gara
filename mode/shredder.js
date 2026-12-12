@@ -73,7 +73,7 @@ const Shredder = {
     nearMode:0,        // 至近の処理 0=透明度 1=ディザ 2=背景へ溶かす 3=なし
     nearCull:0.55,     // カメラ至近の破片を縮めて消す距離
     bgColor:[0.690, 0.733, 0.800],   // 背景色 (Slot A で敷く / 空気遠近の溶け先。Slot B は透過)
-    bgFromABg:0,       // 1 = 背景色を Params の A BG に合わせる (A BG = None なら透過)
+    bgFromABg:0,       // 1 = 背景色を Params の Background に合わせる (Background = None なら透過)
     shape:0,           // 刃の形 0=三角 1=矢 2=針 3=薄片 4=十字
     colorMode:0,       // 配色 0=aratanagara 1=モノクローム 2=表裏同色 3=速度で色相
     camPath:0,         // カメラ経路 0=周回 1=螺旋 2=静止 3=ドリフト
@@ -737,7 +737,7 @@ void main(){
   // 背景色 (フラグメント側の空気遠近と同じ式)。bgLight: 0=チャコール / 1=明るいグレー
   bgColor(){
     if(this.P.bgFromABg && typeof App !== 'undefined' && App.slotABg && App.slotABg !== 'none' && App.bgAColor) return App.bgAColor();
-    const c = this.P.bgColor;
+    const c = App.bgOf(this.P.bgColor);
     return (Array.isArray(c) && c.length >= 3) ? c : [0.690, 0.733, 0.800];
   },
 
@@ -779,7 +779,7 @@ void main(){
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     }
     gl.viewport(0, 0, w, h);
-    const opaque = (opts.opaque !== false) && !(P.bgFromABg && typeof App !== 'undefined' && App.slotABg === 'none');   // A BG = None は透過
+    const opaque = (opts.opaque !== false) && !(P.bgFromABg && typeof App !== 'undefined' && App.slotABg === 'none');   // Background = None は透過
     const bg = this.bgColor();
     gl.clearColor(opaque ? bg[0] : 0, opaque ? bg[1] : 0, opaque ? bg[2] : 0, opaque ? 1 : 0);
     gl.clearDepth(1.0);
@@ -992,7 +992,7 @@ Shredder.PARAM_HELP = {
   specAmt:'スペキュラと縁光りの量 (裏面)',
   nearFade:'カメラ至近を透明化する距離。0 で無効',
   nearCull:'カメラ至近の破片を縮めて消す距離',
-  bgFromABg:'On = 背景色を Params の A BG に合わせる (A BG の色を変えると背景も変わる。None なら透過)。Off = 下の BG Color',
+  bgFromABg:'On = 背景色を Params の Background に合わせる (Background の色を変えると背景も変わる。None なら透過)。Off = 下の BG Color',
   bgColor:'背景色。空気遠近の溶け先 (Slot A で敷く、Slot B は透過)',
   fog:'空気遠近の強さ',
   fogNear:'霞み始める距離 (カメラ距離に対する比率)',

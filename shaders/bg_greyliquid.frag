@@ -6,6 +6,8 @@
 //   ヘルパは lq_ で名前空間化(fbm1/2/3 はオクターブ引数で1関数に共通化)。
 // =====================================================
 
+// @material
+
 #define LQ_PI  3.141592654
 #define LQ_TAU (2.0*LQ_PI)
 
@@ -161,6 +163,16 @@ vec3 bg_greyliquid(vec2 fc){
   col += scol1*0.5*(uGlow / 100.0)*uRimColor;
   col += scol2*0.5*(uGlow / 100.0)*uRimColor;
   if(uContour != 0.0){ float ct = abs(fract(h * 45.0) - 0.5) * 2.0; col += vec3(0.45, 0.50, 0.70) * (uContour / 100.0) * (1.0 - smoothstep(0.0, 0.2, ct)); }
+  // Material-only begin
+  if(uMat > 0.0 && uMatAmt > 0.0){
+    // Follow the translated height-field domain. Its visible side faces negative Y.
+    float a = 0.045*time;
+    float s = 2.0 * (uDensity / 100.0);
+    vec2 lp = (p + 9.0*vec2(cos(a), sin(a))) * s + 13.0;
+    mat3 nm = mat3(s, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, s);
+    col = vjMaterial(col, vec3(lp.x, h, lp.y), n, vec3(0.0, -1.0, 0.0), normalize(inverse(nm)*n), nm);
+  }
+  // Material-only end
   if(uVignette != 0.0){ col *= 1.0 - (uVignette / 100.0) * smoothstep(0.6, 2.2, length(pScr)); }
   if(uFilmGrain != 0.0){ col += (fract(sin(dot(fc, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * (uFilmGrain / 100.0) * 0.2; }
   return col;

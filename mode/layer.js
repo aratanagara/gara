@@ -1,3 +1,4 @@
+var _glULoc = (typeof globalThis !== 'undefined' && globalThis._glULoc) || (globalThis._glULoc = (gl, p, n) => { if(!p) return null; let m = p._uLocMap; if(!m) m = p._uLocMap = new Map(); let l = m.get(n); if(l === undefined){ l = gl.getUniformLocation(p, n); m.set(n, l); } return l; });
 'use strict';
 /* Layer engine — vj/ の追加レンダリングモード。
    shaders/layer/index.html (Image Spheres) の plane モードのみを移植。
@@ -319,56 +320,56 @@ void main(){
     this.locs={
       shd:{
         pos:gl.getAttribLocation(P.shd,'a_pos'),
-        lmvp:gl.getUniformLocation(P.shd,'u_lightMVP'),
-        bend:gl.getUniformLocation(P.shd,'u_planeBend'),
+        lmvp:_glULoc(gl, P.shd,'u_lightMVP'),
+        bend:_glULoc(gl, P.shd,'u_planeBend'),
       },
       gnd:{
         pos:gl.getAttribLocation(P.gnd,'a_pos'),
-        mvp:gl.getUniformLocation(P.gnd,'u_mvp'),
-        model:gl.getUniformLocation(P.gnd,'u_model'),
-        color:gl.getUniformLocation(P.gnd,'u_color'),
-        cam:gl.getUniformLocation(P.gnd,'u_camPos'),
-        fogC:gl.getUniformLocation(P.gnd,'u_fogColor'),
-        fog:gl.getUniformLocation(P.gnd,'u_fog'),
-        smap:gl.getUniformLocation(P.gnd,'u_shadowMap'),
-        lvp:gl.getUniformLocation(P.gnd,'u_lightVP'),
-        sstr:gl.getUniformLocation(P.gnd,'u_shadowStr'),
-        ssoft:gl.getUniformLocation(P.gnd,'u_shadowSoft'),
-        ssize:gl.getUniformLocation(P.gnd,'u_shadowSize'),
+        mvp:_glULoc(gl, P.gnd,'u_mvp'),
+        model:_glULoc(gl, P.gnd,'u_model'),
+        color:_glULoc(gl, P.gnd,'u_color'),
+        cam:_glULoc(gl, P.gnd,'u_camPos'),
+        fogC:_glULoc(gl, P.gnd,'u_fogColor'),
+        fog:_glULoc(gl, P.gnd,'u_fog'),
+        smap:_glULoc(gl, P.gnd,'u_shadowMap'),
+        lvp:_glULoc(gl, P.gnd,'u_lightVP'),
+        sstr:_glULoc(gl, P.gnd,'u_shadowStr'),
+        ssoft:_glULoc(gl, P.gnd,'u_shadowSoft'),
+        ssize:_glULoc(gl, P.gnd,'u_shadowSize'),
       },
       pl:{
         pos:gl.getAttribLocation(P.pl,'a_pos'),
         nrm:gl.getAttribLocation(P.pl,'a_nrm'),
         uv:gl.getAttribLocation(P.pl,'a_uv'),
-        mvp:gl.getUniformLocation(P.pl,'u_mvp'),
-        model:gl.getUniformLocation(P.pl,'u_model'),
-        tex:gl.getUniformLocation(P.pl,'u_tex'),
-        smap:gl.getUniformLocation(P.pl,'u_shadowMap'),
-        lvp:gl.getUniformLocation(P.pl,'u_lightVP'),
-        cam:gl.getUniformLocation(P.pl,'u_camPos'),
-        light:gl.getUniformLocation(P.pl,'u_lightDir'),
-        fogC:gl.getUniformLocation(P.pl,'u_fogColor'),
-        amb:gl.getUniformLocation(P.pl,'u_ambient'),
-        rim:gl.getUniformLocation(P.pl,'u_rim'),
-        fog:gl.getUniformLocation(P.pl,'u_fog'),
-        keyA:gl.getUniformLocation(P.pl,'u_keyAlpha'),
-        keyC:gl.getUniformLocation(P.pl,'u_keyColor'),
-        bend:gl.getUniformLocation(P.pl,'u_planeBend'),
-        sstr:gl.getUniformLocation(P.pl,'u_shadowStr'),
-        ssoft:gl.getUniformLocation(P.pl,'u_shadowSoft'),
-        ssize:gl.getUniformLocation(P.pl,'u_shadowSize'),
-        son:gl.getUniformLocation(P.pl,'u_shadowOn'),
-        ar:gl.getUniformLocation(P.pl,'u_ar'),
-        corner:gl.getUniformLocation(P.pl,'u_corner'),
-        frame:gl.getUniformLocation(P.pl,'u_frame'),
-        frameC:gl.getUniformLocation(P.pl,'u_frameC'),
-        texZoom:gl.getUniformLocation(P.pl,'u_texZoom'),
-        opacity:gl.getUniformLocation(P.pl,'u_opacity'),
-        tint:gl.getUniformLocation(P.pl,'u_tint'),
-        backDim:gl.getUniformLocation(P.pl,'u_backDim'),
-        gloss:gl.getUniformLocation(P.pl,'u_gloss'),
-        glossPow:gl.getUniformLocation(P.pl,'u_glossPow'),
-        rimC:gl.getUniformLocation(P.pl,'u_rimC'),
+        mvp:_glULoc(gl, P.pl,'u_mvp'),
+        model:_glULoc(gl, P.pl,'u_model'),
+        tex:_glULoc(gl, P.pl,'u_tex'),
+        smap:_glULoc(gl, P.pl,'u_shadowMap'),
+        lvp:_glULoc(gl, P.pl,'u_lightVP'),
+        cam:_glULoc(gl, P.pl,'u_camPos'),
+        light:_glULoc(gl, P.pl,'u_lightDir'),
+        fogC:_glULoc(gl, P.pl,'u_fogColor'),
+        amb:_glULoc(gl, P.pl,'u_ambient'),
+        rim:_glULoc(gl, P.pl,'u_rim'),
+        fog:_glULoc(gl, P.pl,'u_fog'),
+        keyA:_glULoc(gl, P.pl,'u_keyAlpha'),
+        keyC:_glULoc(gl, P.pl,'u_keyColor'),
+        bend:_glULoc(gl, P.pl,'u_planeBend'),
+        sstr:_glULoc(gl, P.pl,'u_shadowStr'),
+        ssoft:_glULoc(gl, P.pl,'u_shadowSoft'),
+        ssize:_glULoc(gl, P.pl,'u_shadowSize'),
+        son:_glULoc(gl, P.pl,'u_shadowOn'),
+        ar:_glULoc(gl, P.pl,'u_ar'),
+        corner:_glULoc(gl, P.pl,'u_corner'),
+        frame:_glULoc(gl, P.pl,'u_frame'),
+        frameC:_glULoc(gl, P.pl,'u_frameC'),
+        texZoom:_glULoc(gl, P.pl,'u_texZoom'),
+        opacity:_glULoc(gl, P.pl,'u_opacity'),
+        tint:_glULoc(gl, P.pl,'u_tint'),
+        backDim:_glULoc(gl, P.pl,'u_backDim'),
+        gloss:_glULoc(gl, P.pl,'u_gloss'),
+        glossPow:_glULoc(gl, P.pl,'u_glossPow'),
+        rimC:_glULoc(gl, P.pl,'u_rimC'),
       }
     };
 
@@ -795,7 +796,7 @@ void main(){
     const eye=this._camEye();
     const vp=this.m4.mul(proj, this.m4.lookAt(eye, this.cam.target, this._camUp()));
     const bgv=(this.P.bg!=null)?this.P.bg:1.0;
-    const bgc=Array.isArray(this.P.bgColor)?this.P.bgColor:[1,1,1];
+    const bgc=Array.isArray(App.bgOf(this.P.bgColor))?App.bgOf(this.P.bgColor):[1,1,1];
     const bg=[bgc[0]*bgv,bgc[1]*bgv,bgc[2]*bgv];   // BG Color × BG (明るさ)
 
     // === Shadow pass ===
@@ -951,7 +952,7 @@ Layer.PARAM_GROUPS = [
     ['Camera', ['autorot', 'dist', 'fov', 'camEl', 'camRoll', 'camAzOff']],
     ['Light', ['ambient', 'rim', 'fog', 'lightAz', 'gloss', 'glossPow', 'lightH', 'rimColor']],
     ['Shadow', ['shadowStr', 'shadowSoft', 'groundMult', 'groundBrt', 'shadowOn', 'showGround']],
-    ['Background', ['bg', 'bgColor', 'tintColor']],
+    ['Visual BG', ['bg', 'bgColor', 'tintColor']],
 ];
 
 Layer.PARAM_HELP = {

@@ -9,6 +9,8 @@
 //   iTime,iResolution → time,resolution / bgZoom・bgCamPx でズーム/パン。
 // =====================================================
 
+// @material
+
 #define GC_T (sin(time*.6)*16.+time*1e2)
 #define GC_P(z) (vec3((cos((z)*.011)*16.+cos((z) * .012)  *24.)*(uCurve / 100.0), \
                    cos((z)*.01)*4.*(uCurve / 100.0), (z)))
@@ -269,6 +271,18 @@ vec3 bg_ghost(vec2 fc){
     pt.xy -= GC_P(pt.z).xy;
     col *= (gc_bones(pt) < gc_wall(pt)) ? uBoneTint : uWallTint;
   }
+  // Material-only begin
+  if(uMat > 0.0 && uMatAmt > 0.0 && s < 0.003){
+    // Stationary tunnel coordinates; never subtract the moving camera's GC_T.
+    vec3 lp = vec3(p.xy - GC_P(p.z).xy, p.z) * 0.05;
+    vec2 slope = vec2(-sin(p.z*0.011)*16.0*0.011 - sin(p.z*0.012)*24.0*0.012,
+                      -sin(p.z*0.01)*4.0*0.01) * (uCurve / 100.0);
+    mat3 nm = transpose(mat3(vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0),
+                             vec3(-slope, 1.0))) * 0.05;
+    vec3 ln = normalize(vec3(n.xy, n.z + dot(slope, n.xy)));
+    col = vjMaterial(col, lp, n, -D, ln, nm);
+  }
+  // Material-only end
   float dens = tanh(acc * 0.012 * (uAccGain / 100.0));                    // 表面にしっかり当たった所ほど明るく
   col *= mix(0.25, 1.0, dens);                       // すり抜け/奥は暗く(自然な減衰)
   col *= exp(-d*0.003 * (uFog / 100.0) * (vec3(2.0) - uFogTint));

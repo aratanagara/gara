@@ -7,6 +7,8 @@
 //   ヘルパは sd_ で名前空間化。
 // =====================================================
 
+// @material
+
 // 多重 sin によるドメイン変形(独自の周波数/位相/swizzle)
 // @param uWarp     0..150  = 100.0 @desc うねり (ドメイン変形) の強さ (%)
 // @param uThick    40..120 = 100.0 @desc チューブの太さ (%)
@@ -203,6 +205,21 @@ vec3 bg_sinedeform(vec2 fc){
     col += mate*occ*(0.5 + 0.5*nor.y)*(uAmbientAmt / 100.0)*uAmbTint;                  // ambient(常に≥0)
     col += mate*(1.1*(uSssGlow / 100.0))*fre*fre*vec3(1.0, 0.82, 0.66)*uSssTint*occ;  // sss(暖色)
 
+    if(uMat > 0.0 && uMatAmt > 0.0){
+      vec3 e = vec3(0.001, 0.0, 0.0);
+      float sc = uScale / 100.0;
+      mat3 nm = transpose(mat3(sd_warp((pos + e.xyy) / sc) - sd_warp((pos - e.xyy) / sc),
+                               sd_warp((pos + e.yxy) / sc) - sd_warp((pos - e.yxy) / sc),
+                               sd_warp((pos + e.yyx) / sc) - sd_warp((pos - e.yyx) / sc))) / 0.002;
+      // Analytic tube gradient avoids inverting a potentially folded warp Jacobian.
+      float tFlat = 1.0 + uTubeFlat / 100.0;
+      vec2 yz = uvw.yz * vec2(1.0, tFlat);
+      vec2 grad = yz / max(length(yz), 1e-6);
+      vec2 squareGrad = abs(yz.x) >= abs(yz.y) ? vec2(sign(yz.x), 0.0) : vec2(0.0, sign(yz.y));
+      grad = mix(grad, squareGrad, uTubeSquare / 100.0) * vec2(1.0, tFlat);
+      vec3 ln = dot(grad, grad) > 1e-12 ? normalize(vec3(0.0, grad)) : vec3(0.0, 0.0, 1.0);
+      col = vjMaterial(col, uvw, nor, -rd, ln, nm);
+    }
     col = pow(col, vec3(0.30, 0.42, 0.5) * (uContrast / 100.0));              // トーンマップ
     if(uEdgeDark != 0.0) col *= 1.0 - (uEdgeDark / 100.0) * smoothstep(0.35, 1.0, fre);
   }

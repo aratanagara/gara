@@ -1,3 +1,4 @@
+var _glULoc = (typeof globalThis !== 'undefined' && globalThis._glULoc) || (globalThis._glULoc = (gl, p, n) => { if(!p) return null; let m = p._uLocMap; if(!m) m = p._uLocMap = new Map(); let l = m.get(n); if(l === undefined){ l = gl.getUniformLocation(p, n); m.set(n, l); } return l; });
 /* =====================================================================
    Pen — 漫画付けペン 3D (kind:'pen')
    3D ベジェのペンストロークを 生成→伸長→保持→フェード のライフサイクルで
@@ -132,52 +133,41 @@ void main(){
   gl_FragColor = vec4(col, alpha);
 }`,
 
-  _mkShader(gl, type, src){
-    const s = gl.createShader(type);
-    gl.shaderSource(s, src); gl.compileShader(s);
-    if(!__glReady(gl, s, false)) console.error('Pen', type===gl.VERTEX_SHADER?'VS':'FS', gl.getShaderInfoLog(s));
-    return s;
-  },
-
   init(gl){
     if(this.initialized) return true;
+    const prog = GL.penProg;
+    if(!prog) return false;
     this.gl = gl;
-    const prog = gl.createProgram();
-    gl.attachShader(prog, this._mkShader(gl, gl.VERTEX_SHADER, this.VS));
-    gl.attachShader(prog, this._mkShader(gl, gl.FRAGMENT_SHADER, this.FS));
-    gl.linkProgram(prog);
-    if(!__glReady(gl, prog, true)){ console.error('Pen link:', gl.getProgramInfoLog(prog)); return false; }
     this.prog = prog;
     this.LOC = {
       pos:       gl.getAttribLocation(prog,  'a_pos'),
       uv:        gl.getAttribLocation(prog,  'a_uv'),
       alpha:     gl.getAttribLocation(prog,  'a_alpha'),
       z:         gl.getAttribLocation(prog,  'a_z'),
-      zs:        gl.getUniformLocation(prog, 'u_zs'),
-      ink:       gl.getUniformLocation(prog, 'u_ink'),
-      seed:      gl.getUniformLocation(prog, 'u_seed'),
-      kasure:    gl.getUniformLocation(prog, 'u_kasure'),
-      style:     gl.getUniformLocation(prog, 'u_style'),
-      brot:      gl.getUniformLocation(prog, 'u_brot'),
-      bleed:     gl.getUniformLocation(prog, 'u_bleed'),
-      colorMode: gl.getUniformLocation(prog, 'u_colorMode'),
-      cosPhase:  gl.getUniformLocation(prog, 'u_cosPhase'),
-      cosA:      gl.getUniformLocation(prog, 'u_cosA'),
-      cosB:      gl.getUniformLocation(prog, 'u_cosB'),
-      cosC:      gl.getUniformLocation(prog, 'u_cosC'),
-      cosD:      gl.getUniformLocation(prog, 'u_cosD'),
-      grain:     gl.getUniformLocation(prog, 'u_grain'),
-      lumpF:     gl.getUniformLocation(prog, 'u_lumpF'),
-      soft:      gl.getUniformLocation(prog, 'u_soft'),
-      run:       gl.getUniformLocation(prog, 'u_run'),
-      shade:     gl.getUniformLocation(prog, 'u_shade'),
-      monoInk:   gl.getUniformLocation(prog, 'u_monoInk'),
-      palTint:   gl.getUniformLocation(prog, 'u_palTint'),
+      zs:        _glULoc(gl, prog, 'u_zs'),
+      ink:       _glULoc(gl, prog, 'u_ink'),
+      seed:      _glULoc(gl, prog, 'u_seed'),
+      kasure:    _glULoc(gl, prog, 'u_kasure'),
+      style:     _glULoc(gl, prog, 'u_style'),
+      brot:      _glULoc(gl, prog, 'u_brot'),
+      bleed:     _glULoc(gl, prog, 'u_bleed'),
+      colorMode: _glULoc(gl, prog, 'u_colorMode'),
+      cosPhase:  _glULoc(gl, prog, 'u_cosPhase'),
+      cosA:      _glULoc(gl, prog, 'u_cosA'),
+      cosB:      _glULoc(gl, prog, 'u_cosB'),
+      cosC:      _glULoc(gl, prog, 'u_cosC'),
+      cosD:      _glULoc(gl, prog, 'u_cosD'),
+      grain:     _glULoc(gl, prog, 'u_grain'),
+      lumpF:     _glULoc(gl, prog, 'u_lumpF'),
+      soft:      _glULoc(gl, prog, 'u_soft'),
+      run:       _glULoc(gl, prog, 'u_run'),
+      shade:     _glULoc(gl, prog, 'u_shade'),
+      monoInk:   _glULoc(gl, prog, 'u_monoInk'),
+      palTint:   _glULoc(gl, prog, 'u_palTint'),
     };
     this.vbuf = gl.createBuffer();
     this._last = performance.now();
     this.strokes = [];
-    for(let i=0;i<this.P.count;i++) this.strokes.push(this.makeRandomStroke(-this._rand(0,1.5)));
     this.initialized = true;
     return true;
   },
@@ -219,25 +209,17 @@ void main(){
   },
 
   // ── camera ──
-  _toView(p){
-    const px=p[0],py=p[1],pz=p[2], c=this.cam;
-    const ry=c.rotY + this._yawAdd, rx=c.rotX + this._pitchAdd;
-    const cy=Math.cos(ry), sy=Math.sin(ry);
-    const x1= px*cy + pz*sy;
-    const z1=-px*sy + pz*cy;
-    const cx=Math.cos(rx), sx=Math.sin(rx);
-    const y2= py*cx - z1*sx;
-    const z2= py*sx + z1*cx;
-    return [x1, y2, z2 + this._camD / c.zoom];
-  },
-  _proj(vp){
-    const vz=vp[2];
-    if(vz < 1.0) return null;
-    const d=this._fovE/vz;
-    let x=vp[0]*d, y=vp[1]*d;
-    const r=this._rollAdd;
-    if(r !== 0){ const c=Math.cos(r), s=Math.sin(r); const x2=x*c - y*s; y = x*s + y*c; x = x2; }
-    return [x/(this.W*0.5), y/(this.H*0.5), vz];
+  _projectEdge(edges, at, vertices, out){
+    const x=edges[at], y=edges[at+1], z=edges[at+2];
+    const rz=-x*this._sy + z*this._cy;
+    const vz=y*this._sx + rz*this._cx + this._eye;
+    if(vz < 1) return false;
+    const scale=this._fovE/vz;
+    const px=(x*this._cy + z*this._sy)*scale, py=(y*this._cx - rz*this._sx)*scale;
+    vertices[out] = (px*this._cr - py*this._sr)/(this.W*0.5);
+    vertices[out+1] = (px*this._sr + py*this._cr)/(this.H*0.5);
+    vertices[out+5] = vz;
+    return true;
   },
 
   makeRandomStroke(born){
@@ -347,14 +329,22 @@ void main(){
     const _bt=rand(0,Math.PI*2), _bp=Math.acos(rand(-1,1));
     const ribbonB=[Math.sin(_bp)*Math.cos(_bt), Math.sin(_bp)*Math.sin(_bt), Math.cos(_bp)];
 
-    const N=SEG*2, cum=[0];
-    for(let i=1;i<=N;i++){
-      const p = Math.min(widthAt(i/N)/Math.max(baseMax,0.01), 1.0);
-      cum.push(cum[i-1] + (0.18+0.82*p)/N);
-    }
-    const total=cum[N];
+    // 幅の積分は、線が一度でも見えるときだけ行う。同じ標本をリボンの幅にも使う。
+    const N=SEG*2;
+    let cum, widths;
     const prog2t = (prog)=>{
-      const tgt=prog*total; let lo=0, hi=N;
+      if(!cum){
+        cum=new Float64Array(N+1);
+        widths=new Float64Array(SEG+1);
+        widths[0]=widthAt(0);
+        for(let i=1;i<=N;i++){
+          const width=widthAt(i/N);
+          if(i%2===0) widths[i/2]=width;
+          const p=Math.min(width/Math.max(baseMax,0.01),1);
+          cum[i]=cum[i-1]+(0.18+0.82*p)/N;
+        }
+      }
+      const tgt=prog*cum[N]; let lo=0, hi=N;
       while(lo<hi-1){ const m=(lo+hi)>>1; cum[m]<tgt?lo=m:hi=m; }
       return (lo+(tgt-cum[lo])/(cum[hi]-cum[lo]+1e-12))/N;
     };
@@ -375,10 +365,37 @@ void main(){
     const cosPhase=rand(0,1);
     const pal = (P.color===2) ? this._currentSharedPalette() : this._pickPalette();
 
-    return { pts, segs:SEG, widthAt, prog2t, ribbonB, born, drawDur, holdDur, fadeDur, lifespan, ink, kasure, seed, style, brot, bleedVal, cosPhase, cosA:pal[0], cosB:pal[1], cosC:pal[2], cosD:pal[3] };
+    return { pts, segs:SEG, pointWidth:i=>widths[i], prog2t, ribbonB, born, drawDur, holdDur, fadeDur, lifespan, ink, kasure, seed, style, brot, bleedVal, cosPhase, cosA:pal[0], cosB:pal[1], cosC:pal[2], cosD:pal[3] };
   },
 
-  _buildBuffer(s, time){
+  _strokeEdges(s,segEnd){
+    const SEGS=s.segs, BLEED=this.BLEED;
+    const pts=s.pts, B=s.ribbonB;
+
+    // 各点で 3D の幅方向(接線に直交し、リボン面 B に沿う)を求め、両縁を 3D 空間で押し出してから投影。
+    // → リボンが edge-on のとき両縁が近づいて細く見える(平たいリボン=常時正対の円柱状にならない)。
+    if(!s.edges){ s.edges = new Float64Array((SEGS+1)*6); s.edgesReady = 0; }
+    const edges = s.edges;
+    for(let i=s.edgesReady;i<=segEnd;i++){
+      const a=pts[i>0?i-1:0], b=pts[i<SEGS?i+1:SEGS];
+      let tx=b[0]-a[0], ty=b[1]-a[1], tz=b[2]-a[2];
+      const tl=Math.hypot(tx,ty,tz)||1; tx/=tl; ty/=tl; tz/=tl;
+      const dot=B[0]*tx+B[1]*ty+B[2]*tz;
+      let wx=B[0]-tx*dot, wy=B[1]-ty*dot, wz=B[2]-tz*dot;
+      let wl=Math.hypot(wx,wy,wz);
+      if(wl<1e-4){ wx=-tz; wy=0; wz=tx; wl=Math.hypot(wx,wy,wz)||1; }   // 退化(B∥T)時: T×(0,1,0)
+      wx/=wl; wy/=wl; wz/=wl;
+      const w=s.pointWidth(i)*BLEED, c=pts[i];
+      const at=i*6;
+      edges[at]=c[0]-wx*w; edges[at+1]=c[1]-wy*w; edges[at+2]=c[2]-wz*w;
+      edges[at+3]=c[0]+wx*w; edges[at+4]=c[1]+wy*w; edges[at+5]=c[2]+wz*w;
+    }
+    s.edgesReady=Math.max(s.edgesReady, segEnd+1);
+
+    return edges;
+  },
+
+  _appendStroke(s, time, frame){
     const SEGS=s.segs, BLEED=this.BLEED;
     const age=time-s.born;
     if(age<0 || age>s.lifespan) return null;
@@ -390,45 +407,70 @@ void main(){
     const visSeg=Math.floor(tMax*SEGS);
     if(visSeg<1) return null;
     const segEnd=Math.min(visSeg, SEGS-1);
-    const pts=s.pts, B=s.ribbonB;
-
-    // 各点で 3D の幅方向(接線に直交し、リボン面 B に沿う)を求め、両縁を 3D 空間で押し出してから投影。
-    // → リボンが edge-on のとき両縁が近づいて細く見える(平たいリボン=常時正対の円柱状にならない)。
-    const Lc=[], Rc=[], av=[];
+    const pts=s.pts, edges=this._strokeEdges(s,segEnd);
+    // カメラの手前に入った点ではストリップを切る。色と深度は同じ頂点を参照する。
+    const v=this._vertices;
+    let first=frame.count;
     for(let i=0;i<=segEnd;i++){
-      const a=pts[i>0?i-1:0], b=pts[i<SEGS?i+1:SEGS];
-      let tx=b[0]-a[0], ty=b[1]-a[1], tz=b[2]-a[2];
-      const tl=Math.hypot(tx,ty,tz)||1; tx/=tl; ty/=tl; tz/=tl;
-      const dot=B[0]*tx+B[1]*ty+B[2]*tz;
-      let wx=B[0]-tx*dot, wy=B[1]-ty*dot, wz=B[2]-tz*dot;
-      let wl=Math.hypot(wx,wy,wz);
-      if(wl<1e-4){ wx=-tz; wy=0; wz=tx; wl=Math.hypot(wx,wy,wz)||1; }   // 退化(B∥T)時: T×(0,1,0)
-      wx/=wl; wy/=wl; wz/=wl;
-      const w=s.widthAt(i/SEGS)*BLEED, c=pts[i];
-      Lc.push(this._proj(this._toView([c[0]-wx*w, c[1]-wy*w, c[2]-wz*w])));
-      Rc.push(this._proj(this._toView([c[0]+wx*w, c[1]+wy*w, c[2]+wz*w])));
-      const isTip=(i===visSeg-1 && drawProg<1.0);
-      let fa=baseA;
-      if(this._fog !== 0){ const vz=this._toView(c)[2], ft=Math.max(0, Math.min(1, (vz - (this._camD-700))/1400)); fa = baseA*(1.0 - this._fog*ft); }
-      av.push(fa*(isTip?(tMax*SEGS-i):1.0));
+      const at=frame.count*this.STRIDE;
+      if(!this._projectEdge(edges,i*6,v,at) || !this._projectEdge(edges,i*6+3,v,at+6)){
+        if(frame.count-first>=4) frame.runs.push({s,first,count:frame.count-first});
+        first=frame.count;
+        continue;
+      }
+      let alpha=baseA;
+      if(this._fog !== 0){
+        const c=pts[i], vz=c[1]*this._sx + (-c[0]*this._sy+c[2]*this._cy)*this._cx + this._eye;
+        alpha *= 1-this._fog*Math.max(0,Math.min(1,(vz-(this._camD-700))/1400));
+      }
+      if(i===visSeg-1 && drawProg<1) alpha *= tMax*SEGS-i;
+      v[at+2]=v[at+8]=i/SEGS; v[at+3]=-BLEED; v[at+9]=BLEED;
+      v[at+4]=v[at+10]=alpha;
+      frame.count+=2;
     }
+    if(frame.count-first>=4) frame.runs.push({s,first,count:frame.count-first});
+  },
 
-    const data=[];
-    for(let i=0;i<segEnd;i++){
-      const l0=Lc[i], r0=Rc[i], l1=Lc[i+1], r1=Rc[i+1];
-      if(!l0||!r0||!l1||!r1) continue;
-      const tA=i/SEGS, tB=(i+1)/SEGS, a0=av[i], a1=av[i+1];
-      // 平たいリボン (2 三角形)。UV v: 左縁=-BLEED / 右縁=+BLEED (FS のブラシ/かすれ用)
-      data.push(l0[0],l0[1],tA,-BLEED,a0,l0[2],  r0[0],r0[1],tA,BLEED,a0,r0[2],  l1[0],l1[1],tB,-BLEED,a1,l1[2]);
-      data.push(r0[0],r0[1],tA,BLEED,a0,r0[2],   r1[0],r1[1],tB,BLEED,a1,r1[2],  l1[0],l1[1],tB,-BLEED,a1,l1[2]);
-    }
-    return data.length ? new Float32Array(data) : null;
+  // 次のプリセットが PEN なら、表示中の線や時計に触れずに初登場用の線を少しずつ作る。
+  prepareStrokes(settings){
+    if(!window.requestIdleCallback || this.strokes.length >= settings.count || settings.color === 2) return;
+    const key=JSON.stringify(settings);
+    if(this._prepared?.key === key) return;
+    const generator=Object.create(this);
+    generator.P=settings;
+    const batch=this._prepared={key,strokes:[]};
+    const fill=deadline=>{
+      if(this._prepared !== batch) return;
+      const end=performance.now()+2;
+      while(batch.strokes.length + this.strokes.length < settings.count && performance.now()<end && deadline.timeRemaining()>1){
+        const stroke=generator.makeRandomStroke(-generator._rand(0,1.5));
+        if(-stroke.born <= stroke.lifespan){
+          const progress=stroke.prog2t(Math.min(1,-stroke.born/stroke.drawDur));
+          generator._strokeEdges(stroke,Math.min(stroke.segs-1,Math.floor(progress*stroke.segs)));
+        }
+        batch.strokes.push(stroke);
+      }
+      if(batch.strokes.length + this.strokes.length < settings.count) requestAnimationFrame(()=>window.requestIdleCallback(fill));
+    };
+    window.requestIdleCallback(fill);
   },
 
   update(beatCount){
     const now=performance.now();
     let dt=(now-this._last)/1000; this._last=now;
     if(!(dt>0) || dt>0.1) dt=0.016;   // タブ復帰時などの巨大 dt を抑制
+    if(this._prepared){
+      const batch=this._prepared;
+      this._prepared=null;
+      if(batch.key===JSON.stringify(this.P)){
+        for(const stroke of batch.strokes){
+          if(this.strokes.length>=this.P.count) break;
+          stroke.born+=this.clock;
+          this.strokes.push(stroke);
+        }
+      }
+    }
+    while(this.strokes.length < this.P.count) this.strokes.push(this.makeRandomStroke(this.clock - this._rand(0,1.5)));
     this.clock += dt;
     if(this.P.color===2){
       this.palPhase += dt;
@@ -462,11 +504,8 @@ void main(){
     }
   },
 
-  _drawStroke(s, data){
+  _drawStroke({s, first, count}){
     const gl=this.gl, L=this.LOC;
-    if(!data) data=this._buildBuffer(s, this.clock);
-    if(!data) return null;
-    gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
     gl.uniform3fv(L.ink, s.ink);
     gl.uniform1f(L.seed, s.seed);
     gl.uniform1f(L.kasure, s.kasure);
@@ -479,8 +518,7 @@ void main(){
     gl.uniform3fv(L.cosB, s.cosB);
     gl.uniform3fv(L.cosC, s.cosC);
     gl.uniform3fv(L.cosD, s.cosD);
-    gl.drawArrays(gl.TRIANGLES, 0, data.length/this.STRIDE);
-    return data;
+    gl.drawArrays(gl.TRIANGLE_STRIP, first, count);
   },
 
   render(opts){
@@ -508,7 +546,7 @@ void main(){
       gl.clearColor(0, 0, 0, 0);
     } else {
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-      const bgc = this.P.bgColor;
+      const bgc = App.bgOf(this.P.bgColor);
       gl.clearColor(bgc[0], bgc[1], bgc[2], 1.0);   // 紙 (既定ライトグレー)
     }
     gl.clear(gl.COLOR_BUFFER_BIT);
@@ -536,15 +574,27 @@ void main(){
     gl.uniform3f(L.palTint, pt[0], pt[1], pt[2]);
     const n=Math.min(this.strokes.length, this.P.count);
     const kd = (typeof GL !== 'undefined' && GL.kindKeepsDepth) ? GL.kindKeepsDepth(fbo) : false;   // Code の 3D 深度
-    const drawn = kd ? [] : null;
-    for(let i=0;i<n;i++){ const s=this.strokes[i]; if(!s) continue; const d=this._drawStroke(s); if(drawn && d) drawn.push(s, d); }
+    const yaw=this.cam.rotY+this._yawAdd, pitch=this.cam.rotX+this._pitchAdd;
+    this._cy=Math.cos(yaw); this._sy=Math.sin(yaw);
+    this._cx=Math.cos(pitch); this._sx=Math.sin(pitch);
+    this._cr=Math.cos(this._rollAdd); this._sr=Math.sin(this._rollAdd);
+    this._eye=this._camD/this.cam.zoom;
+    let floats=0;
+    for(let i=0;i<n;i++) if(this.strokes[i]) floats+=(this.strokes[i].segs+1)*2*this.STRIDE;
+    if(!this._vertices || this._vertices.length<floats) this._vertices=new Float32Array(2**Math.ceil(Math.log2(Math.max(1,floats))));
+    const frame={count:0,runs:[]};
+    for(let i=0;i<n;i++) if(this.strokes[i]) this._appendStroke(this.strokes[i],this.clock,frame);
+    if(frame.runs.length){
+      gl.bufferData(gl.ARRAY_BUFFER,this._vertices.subarray(0,frame.count*this.STRIDE),gl.DYNAMIC_DRAW);
+      for(const run of frame.runs) this._drawStroke(run);
+    }
     if(kd){
       // 色は従来どおり描き順の重ね塗り。深度だけ別パスで一番手前を残す (かすれ・欠けは FS の discard で抜ける)
       gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.disable(gl.BLEND);
       gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.depthMask(true);
       gl.colorMask(false, false, false, false);
-      for(let i=0;i<drawn.length;i+=2) this._drawStroke(drawn[i], drawn[i+1]);
+      for(const run of frame.runs) this._drawStroke(run);
       gl.colorMask(true, true, true, true);
       gl.disable(gl.DEPTH_TEST);
       this.depthInfo = { linear:true, cam:(this._camD / this.cam.zoom) * zs, R:this.SPHERE_R * zs };

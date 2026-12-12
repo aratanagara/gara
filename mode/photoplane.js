@@ -23,7 +23,7 @@
 const PhotoPlane = {
   overscan: true,   // 3D Overscan に対応 (描画の投影を GL.osProj に通す)
   gl:null, initialized:false,
-  prog:null, vao:null, vbo:null, ibo:null, idxCount:0,
+  prog:null, vao:null, vbo:null, ibo:null, idxCount:0, idxCountFront:0, vertexCountFront:0,
   depthRBO:null, depthW:0, depthH:0,
   defaultTex:null,
   textures:[], texAspects:[],
@@ -129,9 +129,11 @@ const PhotoPlane = {
     this.gl = gl;
     const vs = `#version 300 es
 precision highp float;
+uniform float u_thick;
+uniform int uFrontVerts;
 in vec2 aPos;   // -0.5..0.5
 in vec2 aUV;    // 0..1
-uniform mat4 uMVP, uModel;
+uniform mat4 uMVP, uModel, uView;
 uniform float uHeightScale;
 uniform float uTime, uAspect, uScale, uSeed, uBendMul, uWarpAmp, uWarpFreq, uWarpYR, uFold, uTwist, uPaper;
 uniform vec2 uBend;      // 端の反り x,y
@@ -141,7 +143,7 @@ uniform vec4 uCrop;      // u0,v0,u1,v1
 uniform float uNvOn, uNvSub;   // 3D FX の Needle: 板を GL.needleCellGLSL の針の面で覆う (aPos / aUV の代わりに gl_VertexID から作る)
 uniform vec2 uNvGrid, uNvSalt;
 uniform float uNvCell;          // 画面基準の針の間隔 (板の座標。小さな板でも針の大きさを揃える)
-out vec2 vUv; out vec3 vN; out vec3 vWorld; out vec2 vL; out vec2 vQ;
+out vec2 vUv; out vec3 vN; out vec3 vWorld; out vec2 vL; out vec2 vQ; out vec3 v_vp;
 // 弧長 s の円弧と接線 (x,z,cos,sin)。曲率 0 でも連続し、小角の桁落ちを避ける
 vec4 paperArc(float s, float k){
   float a = s * k, c = cos(a), sn = sin(a);
@@ -195,10 +197,17 @@ void main(){
   vUv = mix(uCrop.xy, uCrop.zw, uvp);
   vL = uvp; vQ = qp;
   gl_Position = fx3dApply(fx3dShape(uMVP * wp, sourceUv));
+  v_vp = vec3(0.0);
+  if(u_thick > 0.5){
+    if(uFx3dOn > 0.5) v_vp = (uFx3dView * vec4(vFx3dP, 1.0)).xyz;
+    else if(uFx3dShapeOn > 0.5) v_vp = (uFx3dShapeView * vec4(vFx3dShapeP, 1.0)).xyz;
+    else v_vp = (uView * wp).xyz;
+  }
 }`;
     const fs = `#version 300 es
 precision highp float;
-in vec2 vUv; in vec3 vN; in vec3 vWorld; in vec2 vL; in vec2 vQ;
+in vec2 vUv; in vec3 vN; in vec3 vWorld; in vec2 vL; in vec2 vQ; in vec3 v_vp;
+uniform float u_thick;
 uniform sampler2D uTex;
 uniform vec3 uCam;
 uniform float uAmbient, uAspect, uRound, uFrameW, uEdgeFade, uZoom, uBlur, uFringe, uMosaic, uHue, uBright, uSpec, uShine, uRim, uFog, uFogStart;
@@ -237,9 +246,12 @@ void main(){
   if(uSpec > 0.0){ vec3 H = normalize(L+V); col += uSpec*pow(max(dot(N,H), 0.0), uShine); }
   if(uRim > 0.0) col += uRimCol*(uRim*pow(1.0 - max(dot(N,V), 0.0), 3.0));
   if(uFog > 0.0){ float f = 1.0 - exp(-uFog*max(length(uCam - vWorld) - uFogStart, 0.0)); col = mix(col, uFogCol, f); }
-  frag = vec4(fx3dFoldShade(fx3dShapeShade(col, tex * uTint)), 1.0);
+  col = fx3dFoldShade(fx3dShapeShade(col, tex * uTint));
+  if(u_thick > 0.5) col *= 0.45 + 0.55 * abs(normalize(cross(dFdx(v_vp), dFdy(v_vp))).z);
+  frag = vec4(col, 1.0);
 }`;
-    this.prog = this._link(vs.replace('precision highp float;\n', 'precision highp float;\n' + GL.reliefGLSL() + GL.fx3dShapeGLSL() + GL.fx3dHookGLSL() + GL.needleCellGLSL()), fs.replace('precision highp float;\n', 'precision highp float;\n' + GL.fx3dShapeShadeGLSL() + GL.fx3dShadeGLSL()));
+    const heightGLSL = GL.reliefGLSL().replace('vec2 fx3dHeightHC(vec2 uv){', 'vec2 fx3dHeightHC(vec2 uv){ if(u_thick > 0.5 && gl_VertexID >= uFrontVerts) return vec2(0.0);');
+    this.prog = this._link(vs.replace('uniform int uFrontVerts;\n', 'uniform int uFrontVerts;\n' + heightGLSL + GL.fx3dShapeGLSL() + GL.fx3dHookGLSL() + GL.needleCellGLSL()), fs.replace('precision highp float;\n', 'precision highp float;\n' + GL.fx3dShapeShadeGLSL() + GL.fx3dShadeGLSL()));
     if(!this.prog){ this.initialized=true; this.ok=false; return; }
     this._buildGeo(28);
     // デフォルトのプレースホルダ (画像未ロード時): グレー市松
@@ -256,7 +268,7 @@ void main(){
   _link(vs,fs){ const gl=this.gl; const v=this._compile(gl.VERTEX_SHADER,vs), f=this._compile(gl.FRAGMENT_SHADER,fs); if(!v||!f) return null;
     const p=gl.createProgram(); gl.attachShader(p,v); gl.attachShader(p,f); gl.bindAttribLocation(p,0,'aPos'); gl.bindAttribLocation(p,1,'aUV'); gl.linkProgram(p);
     if(!__glReady(gl, p, true)){ console.error('[PhotoPlane link]', gl.getProgramInfoLog(p)); return null; }
-    this.loc={}; ['uMVP','uModel','uTime','uAspect','uScale','uSeed','uBend','uBendMul','uWarpAmp','uWarpFreq','uCrop','uTex','uCam','uAmbient','uWarpYR','uFold','uTwist','uPaper','uPaperDir','uPaperCurve','uCut','uNvOn','uNvSub','uNvGrid','uNvSalt','uNvCell','uRound','uFrameW','uEdgeFade','uZoom','uBlur','uFringe','uMosaic','uHue','uBright','uSpec','uShine','uRim','uFog','uFogStart','uLight','uTint','uFrameCol','uRimCol','uFogCol'].forEach(n=>this.loc[n]=gl.getUniformLocation(p,n)); return p; },
+    this.loc={}; ['uMVP','uModel','uView','u_thick','uFrontVerts','uTime','uAspect','uScale','uSeed','uBend','uBendMul','uWarpAmp','uWarpFreq','uCrop','uTex','uCam','uAmbient','uWarpYR','uFold','uTwist','uPaper','uPaperDir','uPaperCurve','uCut','uNvOn','uNvSub','uNvGrid','uNvSalt','uNvCell','uRound','uFrameW','uEdgeFade','uZoom','uBlur','uFringe','uMosaic','uHue','uBright','uSpec','uShine','uRim','uFog','uFogStart','uLight','uTint','uFrameCol','uRimCol','uFogCol'].forEach(n=>this.loc[n]=gl.getUniformLocation(p,n)); return p; },
 
   // 細分プレーン (N×N グリッド) — bend/warp をなめらかに
   _buildGeo(N){
@@ -264,10 +276,15 @@ void main(){
     for(let j=0;j<=N;j++) for(let i=0;i<=N;i++){ const u=i/N, v=j/N; pos.push(u-0.5, v-0.5); uv.push(u, 1.0-v); }
     const w=N+1;
     for(let j=0;j<N;j++) for(let i=0;i<N;i++){ const a=j*w+i,b=a+1,c=a+w,d=c+1; idx.push(a,b,c, b,d,c); }
+    this.idxCountFront=idx.length;
+    const base=this.vertexCountFront=pos.length/2;
+    for(let k=0;k<this.idxCountFront;k+=3) idx.push(idx[k]+base,idx[k+2]+base,idx[k+1]+base);
+    const side=(a,b)=>idx.push(a,a+base,b, b,a+base,b+base);
+    for(let i=0;i<N;i++){ side(i,i+1); side(i*w+N,(i+1)*w+N); side(N*w+i+1,N*w+i); side((i+1)*w,i*w); }
     this.idxCount=idx.length;
     const inter=[]; for(let k=0;k<pos.length/2;k++){ inter.push(pos[k*2],pos[k*2+1], uv[k*2],uv[k*2+1]); }
     this.vao=gl.createVertexArray(); gl.bindVertexArray(this.vao);
-    this.vbo=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,this.vbo); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(inter),gl.STATIC_DRAW);
+    this.vbo=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,this.vbo); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(inter.concat(inter)),gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,2,gl.FLOAT,false,16,0);
     gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1,2,gl.FLOAT,false,16,8);
     this.ibo=gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,this.ibo); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(idx),gl.STATIC_DRAW);
@@ -421,16 +438,18 @@ void main(){
     gl.viewport(0,0,w,h);
     const isB = (opts.slot === 'B');
     if(opts.opaque === false) gl.clearColor(0,0,0,0);   // 3D FX の紙抜き: 背景を塗らず透過 (背景色は 3D 段の最後に敷かれる)
-    else gl.clearColor(P.bg[0],P.bg[1],P.bg[2], isB ? 0.0 : 1.0);   // Slot B は背景透過(下の Slot A が透ける)
+    else { const bg = App.bgOf(P.bg); gl.clearColor(bg[0],bg[1],bg[2], isB ? 0.0 : 1.0); }   // Slot B は背景透過(下の Slot A が透ける)
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.disable(gl.BLEND);
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
 
     gl.useProgram(this.prog); gl.bindVertexArray(this.vao);
-    GL._fx3dHeightBind(this.prog, [1 / 28, 1 / 28], !!this._fx);
+    const heightOn = GL._fx3dHeightBind(this.prog, [1 / 28, 1 / 28], !!this._fx);
     gl.uniform1f(gl.getUniformLocation(this.prog, 'uHeightScale'), fxH * 0.5);
     if(this._fx && typeof Fx3d !== 'undefined'){ Fx3d.fold(gl, this.prog, proj, fxD, view); Fx3d.noteProj(proj, fxD); }
     else { GL.fx3dShapeUniforms(this.prog, null, 0, null); GL.fx3dUniforms(this.prog, null, 0, null); }
     gl.uniformMatrix4fv(this.loc.uMVP,false,vp);
+    gl.uniformMatrix4fv(this.loc.uView,false,view);
+    gl.uniform1i(this.loc.uFrontVerts,this.vertexCountFront);
     gl.uniform1f(this.loc.uTime,t);
     gl.uniform3f(this.loc.uCam,eye[0],eye[1],eye[2]);
     gl.uniform1f(this.loc.uAmbient,this._fx ? 1+(P.ambient-1)*fxw : P.ambient);
@@ -463,7 +482,7 @@ void main(){
     gl.uniform3f(this.loc.uTint,tc[0],tc[1],tc[2]);
     gl.uniform3f(this.loc.uFrameCol,fc[0],fc[1],fc[2]);
     gl.uniform3f(this.loc.uRimCol,rc[0],rc[1],rc[2]);
-    gl.uniform3f(this.loc.uFogCol,P.bg[0],P.bg[1],P.bg[2]);
+    { const bg = App.bgOf(P.bg); gl.uniform3f(this.loc.uFogCol,bg[0],bg[1],bg[2]); }
     const aspSq=nv('aspectSq',100)/100, hueVar=nv('hueVar',0), brightVar=nv('brightVar',0);
     const clX=nv('clX',100)/100, clY=nv('clY',100)/100, clZ=nv('clZ',100)/100;
     const hollow=nv('hollow',0)/100, swirl=nv('swirl',0), floatAmp=nv('floatAmp',0);
@@ -476,6 +495,8 @@ void main(){
     gl.uniform1f(this.loc.uCut,this._fx ? 1 : 0);
     // Needle (3D FX の最後の段): 板ごとに針の面で描く。Code の PhotoPlane とプログラムを共有するので毎回明示的に切り替える
     const nvOn = !!(this._fx && typeof Fx3d!=='undefined' && Fx3d.spikeFrame);
+    const thick = heightOn && !nvOn;
+    gl.uniform1f(this.loc.u_thick, thick ? 1 : 0);
     gl.uniform1f(this.loc.uNvOn, nvOn ? 1 : 0);
     if(nvOn){ gl.uniform1f(this.loc.uNvSub, 1); Fx3d.spikeUniforms(gl, this.prog); gl.bindVertexArray(GL._emptyVAO || (GL._emptyVAO = gl.createVertexArray())); }
     const nvK = nvOn ? (Fx3d.spikeFrame.thick || 1) : 1, nvCell = fxH / 14 * nvK;   // Needle の太さ = 針の面の大きさの倍率
@@ -548,7 +569,7 @@ void main(){
         gl.uniform2f(this.loc.uNvSalt, pi*3.7+0.3, 4.9);
         gl.uniform1f(this.loc.uNvCell, nvCell / Math.max(1e-5, plScale));
         if(plScale > 1e-5) gl.drawArrays(gl.TRIANGLES, 0, GL.needleCellVerts(gx, gy, 1));
-      } else gl.drawElements(gl.TRIANGLES,this.idxCount,gl.UNSIGNED_SHORT,0);
+      } else gl.drawElements(gl.TRIANGLES,thick ? this.idxCount : this.idxCountFront,gl.UNSIGNED_SHORT,0);
     }
 
     gl.bindVertexArray(null);

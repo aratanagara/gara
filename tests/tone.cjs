@@ -111,7 +111,7 @@ for(let type=0;type<19;type++){
   const before={...App.post};
   ctx.randomType=type;
   vm.runInContext('Math.random = (()=>{ let n=0; return ()=> ++n===3 ? (randomType+0.1)/19 : 0.37; })()',ctx);
-  assert.equal(UI._randomizePostSection(section),8+TonePatterns.types[type].params.length);
+  assert.equal(UI._randomizePostSection(section),9+TonePatterns.types[type].params.length);
   assert.equal(App.post.toneType,type);
   assert.ok(App.post.tone>=0.25 && App.post.tone<=0.8);
   for(const [key,,,,,step] of TonePatterns.params){

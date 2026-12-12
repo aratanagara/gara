@@ -8,17 +8,25 @@
    - 厚み (Thick) = 表と裏の間隔 (表側だけが盛り上がり、裏は平ら)。Puff = 縁で厚み 0・中心へ向かって膨らむ枕形 (縁は刃のように鋭い。0 で一様な厚みの板)。
      法線は頂点シェーダが面の式の差分から求める (曲面がなめらかに光る)。縁の近くと側面には縁の色を塗る。
    - 流れ: 箱の中を Wind の向きへ流れ、端で巻き戻す (端では縮めて出入りを隠す)。拍ごとに回転が一段進み、音で少しふくらむ。
-   - 絵: PhotoPlane が読み込んだ images/photo/ の写真 (最大 8 枚) から破片ごとに 1 枚を選び、ランダムな位置を切り抜く。
+   - 絵: images/ のフォルダ (Photo Folder。ImageMode のフォルダ一覧、既定 images/photo) の写真 (最大 8 枚) から破片ごとに 1 枚を選び、ランダムな位置を切り抜く。
+     Photo Pick で選んだ画像だけを使う (空ならフォルダ全体から Seed で 8 枚)。
      裏面には別の所が写る。写真が無い配信では白・黒・青の反射の絵を手続きで作る。金属の写り込みとヘアライン、白い光り。
-   IF: init(gl) / update() / render({fbo,w,h,slot,beat,clock,opaque}) / P / PDefaults / SPECS */
+   IF: init(gl) / update() / render({fbo,w,h,slot,beat,clock,opaque,under}) / P / PDefaults / SPECS */
 
+// Keep the original 0..1 Metal/Gloss independent from material percentages.
+const PS_MATERIAL = Material.register('photoshards', {off:true, keys:{metal:'matMetal', gloss:'matGloss'}, midiPrefix:'photoshards~Material'});
 const PhotoShards = {
+  MATERIAL:PS_MATERIAL,
+  MATERIAL_DEFAULTS:Material.restoreDefaults(PS_MATERIAL),
+  setMat(i){ Material.apply(this.P, i, this.MATERIAL); },
   overscan: true,
   gl:null, initialized:false, ok:false,
   prog:null, vao:null, vbo:null, ibo:null, nIdx:0, msaa:null, loc:null,
   GRID_U:16, GRID_V:10, MAX_TEX:8,
+  texs:[], texAsp:[], _texKey:null, _loadKey:null,
 
   P:{
+    ...Material.initial(PS_MATERIAL),
     count:200,       // 破片の数
     size:0.5,        // 大きさ
     sizeVar:0.6,     // 大きさのばらつき
@@ -35,11 +43,15 @@ const PhotoShards = {
     speed:0.4,       // 流れる速さ
     speedVar:1,      // 速さのばらつき
     wind:25,         // 流れる向き (度)
+    windDrift:0,     // 流れる向きが次第に変わる量 (0 = 固定)
+    driftSpeed:0.5,  // 向きが変わる速さ
     tumble:0.4,      // 回転の速さ
     tumbleVar:1,     // 回転の速さのばらつき
     kick:0.5,        // 拍で回転が進む量・音でふくらむ量
     spread:0.6,      // 上下左右の広がり
     depth:0.6,       // 奥行きの広がり
+    photoFolder:'images/photo',   // 写真のフォルダ (ImageMode.folders の dir)
+    photoPick:[],    // 使う画像のファイル名 (最大 8。空 = フォルダ全体から Seed で 8 枚)
     photo:1,         // 写真の量 (0 = 手続きの絵)
     crop:0.5,        // 破片に写る写真の範囲
     metal:0.6,       // 金属の質感
@@ -72,6 +84,8 @@ const PhotoShards = {
     ['Speed',       'speed',   0, 1,    'unit', 'Flight'],
     ['Speed Var', 'speedVar', 0, 1, 'unit', 'Flight'],
     ['Wind',        'wind',    -180, 180,'deg', 'Flight'],
+    ['Wind Drift',  'windDrift', 0, 1,  'unit', 'Flight'],
+    ['Drift Speed', 'driftSpeed', 0, 1, 'unit', 'Flight'],
     ['Tumble',      'tumble',  0, 1,    'unit', 'Flight'],
     ['Tumble Var', 'tumbleVar', 0, 1, 'unit', 'Flight'],
     ['Kick',        'kick',    0, 1,    'unit', 'Flight'],
@@ -91,6 +105,7 @@ const PhotoShards = {
   ],
   COLORS:[['Background','bgColor'], ['Accent Color','accentColor'], ['Edge Color','edgeColor']],
   PARAM_HELP:{
+    ...Object.fromEntries(Object.entries(Material.HELP).map(([k,v])=>[PS_MATERIAL.keys[k] || k,v])),
     count:'破片の数',
     size:'破片の大きさ', sizeVar:'大きさのばらつき。0 で全部同じ大きさ',
     sliver:'細長い刃の破片の割合と細さ。0 で三角と四角だけ',
@@ -107,10 +122,14 @@ const PhotoShards = {
     seed:'乱数の種。値を変えると別の配置と形になる',
     speed:'破片が流れる速さ。0 で流れが止まる',
     wind:'流れる向き (度)',
+    windDrift:'流れる向きが次第に変わる量。上げるほど Wind を中心に大きくうねる (1 で ±180°)。0 で Wind に固定',
+    driftSpeed:'Wind Drift で向きが変わる速さ。0.5 でひと巡り十数秒〜50 秒ほど、1 でその 4 倍速',
     tumble:'破片の回転の速さ。0 で向きが止まる',
     kick:'拍で回転が一段進む量と、音で破片がふくらむ量',
     spread:'上下左右の広がり', depth:'奥行きの広がり',
     photo:'写真の量。0 で手続きの反射の絵だけ',
+    photoFolder:'写真のフォルダ (images/ の中。Visual タブで取り込んだ画像も選べる)',
+    photoPick:'破片に使う画像 (押して選ぶ / 外す。最大 8 枚)。未選択ならフォルダ全体から Seed で 8 枚',
     crop:'破片に写る写真の範囲。上げると広く写る',
     metal:'金属の質感。周りの写り込みとヘアラインの筋が乗る',
     gloss:'面の向きによる明暗と白い光り',
@@ -121,13 +140,10 @@ const PhotoShards = {
     zoom:'寄り',
     persp:'遠近感。0 で望遠の平らな見え方',
   },
-  PARAM_NEEDS:{ sizeVar:'size', puff:'thick', thickVar:'thick', puffVar:'puff', bendVar:'bend', twistVar:'twist', speedVar:'speed', tumbleVar:'tumble' },
-
-  _compile(type, src){
-    const gl = this.gl, s = gl.createShader(type);
-    gl.shaderSource(s, src); gl.compileShader(s);
-    if(!gl.getShaderParameter(s, gl.COMPILE_STATUS)){ console.error('PhotoShards shader:', gl.getShaderInfoLog(s)); return null; }
-    return s;
+  PARAM_NEEDS:{ sizeVar:'size', puff:'thick', thickVar:'thick', puffVar:'puff', bendVar:'bend', twistVar:'twist', speedVar:'speed', tumbleVar:'tumble', driftSpeed:'windDrift', ...Material.NEEDS },
+  paramOn(key){
+    if(key === 'metal' || key === 'gloss') return !(this.P.mat >= 0);
+    return Material.paramOn(this.P, key, this.MATERIAL);
   },
 
   VS:`#version 300 es
@@ -141,6 +157,8 @@ uniform float uTum, uSwell, uSeed, uSize, uSizeVar, uSliver, uThick, uPuff, uBen
 uniform float uThickVar, uPuffVar, uBendVar, uTwistVar, uSpeedVar, uTumVar;
 out vec3 vW;
 out vec3 vN;
+out vec3 vLP;
+flat out mat3 vMatRot;
 out float vE;
 out vec2 vL;
 out float vK;
@@ -193,6 +211,7 @@ void main(){
   float k = aUV.z;
   float zs = (k < 1.5) ? 0.5 : -0.5;
   vec3 q = surf(aUV.xy, zs);
+  vLP = vec3(vL, zs*gTh/max(sz, 0.001));   // 模様は流れ・回転・反りの前の破片に貼る
   // 法線: 面の式の差分 (三角の先端のように潰れた所は面の向き)
   vec2 ua = clamp(aUV.xy, 0.03, 0.97);
   vec3 du = surf(ua + vec2(0.03, 0.0), zs) - surf(ua - vec2(0.03, 0.0), zs);
@@ -203,6 +222,9 @@ void main(){
   vec3 ax = normalize(h5.yzw * 2.0 - 1.0 + vec3(0.001));
   float ang = h2.x * 6.2831853 + uTum * mix(0.8, 0.35 + h2.z * 0.9, uTumVar);
   float ca = cos(ang), sa = sin(ang);
+  mat3 rot = mat3(1.0)*ca + mat3(0, ax.z, -ax.y, -ax.z, 0, ax.x, ax.y, -ax.x, 0)*sa
+             + outerProduct(ax, ax)*(1.0 - ca);
+  vMatRot = uView*rot;
   q = q * ca + cross(ax, q) * sa + ax * dot(ax, q) * (1.0 - ca);
   nq = nq * ca + cross(ax, nq) * sa + ax * dot(ax, nq) * (1.0 - ca);
   // 位置: 箱の中を流れ、端で巻き戻す (端では縮める)
@@ -222,6 +244,8 @@ void main(){
 precision highp float;
 in vec3 vW;
 in vec3 vN;
+in vec3 vLP;
+flat in mat3 vMatRot;
 in float vE;
 in vec2 vL;
 in float vK;
@@ -231,7 +255,10 @@ uniform sampler2D uTex0, uTex1, uTex2, uTex3, uTex4, uTex5, uTex6, uTex7;
 uniform float uTexA[8];
 uniform int uTexN;
 uniform vec3 uCam, uAccentCol, uEdgeCol;
-uniform float uPhoto, uCrop, uMetal, uGloss, uEdge, uAccent;
+uniform float uPhoto, uCrop, uLegacyMetal, uLegacyGloss, uEdge, uAccent;
+uniform int uMaterial;
+uniform float uT;
+${Material.GLSL}
 out vec4 o;
 vec3 proc(vec2 uv, float s){
   float a = sin(uv.x * 4.0 + 2.0 * sin(uv.y * 3.0 + s * 6.2831853));
@@ -278,39 +305,92 @@ void main(){
   }
   if(wall) col = mix(col * 0.55, uEdgeCol, clamp(uEdge, 0.0, 1.0));
   else col = mix(col, uEdgeCol, clamp(uEdge, 0.0, 1.0) * 0.8 * smoothstep(0.05, 0.0, vE));
-  vec3 L = normalize(vec3(0.35, 0.55, 0.76));
-  float dif = max(dot(N, L), 0.0);
-  float mt = uMetal * (1.0 - 0.7 * flat_);
-  if(mt > 0.0){
-    vec3 rf = reflect(-V, N);
-    vec3 env = proc(rf.xy * 1.6 + vec2(vH.y, vH.z) * 4.0, vH.z * 0.6);
-    float hl = 0.5 + 0.5 * sin(vL.y * 180.0 + 3.0 * sin(vL.y * 31.0 + vH.w * 9.0));
-    env *= 0.86 + 0.28 * (wall ? 0.5 : hl);
-    col = mix(col, col * (0.5 + 0.8 * env) + env * 0.14, mt);
+  if(uMaterial == 1){
+    vec3 nL = transpose(vMatRot)*N;
+    col = mat_shade(N, V, vLP, length(fwidth(vLP)), nL, vMatRot, col*uTint,
+                    0.0, 1.0, 1.0, 1.0, 0.0);
+    col = mat_grain(col, gl_FragCoord.xy, uT);
+  } else {
+    vec3 L = normalize(vec3(0.35, 0.55, 0.76));
+    float dif = max(dot(N, L), 0.0);
+    float mt = uLegacyMetal * (1.0 - 0.7 * flat_);
+    if(mt > 0.0){
+      vec3 rf = reflect(-V, N);
+      vec3 env = proc(rf.xy * 1.6 + vec2(vH.y, vH.z) * 4.0, vH.z * 0.6);
+      float hl = 0.5 + 0.5 * sin(vL.y * 180.0 + 3.0 * sin(vL.y * 31.0 + vH.w * 9.0));
+      env *= 0.86 + 0.28 * (wall ? 0.5 : hl);
+      col = mix(col, col * (0.5 + 0.8 * env) + env * 0.14, mt);
+    }
+    col *= mix(1.0, 0.45 + 0.75 * dif, uLegacyGloss * (1.0 - 0.5 * flat_));
+    col += uLegacyGloss * pow(max(dot(N, normalize(L + V)), 0.0), 40.0) * 0.9 * (1.0 - 0.6 * flat_);
   }
-  col *= mix(1.0, 0.45 + 0.75 * dif, uGloss * (1.0 - 0.5 * flat_));
-  col += uGloss * pow(max(dot(N, normalize(L + V)), 0.0), 40.0) * 0.9 * (1.0 - 0.6 * flat_);
-  o = vec4(clamp(col, 0.0, 1.0), 1.0);
+  // MSAA supplies geometric coverage; only the surface opacity comes from Material.
+  o = vec4(clamp(col, 0.0, 1.0), uMaterial == 1 ? uOpacity : 1.0);
 }`,
 
   init(gl){
+    const p = GL.photoShardsProg;
+    if(!p) return;
     this.gl = gl;
     this.initialized = true;
-    const v = this._compile(gl.VERTEX_SHADER, this.VS), f = this._compile(gl.FRAGMENT_SHADER, this.FS);
-    if(!v || !f) return;
-    const p = gl.createProgram();
-    gl.attachShader(p, v); gl.attachShader(p, f); gl.linkProgram(p);
-    if(!gl.getProgramParameter(p, gl.LINK_STATUS)){ console.error('PhotoShards link:', gl.getProgramInfoLog(p)); return; }
     this.prog = p;
     this.loc = {};
-    for(const n of ['uVP','uView','uBox','uFlow','uTum','uSwell','uSeed','uSize','uSizeVar','uSliver','uThick','uPuff','uBend','uTwist','uThickVar','uPuffVar','uBendVar','uTwistVar','uSpeedVar','uTumVar',
-                    'uTexA[0]','uTexN','uCam','uAccentCol','uEdgeCol','uPhoto','uCrop','uMetal','uGloss','uEdge','uAccent']) this.loc[n] = gl.getUniformLocation(p, n);
+    const nU = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+    for(let i=0;i<nU;i++){ const a = gl.getActiveUniform(p,i); this.loc[a.name] = gl.getUniformLocation(p,a.name); }
     gl.useProgram(p);
     for(let i = 0; i < this.MAX_TEX; i++) gl.uniform1i(gl.getUniformLocation(p, 'uTex' + i), i);
     this._buildGeo();
     this.ok = true;
-    // 写真は PhotoPlane が読み込んだものを共有する (images/photo/)
-    if(typeof PhotoPlane !== 'undefined' && !PhotoPlane.initialized) PhotoPlane.init(gl);
+    if(typeof ImageMode !== 'undefined' && !(ImageMode.folders || []).length && ImageMode.loadFolderIndex) ImageMode.loadFolderIndex();
+  },
+
+  // 写真のフォルダ (ImageMode のフォルダ一覧) から使う画像の URL (最大 8)
+  folder(){
+    const dir = this.P.photoFolder;
+    return (dir && typeof ImageMode !== 'undefined') ? (ImageMode.folders || []).find(f=>f && f.dir === dir) || null : null;
+  },
+  imageUrl(f, name){
+    const i = (f.images || []).indexOf(name);
+    return f._urls ? (f._urls[i] || '') : ImageMode.imageURL(f, name);
+  },
+  _photoUrls(){
+    const f = this.folder(); if(!f) return [];
+    const names = f.images || [];
+    const pick = (Array.isArray(this.P.photoPick) ? this.P.photoPick : []).filter(n=>names.includes(n)).slice(0, this.MAX_TEX);
+    let use = pick;
+    if(!use.length && names.length){
+      const off = Math.round(this.P.seed || 0) % names.length;
+      use = [];
+      for(let i = 0; i < Math.min(this.MAX_TEX, names.length); i++) use.push(names[(off + i) % names.length]);
+    }
+    return use.map(n=>this.imageUrl(f, n)).filter(Boolean);
+  },
+  // 使う画像が替わったら読み直す (読み終わるまで前の写真のまま)
+  _syncPhotos(){
+    const urls = this._photoUrls(), key = urls.join('|');
+    if(key === this._texKey || key === this._loadKey) return;
+    this._loadKey = key;
+    const gl = this.gl;
+    Promise.all(urls.map(url=>new Promise(res=>{
+      const img = new Image(); img.crossOrigin = 'anonymous';
+      img.onload = ()=>res(img); img.onerror = ()=>res(null); img.src = url;
+    }))).then(imgs=>{
+      if(this._loadKey !== key) return;
+      if(Object.prototype.hasOwnProperty.call(this, 'texs')) this.texs.forEach(t=>gl.deleteTexture(t));   // 分身 (Object.create) は本体の写真を消さない
+      this.texs = []; this.texAsp = [];
+      for(const img of imgs){
+        if(!img) continue;
+        const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.bindTexture(gl.TEXTURE_2D, null);
+        this.texs.push(t); this.texAsp.push(img.naturalWidth/Math.max(1, img.naturalHeight));
+      }
+      this._texKey = key; this._loadKey = null;
+    });
   },
 
   // 表・裏の格子と、4 辺の側面
@@ -402,13 +482,22 @@ void main(){
     const ax = dz(P.tiltX)*D2R, ay = dz(P.tiltY)*D2R + clock*dz(P.camSpin)*0.5;
     const cx = Math.cos(ax), sx = Math.sin(ax), cy = Math.cos(ay), sy = Math.sin(ay);
     const R = new Float32Array([cy, sx*sy, -cx*sy,  0, cx, sx,  sy, -sx*cy, cx*cy]);   // Rx(ax)*Ry(ay) (列優先)
-    const wa = P.wind*D2R, fl = clock*u01(P.speed)*0.25;
+    // 流れ: 向き × 速さを時間で積んだ位相 (向き・速さが変わっても位置は飛ばない)。
+    // Wind Drift = 向きを Wind を中心にゆっくりうねらせる
+    const dt = (this._flowClock == null) ? 0 : Math.max(-0.25, Math.min(0.25, clock - this._flowClock));
+    this._flowClock = clock;
+    // うねりの位相も時間で積む (Drift Speed を変えても向きが飛ばない)。0.5 = 0.35、0〜1 で 1/4〜4 倍
+    const t = this._driftT = (this._driftT || 0) + dt*0.35*Math.pow(4, 2*u01(P.driftSpeed) - 1);
+    const wn = (Math.sin(t*0.37) + 0.6*Math.sin(t*0.61 + 1.3) + 0.3*Math.sin(t*1.03 + 2.1))/1.9;
+    const wa = (P.wind + 180*u01(P.windDrift)*wn)*D2R;
+    const fv = dt*u01(P.speed)*0.25, fx = (this._flowX || 0) + Math.cos(wa)*fv/Math.max(aspect, 0.1), fy = (this._flowY || 0) + Math.sin(wa)*fv;
+    this._flowX = fx; this._flowY = fy;
 
     gl.useProgram(this.prog);
     gl.uniformMatrix4fv(L.uVP, false, (typeof GL !== 'undefined' && GL.osProj) ? GL.osProj(VP) : VP);
     gl.uniformMatrix3fv(L.uView, false, R);
     gl.uniform3f(L.uBox, sp*aspect, sp, boxZ);
-    gl.uniform2f(L.uFlow, Math.cos(wa)*fl/Math.max(aspect, 0.1), Math.sin(wa)*fl);
+    gl.uniform2f(L.uFlow, this._flowX, this._flowY);
     gl.uniform1f(L.uTum, tum);
     gl.uniform1f(L.uSwell, 1 + 0.2*kick*react);
     gl.uniform1f(L.uSeed, Math.round(P.seed || 0)*7.31);
@@ -430,27 +519,30 @@ void main(){
     gl.uniform3fv(L.uEdgeCol, col('edgeColor'));
     gl.uniform1f(L.uPhoto, u01(P.photo));
     gl.uniform1f(L.uCrop, 0.1 + 1.2*u01(P.crop));
-    gl.uniform1f(L.uMetal, u01(P.metal));
-    gl.uniform1f(L.uGloss, u01(P.gloss));
+    gl.uniform1f(L.uLegacyMetal, u01(P.metal));
+    gl.uniform1f(L.uLegacyGloss, u01(P.gloss));
     gl.uniform1f(L.uEdge, u01(P.edge));
     gl.uniform1f(L.uAccent, u01(P.accent)*0.5);
-    // 写真: PhotoPlane が読み込んだものから最大 8 枚 (Seed で選ぶ所をずらす)
-    const texs = (typeof PhotoPlane !== 'undefined' && PhotoPlane.textures) ? PhotoPlane.textures : [];
-    const nT = Math.min(this.MAX_TEX, texs.length), asp = new Float32Array(8).fill(1);
-    const off = texs.length ? Math.round(P.seed || 0) % texs.length : 0;
+    // 写真: Photo Folder / Photo Pick の最大 8 枚
+    this._syncPhotos();
+    const texs = this.texs, nT = Math.min(this.MAX_TEX, texs.length), asp = new Float32Array(8).fill(1);
     for(let i = 0; i < this.MAX_TEX; i++){
       gl.activeTexture(gl.TEXTURE0 + i);
-      if(i < nT){ const j = (off + i) % texs.length; gl.bindTexture(gl.TEXTURE_2D, texs[j]); asp[i] = PhotoPlane.texAspects[j] || 1; }
-      else gl.bindTexture(gl.TEXTURE_2D, nT ? texs[off % texs.length] : null);
+      if(i < nT){ gl.bindTexture(gl.TEXTURE_2D, texs[i]); asp[i] = this.texAsp[i] || 1; }
+      else gl.bindTexture(gl.TEXTURE_2D, nT ? texs[0] : null);
     }
     gl.uniform1fv(L['uTexA[0]'], asp);
     gl.uniform1i(L.uTexN, nT);
+    gl.uniform1i(L.uMaterial, P.mat >= 0 ? 1 : 0);
+    gl.uniform1f(L.uT, clock);
+    Material.bind(gl, L, P, {keys:this.MATERIAL.keys, under:opts.under, underUnit:8, w, h, dz});
 
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
     gl.bindVertexArray(this.vao);
     gl.drawElementsInstanced(gl.TRIANGLES, this.nIdx, gl.UNSIGNED_SHORT, 0, Math.max(1, Math.min(400, Math.round(P.count))));
     gl.bindVertexArray(null);
     gl.disable(gl.DEPTH_TEST);
+    gl.activeTexture(gl.TEXTURE0 + 8); gl.bindTexture(gl.TEXTURE_2D, null);
     for(let i = this.MAX_TEX - 1; i >= 0; i--){ gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, null); }
     const kd = (typeof GL !== 'undefined' && GL.kindKeepsDepth) ? GL.kindKeepsDepth(opts.fbo) : false;
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, M.fbo);
@@ -464,6 +556,8 @@ PhotoShards.PDefaults = JSON.parse(JSON.stringify(PhotoShards.P));
 PhotoShards.PARAM_GROUPS = (()=>{
   const g = [];
   for(const s of PhotoShards.SPECS){ let e = g.find(x=>x[0] === s[5]); if(!e) g.push(e = [s[5], []]); e[1].push(s[1]); }
+  g.push(['Material', Material.keys(PhotoShards.MATERIAL)]);
   g.push(['Color', PhotoShards.COLORS.map(c=>c[1])]);
+  g.unshift(['Photos', ['photoFolder', 'photoPick']]);
   return g;
 })();

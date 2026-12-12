@@ -60,7 +60,9 @@ const CrashGuard = {
     const f = GL.frame;
     if(f !== this._lastFrame){ this._lastFrame = f; this._lastFrameT = now; }
     else if(now - this._lastFrameT > 5000){ this.recover('stall'); return; }
-    // 正常な状態の控え: 4 秒変わらず、エラーなし
+    // 正常な状態の控え: 4 秒変わらず、エラーなし。すでに控えがある間は 3 秒ごとに間引いて JSON.stringify 負荷を抑える
+    if(this._good && now - (this._lastSnapAt || 0) < 3000) return;
+    this._lastSnapAt = now;
     let snap = null;
     try{ snap = App._undoSnap(); }catch(_){}
     if(!snap) return;

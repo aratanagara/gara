@@ -7,6 +7,7 @@
 //   iTime,iResolution → time,resolution / bgZoom・bgCamPx でズーム/パン対応。
 //   ヘルパは rn_ で名前空間化。
 // =====================================================
+// @material
 #define RN_PI 3.1415926
 vec2 rn_hash(vec2 p){
   p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
@@ -125,6 +126,12 @@ vec3 bg_rain(vec2 fc){
   float spec = pow(clamp(dot(reflect(-L, n), vec3(0.0, 0.0, 1.0)), 0.0, 1.0), 24.0 * (uSpecSharp / 100.0));
   vec3 g = 0.08 * uGlassTint * rnK + 0.55*h*(uBodyAmt / 100.0) * uDropTint + 0.40*diff*h*(uDiffAmt / 100.0) + spec*0.9*(uSpecAmt / 100.0) * uSpecTint;
   if(uRimLight != 0.0) g += pow(1.0 - clamp(n.z, 0.0, 1.0), 3.0) * uRimLight / 100.0 * 0.6 * uRimTint;
+  // Material-only begin
+  if(uMat > 0.0 && uMatAmt > 0.0 && rnK > 0.0001){
+    // v and the existing bump normal share the rain field's local frame.
+    g = vjMaterial(g / rnK, vec3(v, h), n, vec3(0.0, 0.0, 1.0), rnCov) * rnK;
+  }
+  // Material-only end
   if(uGrain != 0.0) g += (rn_hash(fc).x - 0.5) * uGrain / 100.0 * 0.15 * rnK;
   return clamp(g, 0.0, 1.0);
 }

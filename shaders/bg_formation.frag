@@ -7,6 +7,8 @@
 //   ヘルパは fm_ で名前空間化。
 // =====================================================
 
+// @material
+
 vec3 fm_opRepeat(vec3 p, vec3 spacing){ return mod(p, spacing) - 0.5*spacing; }
 
 vec3 fm_rZ(vec3 p, float a){
@@ -167,6 +169,28 @@ vec3 bg_formation(vec2 fc){
   vjDepth = exp(-length(position - cameraPosition) * 0.2);   // 深度 (近いほど 1。距離フォグ 4〜 に合わせる)。折り系・3D FX が紙をこれで持ち上げる
   float fogDistance = max(0.0, length(position - cameraPosition) - 4.0);
   vec3 litColor = fm_lightSurface(position, fm_gradient(position, marchResult.w), -rayDirection);
+  // Material-only begin
+  if(uMat > 0.0 && uMatAmt > 0.0){
+    float wave = 2.0 * (uWaveFreq / 100.0);
+    float warp = 0.1 * (uWarp / 100.0);
+    float angle = cos(time*1.2)*0.15*(uMotion / 100.0) + radians(uAngle);
+    float size = uSize / 100.0;
+    vec3 warped = position + sin(position.x * wave + time*2.3) * warp;
+    vec3 spacing = 2.0 * (uSpacing / 100.0) * vec3(1.0, uRowGap / 100.0, uDepthGap / 100.0);
+    vec3 lp = fm_rZ(fm_opRepeat(warped, spacing), angle) / size;
+    // Hold the repeat cell fixed when differentiating the local transform.
+    float slope = cos(position.x * wave + time*2.3) * wave * warp;
+    mat3 nm = transpose(mat3(fm_rZ(vec3(1.0 + slope, slope, slope), angle),
+                             fm_rZ(vec3(0.0, 1.0, 0.0), angle),
+                             vec3(0.0, 0.0, 1.0))) / size;
+    // A local SDF gradient avoids inverting a possibly folded warp.
+    vec3 e = vec3(0.001, 0.0, 0.0);
+    vec3 ln = normalize(vec3(fm_planeDistance(lp + e.xyy) - fm_planeDistance(lp - e.xyy),
+                             fm_planeDistance(lp + e.yxy) - fm_planeDistance(lp - e.yxy),
+                             fm_planeDistance(lp + e.yyx) - fm_planeDistance(lp - e.yyx)));
+    litColor = vjMaterial(litColor, lp, fm_gradient(position, marchResult.w), -rayDirection, ln, nm);
+  }
+  // Material-only end
   if(uFogDensity > 100.0){ litColor *= exp(-fogDistance * 0.1 * (uFogDensity - 100.0) / 100.0); }
   bgAlpha = exp(-fogDistance*0.1 * (uFogDensity / 100.0));                  // 機体=不透明 / 遠方フォグは透明へフェード
   if(uVignette != 0.0){ litColor *= 1.0 - clamp(uVignette / 100.0, 0.0, 1.5) * smoothstep(0.7, 2.0, length(uv)); }

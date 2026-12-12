@@ -6,6 +6,7 @@
 //   iTime,iResolution → time,resolution / bgZoom・bgCamPx でズーム/パン。
 //   ヘルパは bp_ で名前空間化(求解は METHOD 2=最小二乗のみ採用)。
 // =====================================================
+// @material
 
 vec3 bp_barycentric(vec3 p0, vec3 p1, vec3 p2, vec3 p3, vec2 uv){
   float u1 = 1.0 - uv.x, v1 = 1.0 - uv.y;
@@ -182,6 +183,48 @@ vec2 bp_rot(vec2 p, float an){
   return mat2(cos(an), sin(an), -sin(an), cos(an)) * p;
 }
 
+// Material-only: map the nearest deformed patch back to the original cube face.
+// Its tangent basis carries pattern gradients through vertex motion and rotation.
+vec3 bp_materialVertex(int i){
+  return vec3((ivec3(i) >> ivec3(0,1,2)) & 1) * 2.0 - 1.0;
+}
+void bp_materialFrame(vec3 p, out vec3 lp, out mat3 nm){
+  const ivec4 faces[6] = ivec4[6](ivec4(0,2,3,1), ivec4(7,6,4,5),
+    ivec4(0,1,5,4), ivec4(2,6,7,3), ivec4(0,4,6,2), ivec4(1,3,7,5));
+  float best = 1e20;
+  ivec4 face = faces[0];
+  vec2 uv = vec2(0.5);
+  for(int i=0; i<6; i++){
+    ivec4 f = faces[i];
+    vec3 duv = bp_sdBilinearPatch(p, bp_verts[f.x], bp_verts[f.y], bp_verts[f.z], bp_verts[f.w]);
+    if(duv.x < best){ best = duv.x; face = f; uv = duv.yz; }
+  }
+  vec3 a = bp_verts[face.x], b = bp_verts[face.y], c = bp_verts[face.z], d = bp_verts[face.w];
+  vec3 la = bp_materialVertex(face.x), lb = bp_materialVertex(face.y);
+  vec3 lc = bp_materialVertex(face.z), ld = bp_materialVertex(face.w);
+  vec3 tu = mix(b-a, c-d, uv.y), tv = mix(d-a, c-b, uv.x);
+  vec3 lu = lb-la, lv = ld-la;
+  vec3 wn = cross(tu, tv);
+  if(dot(wn, wn) > 1e-10){
+    mat3 w2l = mat3(lu, lv, normalize(cross(lu, lv))) *
+      inverse(mat3(tu, tv, normalize(wn) * (uScale / 100.0)));
+    lp = bp_barycentric(la, lb, lc, ld, uv) + w2l*(p - bp_barycentric(a, b, c, d, uv));
+    nm = transpose(w2l);
+  } else {
+    // A collapsed face has no tangent frame; retain the cube's rigid object frame.
+    float spin = 4.0 + radians(uAngle) + time*1.0*6.2831/15.0;
+    mat3 w2l = mat3(1.0);
+    for(int i=0; i<3; i++){
+      vec3 axis = w2l[i];
+      axis.yz = bp_rot(axis.yz, -radians(uTilt));
+      axis.xz = bp_rot(axis.xz, -spin);
+      w2l[i] = axis / (uScale / 100.0) / (vec3(uBoxW, uBoxH, uBoxD) / 100.0);
+    }
+    lp = w2l*p;
+    nm = transpose(w2l);
+  }
+}
+
 // クロームが映す疑似環境(銀)
 vec3 bp_env(vec3 d){
   float up = d.y*0.5 + 0.5;
@@ -246,6 +289,11 @@ vec3 bg_patchsdf(vec2 fc){
     col = mix(env*0.55*(uFaceRefl / 100.0), env, fres) + spe*uSpecColor*1.6;
     if(uTopColor != vec3(1.0)) col *= mix(vec3(1.0), uTopColor, smoothstep(0.1, 0.9, nor.y));
     if(uBottomColor != vec3(1.0)) col *= mix(vec3(1.0), uBottomColor, smoothstep(0.1, 0.9, -nor.y));
+    if(uMat > 0.0 && uMatAmt > 0.0){
+      vec3 lp; mat3 nm;
+      bp_materialFrame(pos, lp, nm);
+      col = vjMaterial(col, lp, nor, -rd, normalize(inverse(nm)*nor), nm);
+    }
     if(uEdgeLine != 0.0 || uEdgeGlow != 0.0){
       float eg = min(min(uvt.x, 1.0 - uvt.x), min(uvt.y, 1.0 - uvt.y));
       float el = 1.0 - smoothstep(0.0, 0.04, eg);

@@ -19,6 +19,7 @@
 //   参照したのは Studio Brasch の作品のガラスの質感。形と配置は乱数から手続き生成していて、トレースではない。
 //   bgZoom / bgCamPx でズームとパン (Slot A の絵は画面の位置のまま読む)。
 // =====================================================
+// @material
 
 // @param uSpeed    0..300  = 100.0 @desc 輪郭のゆらぎ・セルの漂いの速さ (%)。0 で止まる
 // @param uCells    0..100  = 100.0 @desc 分割のレイヤー: 現れるセルの割合 (%)。0 でレイヤーごと消える
@@ -145,6 +146,11 @@ float gfRim;   // 縁の光の和
 float gfInner; // 縁から中への深さの和
 vec2  gfLens;  // 面ごとの弱いレンズのずれの和
 float gfSh;    // 影までの距離 (最小)
+// Material-only begin
+vec2 gfMatPos;
+float gfMatPri;
+mat3 gfMatFrame;
+// Material-only end
 
 // 共通の周期: 0〜40% でまだらに結晶して広がり、40〜80% はそのまま、80〜100% でまだらに溶けて消える。
 // lifeK = 周期の長さの倍率。戻り値 = (結晶の進み mat, 周期の番号 n)
@@ -166,6 +172,15 @@ float gf_island(vec2 q, float sd, float mat, float sizeK){
 // pri = 表面の筋と粒を描く優先度 (重ねるレイヤーの面はセルより上)
 void gf_add(float d, float dc, vec2 q, float sd, float sizeK, float px, float T, bool pane, float pri){
   float ins = smoothstep(0.0, 1.5 * px, -dc);
+  // Material-only begin
+  if(uMat > 0.0 && uMatAmt > 0.0 && pri > gfMatPri && ins > 0.002){
+    // Track the foremost pane/cell, in its own translated and rotated frame.
+    gfMatPos = q / sizeK;
+    gfMatPri = pri;
+    mat2 rot = gf_rot((gf_h1(sd + 5.0) - 0.5) * 0.4) / sizeK;
+    gfMatFrame = mat3(vec3(rot[0], 0.0), vec3(rot[1], 0.0), vec3(0.0, 0.0, 1.0));
+  }
+  // Material-only end
   float w0 = 0.0018 * sizeK * (uRimWidth / 100.0);
   float rim = exp(-pow((-d - (pane ? w0 : 0.0)) / w0, 2.0));
   float inner = smoothstep(0.0, 0.05 * sizeK, -d);
@@ -324,6 +339,13 @@ vec3 bg_glass_frost(vec2 fc){
   int R = int(min(1.0, 1.0 + uSeed * 0.0));   // 近傍の幅 (セルは -R..R の 3×3、面は 0..R の 2×2)。上限は uniform 依存 (ANGLE の強制展開よけ)
 
   gfH = 0.0; gfTG = vec2(0.0); gfTP = -1.0; gfCov = 0.0; gfCovP = 0.0; gfLay = 0.0; gfRim = 0.0; gfInner = 0.0; gfLens = vec2(0.0); gfSh = 1e5;
+  // Material-only begin
+  if(uMat > 0.0 && uMatAmt > 0.0){
+    gfMatPos = p;
+    gfMatPri = -1.0;
+    gfMatFrame = mat3(1.0);
+  }
+  // Material-only end
   // ── 分割のレイヤー (下) ──
   gf_cells(p, T, clk, isFr, seed, px, R);
   // ── 重ねるレイヤー (上): 大きさを 3 段にしてジャンプ率を高くする (マスの幅でおよそ 1 : 3 : 11)。
@@ -347,6 +369,16 @@ vec3 bg_glass_frost(vec2 fc){
   vec2 dh = vec2(dFdx(gfH), dFdy(gfH));
   vec2 dt = gfTG;                                         // 筋と粒の傾き (画素あたり)
   vec3 nrm = normalize(vec3(-(dh + dt) * 1.6 * (uBevel / 100.0), 1.0));
+  // Material-only begin
+  if(uMat > 0.0 && uMatAmt > 0.0){
+    // Uniform branch, outside the coverage test: include the cell domain warp.
+    vec2 dx = dFdx(gfMatPos) / px, dy = dFdy(gfMatPos) / px;
+    float edge = abs(dFdx(gfMatPri)) + abs(dFdy(gfMatPri));
+    mat3 nm = mat3(vec3(dx.x, dy.x, 0.0), vec3(dx.y, dy.y, 0.0), vec3(0.0, 0.0, 1.0));
+    // Local coordinates jump between panes; use their rigid frame at a seam.
+    if(edge < 0.000001 && abs(determinant(nm)) > 0.000001) gfMatFrame = nm;
+  }
+  // Material-only end
   float inside = gfCov;
   float rim = min(gfRim, 1.5);
   float inner = min(gfInner, 1.0);
@@ -390,6 +422,12 @@ vec3 bg_glass_frost(vec2 fc){
     float tl = -dot(dt, tld) * 5.0 * (uTexLight / 100.0);
     g *= 1.0 + clamp(tl, -0.30, 0.0);
     g += vec3(0.98, 0.97, 1.0) * pow(clamp(tl, 0.0, 1.0), 1.5) * 0.45;
+    // Material-only begin
+    if(uMat > 0.0 && uMatAmt > 0.0){
+      g = vjMaterial(g, vec3(gfMatPos, 0.0), nrm, vec3(0.0, 0.0, 1.0),
+                     normalize(inverse(gfMatFrame) * nrm), gfMatFrame, inside);
+    }
+    // Material-only end
     g *= 1.0 - sh;                                        // 面の影はセルの上にも落ちる
     col = clamp(g * uGlassColor, 0.0, 1.0) * inside;
     cov = inside + sh * (1.0 - inside);

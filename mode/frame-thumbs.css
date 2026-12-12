@@ -1,0 +1,34 @@
+/* FX Frame: Visual/Preset のタイル + FX の種類ボタン。ピンの写しにも同じレイアウトを使う。 */
+#side .frame-choice-row{display:grid;grid-template-columns:var(--label-w) minmax(0,1fr) auto;align-items:center}
+#side .frame-choice-row > #pxFrameGroup{margin-right:0}   /* ラベルの幅と右端をほかの行 (上の色のバー) に揃える */
+#side .frame-choice-row > label{width:auto}
+#side .frame-choice-row > select{grid-column:2;grid-row:1}
+#side #pxFrame{margin-right:0}
+#side .frame-choice-row > .midi{grid-column:3;grid-row:1}
+#side .frame-choice-row > [hidden]{display:none}
+.frame-tiles.toggle-btns{display:grid;grid-template-columns:repeat(var(--thumb-cols),1fr);grid-column:1/-1;grid-row:2;gap:6px;max-height:360px;overflow-y:auto;padding:2px;align-items:start}
+/* 大きさ・形・名前の位置はシェーダのタイル (.thumb-tile、4:3、名前は左下に重ねる) と同じ */
+#side .frame-tiles.toggle-btns > .thumb-tile[hidden]{display:none}
+#side .frame-tiles.toggle-btns > .thumb-tile{width:100%;height:auto;aspect-ratio:4/3;min-width:0;margin:0;padding:0;background:#000;color:#fff}
+.frame-tiles > .thumb-tile img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.frame-tiles > .thumb-tile .label{text-align:left}
+/* None はタイルの 3 列をまたぐ 1 行の帯 */
+#side .frame-tiles.toggle-btns > #pxFrameNone{grid-column:1/-1;height:28px;aspect-ratio:auto}
+#side .frame-tiles > #pxFrameNone .label{left:0;right:0;bottom:auto;top:50%;transform:translateY(-50%);max-width:none;text-align:center}
+.frame-tiles.toggle-btns > .thumb-tile[aria-pressed="true"]{background:#000;border-color:var(--acc);color:#fff}
+.frame-tiles > .thumb-tile:focus-visible{outline:2px solid var(--acc);outline-offset:-4px}
+.frame-param-editor[hidden]{display:none}
+#pxFrameParams{margin-top:8px;border-top:1px solid var(--line2)}
+.frame-param-editor > .frame-param-block{margin-left:0;margin-right:0}
+/* Reset All: ほかのジャンプのボタンと同じ形で、色だけ反転 (地 = 文字色、字 = 地の色) */
+#btnPostReset{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+#btnPostReset:hover{background:var(--fg);color:var(--bg)}
+/* マウスのある画面: ジャンプのボタンと Reset All を 1 つの流れで折り返し、Reset All は最後。各行は幅 100% まで伸ばす */
+@media (hover:hover){
+  .fxjump{flex-wrap:wrap;gap:4px}
+  .fxjump-chips{display:contents}
+  .fxjump .fxjump-chips button, .fxjump #btnPostReset{flex:1 0 auto}
+}
+/* 一番上に出した Plate・Color の行: 色のバーを MIDI の手前まで伸ばす。Plate (紙の色) は色のバーと Default を半々に */
+#side #pxFrameTop .row > .colorbar{margin-right:0}
+#side #pxFrameTop .row > .colorbar + .toggle-btns{flex:1 1 0;min-width:0}

@@ -9,7 +9,6 @@
 //   - /__media : ローカル素材の取り込み。画像 → images/drop/ 、動画 → movies/ へ実ファイルとして
 //     保存し、manifest を再生成する (mediaRoot 設定時はそちらへ保存 = 再ビルドでも消えない)。
 //   - /__localfont/<id>.otf : 端末の書体を縦に伸ばして配る (desktop/fontstretch.js。FFCairo)
-//   - /__claude : Console パネルの依頼を Claude Code に渡す (desktop/claude.js。opts.claude = アプリ版だけ)
 //   file:// だと fetch(manifest.json 等) が失敗するため、ローカルでも必ず HTTP で配信する。
 'use strict';
 const http = require('http');
@@ -17,7 +16,12 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const { stretchedFont } = require('./fontstretch');
-const claude = require('./claude');
+
+const CACHEABLE_EXT = new Set(['.html', '.js', '.css', '.json', '.svg', '.frag', '.glsl', '.txt']);
+const _fileMemCache = new Map();     // key: file + ':' + mtimeMs + ':' + size -> Buffer (max 160 entries, <= 4MB each)
+const _jsonWriteCache = new Map();   // file -> last written JSON string
+const _regenLastAt = new Map();      // urlPath -> last regen timestamp (ms)
+const REGEN_TTL_MS = 1500;
 
 const MIME = {
   '.html':'text/html; charset=utf-8', '.js':'text/javascript; charset=utf-8',
@@ -52,7 +56,16 @@ function existsEither(rel, primaryBase, fallbackBase){
   return !!(fallbackBase && fs.existsSync(path.join(fallbackBase, rel)));
 }
 function writeJson(file, data, indent){
-  fs.writeFileSync(file, JSON.stringify(data, null, indent || 0));
+  const text = JSON.stringify(data, null, indent || 0);
+  if(_jsonWriteCache.get(file) === text) return;
+  try{
+    if(fs.existsSync(file) && fs.readFileSync(file, 'utf8') === text){
+      _jsonWriteCache.set(file, text);
+      return;
+    }
+  }catch(_){}
+  fs.writeFileSync(file, text);
+  _jsonWriteCache.set(file, text);
 }
 
 // movies/manifest.json を再生成 (deploy.sh の regen_manifest と同じ内容)
@@ -145,9 +158,13 @@ function regenShaders(root, fallbackRoot){
   }
 }
 
-// manifest 系のリクエストパス → 再生成処理 (配信直前に呼ぶ)
+// manifest 系のリクエストパス → 再生成処理 (配信直前に呼ぶ。短時間の重複スキャンは TTL で間引く)
 function regenForPath(contentRoot, fallbackRoot, urlPath){
   try{
+    const now = Date.now();
+    const key = contentRoot + '|' + urlPath;
+    if(now - (_regenLastAt.get(key) || 0) < REGEN_TTL_MS) return;
+    _regenLastAt.set(key, now);
     if(urlPath === '/movies/manifest.json') regenMovies(contentRoot, fallbackRoot);
     else if(urlPath === '/shaders/thumbs/manifest.json') regenThumbs(contentRoot, fallbackRoot);
     else if(urlPath === '/images/folders.json' || urlPath === '/images/manifest.json'
@@ -294,10 +311,17 @@ function pipeFile(res, file, opts){
 }
 
 function serveFile(req, res, file, st){
-  const mime = MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
+  const ext = path.extname(file).toLowerCase();
+  const mime = MIME[ext] || 'application/octet-stream';
+  const etag = 'W/"' + st.size.toString(16) + '-' + Math.floor(st.mtimeMs).toString(16) + '"';
+  if(req.headers['if-none-match'] === etag){
+    res.writeHead(304, { 'ETag': etag, 'Cache-Control': 'no-cache' });
+    res.end();
+    return;
+  }
   if(st.size === 0 || req.method === 'HEAD'){
     // HEAD は Range を見ず、200 のヘッダだけ返す (本文は読まない)
-    res.writeHead(200, {'Content-Type': mime, 'Content-Length': st.size, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-cache'});
+    res.writeHead(200, {'Content-Type': mime, 'Content-Length': st.size, 'Accept-Ranges': 'bytes', 'ETag': etag, 'Cache-Control': 'no-cache'});
     res.end();
     return;
   }
@@ -324,14 +348,47 @@ function serveFile(req, res, file, st){
       'Content-Range': `bytes ${start}-${end}/${st.size}`,
       'Content-Length': end - start + 1,
       'Accept-Ranges': 'bytes',
+      'ETag': etag,
       'Cache-Control': 'no-cache',
     });
     pipeFile(res, file, {start, end});
   } else {
+    // 127.0.0.1 ローカルループバック配信では gzip 圧縮の CPU コストが転送削減を大きく上回るため無圧縮で高速配信。
+    // テキスト系コード/シェーダ/JSON は mtime+size キーでメモリキャッシュし、リロード時のディスク I/O も削減する。
+    if(st.size <= 4 * 1024 * 1024 && CACHEABLE_EXT.has(ext)){
+      const ck = file + ':' + st.mtimeMs + ':' + st.size;
+      const cached = _fileMemCache.get(ck);
+      if(cached){
+        res.writeHead(200, {
+          'Content-Type': mime,
+          'Content-Length': cached.length,
+          'Accept-Ranges': 'bytes',
+          'ETag': etag,
+          'Cache-Control': 'no-cache',
+        });
+        res.end(cached);
+        return;
+      }
+      fs.readFile(file, (err, raw) => {
+        if(err){ res.destroy(); return; }
+        if(_fileMemCache.size >= 160) _fileMemCache.delete(_fileMemCache.keys().next().value);
+        _fileMemCache.set(ck, raw);
+        res.writeHead(200, {
+          'Content-Type': mime,
+          'Content-Length': raw.length,
+          'Accept-Ranges': 'bytes',
+          'ETag': etag,
+          'Cache-Control': 'no-cache',
+        });
+        res.end(raw);
+      });
+      return;
+    }
     res.writeHead(200, {
       'Content-Type': mime,
       'Content-Length': st.size,
       'Accept-Ranges': 'bytes',
+      'ETag': etag,
       'Cache-Control': 'no-cache',
     });
     pipeFile(res, file);
@@ -364,7 +421,6 @@ function backdropRoute(bd, req, res, urlPath, host){
 }
 
 // root (同梱) + mediaRoot (外部素材、任意) を配信する http.Server を返す (listen は呼び出し側)
-//   opts.claude = Console パネルから Claude Code を使えるようにする (アプリ版の main.js だけが立てる)
 //   opts.liveCode() = true なら、アプリ本体のコード (app.js / index.html / mode/ など) も mediaRoot にあればそちらを配る
 //                     (mediaRoot が vj の checkout のとき、コードの変更がページの読み直しだけで効く = 再ビルド不要。desktop/ は除く)
 //   opts.backdrop = Projector の下敷きに流す直前の映像の受け口 (backdropRoute。アプリ版の main.js だけが渡す)
@@ -385,7 +441,6 @@ function createServer(root, mediaRoot, opts = {}){
     try{ urlPath = decodeURIComponent(u.pathname); }
     catch(e){ res.writeHead(400); res.end(); return; }
     if(urlPath.includes('\0')){ res.writeHead(400); res.end(); return; }
-    if(opts.claude && claude.handle(req, res, urlPath, mediaRoot)) return;
     if(opts.backdrop && urlPath.startsWith('/__backdrop')){ backdropRoute(opts.backdrop, req, res, urlPath, host); return; }
     if(urlPath === '/__sysaudio'){
       // システム音声ストリーム (macOS): Discord 等を除外した CoreAudio プロセスタップ。

@@ -19,7 +19,6 @@ const MT_FONTS = [
   {name:'Zen Kaku Gothic',  ff:'"Zen Kaku Gothic New",'+MT_UNICODE_FB+',sans-serif'},
   {name:'MS ゴシック',      ff:'"MS Gothic","ＭＳ ゴシック","Osaka-Mono",'+MT_UNICODE_FB+',monospace'},
   {name:'Space Mono',       ff:'"Space Mono",'+MT_UNICODE_FB+',monospace'},
-  {name:'EB Garamond',      ff:'"EB Garamond",'+MT_UNICODE_FB+',serif'},
   {name:'Unicode',          ff:MT_UNICODE_FB+',sans-serif'},   // 記号/結合文字向け(最大カバレッジ)
 ];
 MT_FONTS.push(...(typeof vjExtraFonts === 'function' ? vjExtraFonts(MT_FONTS.map(f=>f.name)).map(f=>({name:f.name, ff:f.ff+','+MT_UNICODE_FB+','+(f.serif ? 'serif' : 'sans-serif')})) : []));   // 追加の書体 (mode/localfonts.js = 端末の書体 (アプリ版) と Adobe Fonts)
@@ -665,6 +664,8 @@ void main(){
       }
       lines = wrapped.length ? wrapped : [''];
     }
+    // 縦組みは原文のまま。横組みは折返し後の行を 1 回だけ変換して組版に保持する。
+    if(!P.vertical && typeof VJText !== 'undefined') lines = lines.map(line=>VJText.visualRTL(line));
     const N = Math.max(1, P.lineCount|0);
     const noType = P.typeCps <= 0;               // タイプ速度0 = カット表示(所定beatでページ送り)
     const pages = [];
@@ -800,7 +801,7 @@ void main(){
     ctx.globalAlpha = 1;
     ctx.filter = 'none';
     if(P.transparentBg) ctx.clearRect(0,0,w,h);
-    else { ctx.fillStyle = P.paper; ctx.fillRect(0,0,w,h); }
+    else { ctx.fillStyle = App.bgHexOf(P.paper); ctx.fillRect(0,0,w,h); }
 
     // タイピング進行：ページ内 1 文字ずつ → 全字後 hold → 次ページ。
     // md がランダムなら「全文を書き終えるたび」別のランダム md へ切り替える。
@@ -928,7 +929,7 @@ void main(){
             if(fillA < 1){   // 縁取りの内側を紙色(透過背景なら消去)で抜き、Fill% 分だけ墨を戻す
               const ga = ctx.globalAlpha;
               if(P.transparentBg){ ctx.globalCompositeOperation = 'destination-out'; ctx.fillText(c.ch, 0, 0); ctx.globalCompositeOperation = 'source-over'; }
-              else { ctx.fillStyle = P.paper; ctx.fillText(c.ch, 0, 0); ctx.fillStyle = P.ink; }
+              else { ctx.fillStyle = App.bgHexOf(P.paper); ctx.fillText(c.ch, 0, 0); ctx.fillStyle = P.ink; }
               if(fillA > 0){ ctx.globalAlpha = ga*fillA; ctx.fillText(c.ch, 0, 0); ctx.globalAlpha = ga; }
             }else ctx.fillText(c.ch, 0, 0);
             ctx.restore();

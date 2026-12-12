@@ -25,6 +25,7 @@ uniform float uN, uK, uTwist, uBeat, uHit, uVert, uPat, uOrg, uSgn, uSel;
 uniform float uWave, uOpen, uGap;
 uniform vec3 uEye;
 uniform int uWidthSeg;
+uniform int uThickPass;   // 0 = 表 (H で動く) / 1 = 裏面 (H で動かさない) / 2 = 側面 (帯の外周を表と裏でつなぐ)。1・2 は H が有効なときだけ描く
 uniform float uEdge[${NMAX + 1}];   // 帯の境界 (短辺方向 -1..1。本数・区画・Random が変わると更新)
 float h1(float p){ return fract(sin(p * 127.1 + 311.7) * 43758.5453); }
 float easeOut(float x){ float y = 1.0 - x; return 1.0 - y * y * y; }
@@ -87,20 +88,35 @@ precision highp float;
 ${SURF}
 out vec2 vUv; out vec3 vW, vN; out float vVc, vBack;
 void main(){
-  int per = ${SEG * 6} * uWidthSeg;
+  int per = uThickPass == 2 ? (2 * ${SEG} + 2 * uWidthSeg) * 6 : ${SEG * 6} * uWidthSeg;
   int id = gl_VertexID, slat = id / per, r = id - slat * per;
-  int cell = r / 6, tv = r - cell * 6, row = cell / ${SEG}, seg = cell - row * ${SEG};
-  vec2 ab = (tv == 0 || tv == 3) ? vec2(0.0, 0.0) : (tv == 1) ? vec2(1.0, 0.0) : (tv == 2 || tv == 4) ? vec2(1.0, 1.0) : vec2(0.0, 1.0);
+  int cell = r / 6, tv = r - cell * 6;
+  vec2 cn = (tv == 0 || tv == 3) ? vec2(0.0, 0.0) : (tv == 1) ? vec2(1.0, 0.0) : (tv == 2 || tv == 4) ? vec2(1.0, 1.0) : vec2(0.0, 1.0);
   vec3 Nn, Cs;
-  ab = vec2((float(seg) + ab.x) / ${SEG}.0, (float(row) + ab.y) / float(uWidthSeg));
   vec3 P;
   vBack = 0.0;
-  if(uFx3dHeightOn > 0.5){
+  if(uThickPass == 2){   // 側面: 外周の 4 辺に沿って、表 (cn.y = 1) と裏 (cn.y = 0) の頂点をつなぐ帯
+    int W = uWidthSeg;
+    vec2 ab;
+    if(cell < ${SEG}) ab = vec2((float(cell) + cn.x) / ${SEG}.0, 0.0);
+    else if(cell < 2 * ${SEG}) ab = vec2((float(cell - ${SEG}) + cn.x) / ${SEG}.0, 1.0);
+    else if(cell < 2 * ${SEG} + W) ab = vec2(0.0, (float(cell - 2 * ${SEG}) + cn.x) / float(W));
+    else ab = vec2(1.0, (float(cell - 2 * ${SEG} - W) + cn.x) / float(W));
     P = bHeightSurf(slat, ab, vUv, Nn, vVc, Cs, vBack);
-    Nn = bHeightNormal(slat, ab, Nn);
+    if(cn.y < 0.5) P = bSurf(slat, ab, vUv, Nn, vVc, Cs);
   } else {
-    P = bSurf(slat, ab, vUv, Nn, vVc, Cs);
-    P += Nn * fx3dRelief(bUv(vUv));
+    int row = cell / ${SEG}, seg = cell - row * ${SEG};
+    vec2 ab = vec2((float(seg) + cn.x) / ${SEG}.0, (float(row) + cn.y) / float(uWidthSeg));
+    if(uThickPass == 1){   // 裏面: 同じ帯を高さ 0 の位置に (色の向きは表と同じ判定)
+      P = bSurf(slat, ab, vUv, Nn, vVc, Cs);
+      vBack = dot(uVert > 0.5 ? -Nn : Nn, uEye - P) < 0.0 ? 1.0 : 0.0;
+    } else if(uFx3dHeightOn > 0.5){
+      P = bHeightSurf(slat, ab, vUv, Nn, vVc, Cs, vBack);
+      Nn = bHeightNormal(slat, ab, Nn);
+    } else {
+      P = bSurf(slat, ab, vUv, Nn, vVc, Cs);
+      P += Nn * fx3dRelief(bUv(vUv));
+    }
   }
   P = Cs + (P - Cs) * fx3dPop(float(slat));   // ポップ: 帯ごとに中心から
   vW = P;
@@ -151,6 +167,8 @@ ${ORIENT}
 in vec2 vUv; in vec3 vW, vN; in float vVc, vBack;
 uniform sampler2D uTex; uniform vec3 uEye; uniform float uShade, uVert, uNv;
 uniform float uFx3dHeightOn;
+uniform highp int uThickPass;   // 頂点側 (int の既定 = highp) と精度をそろえる
+uniform mat4 uView;
 out vec4 frag;
 void main(){
   vec2 uv = vUv;
@@ -163,12 +181,15 @@ void main(){
   if(t0.a < 0.5) discard;   // 前の段 (3D FX) が抜いた背景は描かない = 前の段の物体だけがこの段に乗る
   vec3 alb = t0.rgb;
   vec3 V = normalize(uEye - vW);
-  vec3 N = uNv > 0.5 ? normalize(cross(dFdx(vW), dFdy(vW))) : normalize(vN);   // 針の面は面法線 (角を立てる)
+  bool wall = uThickPass == 2;
+  vec3 N = uNv > 0.5 || wall ? normalize(cross(dFdx(vW), dFdy(vW))) : normalize(vN);   // 針の面は面法線 (角を立てる)
   if(dot(N, V) < 0.0) N = -N;
   vec3 L = normalize(vec3(2.4, 2.0, 3.0));
   vec3 light = vec3(0.50, 0.48, 0.46) * max(0.0, dot(N, L)) + mix(vec3(0.60, 0.61, 0.64), vec3(0.72), N.y * 0.5 + 0.5);
   float spec = pow(max(0.0, dot(N, normalize(L + V))), 26.0);
-  frag = vec4(fx3dFoldShade(fx3dShapeShade(mix(alb, alb * light + vec3(spec * 0.10), uShade), alb)), 1.0);
+  vec3 col = mix(alb, alb * light + vec3(spec * 0.10), uShade);
+  if(wall) col *= 0.45 + 0.55 * abs((mat3(uView) * N).z);   // 側面は視点座標の向きで暗くする
+  frag = vec4(fx3dFoldShade(fx3dShapeShade(col, alb)), 1.0);
 }`;
 const U = {};
 function uloc(gl, p, n){ const m = U[n] || (U[n] = new WeakMap()); let l = m.get(p); if(l === undefined){ l = gl.getUniformLocation(p, n); m.set(p, l); } return l; }
@@ -289,7 +310,15 @@ Fx3d.EXTRA.blinds = {
     } else {
       setU(pr);
       gl.uniform1f(uloc(gl, pr, 'uNv'), 0);
+      gl.uniform1i(uloc(gl, pr, 'uThickPass'), 0);
       gl.drawArrays(gl.TRIANGLES, 0, nUse * SEG * widthSeg * 6);
+      if(heightOn && !Fx3d.shapeFrame){   // 厚み: 裏面と側面を足す (表の高さがその場所の厚み)。Globe / Tunnel の形と一緒のときは高さを後で全頂点に足すので付けない
+        gl.uniform1i(uloc(gl, pr, 'uThickPass'), 1);
+        gl.drawArrays(gl.TRIANGLES, 0, nUse * SEG * widthSeg * 6);
+        gl.uniform1i(uloc(gl, pr, 'uThickPass'), 2);
+        gl.drawArrays(gl.TRIANGLES, 0, nUse * (2 * SEG + 2 * widthSeg) * 6);
+        gl.uniform1i(uloc(gl, pr, 'uThickPass'), 0);
+      }
     }
     gl.bindVertexArray(null);
     Fx3d.resolve(gl, o.fbo, o.w, o.h);

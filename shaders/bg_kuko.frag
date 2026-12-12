@@ -7,6 +7,8 @@
 //   ヘルパは kk_ で名前空間化。未使用の sdBox/smax/palette/TAU は削除。
 // =====================================================
 
+// @material
+
 float kk_hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float kk_noise(vec2 p){
   vec2 i = floor(p), f = fract(p);
@@ -155,6 +157,46 @@ float kk_map(vec3 p){
   return kk_smin(d3, kk_smin(d4, kk_smin(d, d1, 0.2 * (uBlendTube / 100.0)), 0.09), 0.09);
 }
 
+// Material-only begin
+vec3 kk_materialPos(vec3 p, int part){
+  float a = radians(uAngle);
+  if(part < 2){
+    float cs = 7.0*(uCellSize / 100.0);
+    vec3 q = p + (part == 1 ? vec3(1.0, 1.0, 0.0)*(uCrossOffset / 100.0) : vec3(0.0));
+    q = vec3(mod(q.x, cs) - cs*0.5, mod(q.y, cs) - cs*0.5, p.z);
+    if(part == 0){
+      q.y += sin(p.x*2.0 + time*2.0)*0.1*(uMotion / 100.0);
+      q.z += sin(p.x*2.0 + time*2.5)*0.1*(uMotion / 100.0);
+    } else {
+      q.z += sin(q.y*3.0 + time*1.5)*0.1*(uMotion / 100.0);
+      q.z += sin(q.x + time*2.5)*0.2*(uMotion / 100.0);
+    }
+    p = q;
+    a /= float(int(uStrands / 100.0 + 0.5));
+  } else {
+    if(part == 3) p += vec3(-1.6, -1.0, 0.0);
+    p += vec3(-2.5, -2.5, 1.6);
+  }
+  p.xy = mat2(cos(a), sin(a), -sin(a), cos(a))*p.xy;
+  return p;
+}
+int kk_materialPart(vec3 p){
+  // Undo only the helper's final angle to evaluate the original tube distances.
+  float a = -radians(uAngle) / float(int(uStrands / 100.0 + 0.5));
+  mat2 r = mat2(cos(a), sin(a), -sin(a), cos(a));
+  vec3 p0 = kk_materialPos(p, 0), p1 = kk_materialPos(p, 1);
+  p0.xy = r*p0.xy; p1.xy = r*p1.xy;
+  float nearest = kk_sdHelix(p0);
+  int part = 0;
+  float d = kk_sdHelix(p1);
+  if(d < nearest){ nearest = d; part = 1; }
+  d = kk_sdHelixOfSpheres(p);
+  if(d < nearest){ nearest = d; part = 2; }
+  d = kk_sdHelixOfSpheres(p + vec3(-1.6, -1.0, 0.0));
+  if(d < nearest) part = 3;
+  return part;
+}
+// Material-only end
 vec3 kk_calcNorm(vec3 p){
   float e = 0.001;
   return normalize(vec3(
@@ -224,6 +266,17 @@ vec3 bg_kuko(vec2 fc){
     col  = baseCol * (diff*0.7 + uShadowFill / 100.0);          // diffuse + ambient
     col += vec3(0.4, 0.6, 1.0) * spec * 1.5 * (uGlow / 100.0) * uSpecColor;    // specular
     col += vec3(0.2, 0.4, 0.6) * fre  * 1.4 * (uGlow / 100.0) * uRimColor;    // fresnel rim
+    // Material-only begin
+    if(uMat > 0.0 && uMatAmt > 0.0 && dt <= 20.0){
+      int part = kk_materialPart(p);
+      vec3 lp = kk_materialPos(p, part);
+      vec3 e = vec3(0.001, 0.0, 0.0);
+      mat3 nm = transpose(mat3(kk_materialPos(p + e.xyy, part) - kk_materialPos(p - e.xyy, part),
+                               kk_materialPos(p + e.yxy, part) - kk_materialPos(p - e.yxy, part),
+                               kk_materialPos(p + e.yyx, part) - kk_materialPos(p - e.yyx, part))) / 0.002;
+      col = vjMaterial(col, lp, bump, -rd, normalize(inverse(nm)*bump), nm);
+    }
+    // Material-only end
   }
 
   col = mix(col, uFogColor, 1.0 - exp(-0.0019 * (uFogDensity / 100.0) * dt*dt*dt));                 // fog

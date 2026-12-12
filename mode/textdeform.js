@@ -34,8 +34,7 @@ const TD_FONT_OVER = {
   shuei:     { f: '"dnp-shuei-gothic-gin-std","DNP Shuei Gothic Gin Std","Hiragino Sans",sans-serif' },
   helvetica: { f: '"Helvetica Neue","Helvetica","dnp-shuei-gothic-gin-std","DNP Shuei Gothic Gin Std",sans-serif', w: 400 },
   helveticaBold: { f: '"Helvetica Neue","Helvetica","dnp-shuei-gothic-gin-std","DNP Shuei Gothic Gin Std",sans-serif', w: 700 },
-  garamond:  { f: TD_GARAMOND + ',' + TD_JP_MINCHO + ',serif' },
-  ebgaramond: { f: '"EB Garamond",' + TD_JP_MINCHO + ',serif' }
+  garamond:  { f: TD_GARAMOND + ',' + TD_JP_MINCHO + ',serif' }
 };
 // 追加の書体 (mode/localfonts.js = 端末の書体 (アプリ版) と Adobe Fonts)。キー = 'local:<id>'。和文の無い欧文書体は基本の書体の和文へ落とす。DOM で組むので、かな 90% の書体ではなく元の書体 (dom = 100%)
 const TD_LOCAL_FONTS = (typeof vjLocalFonts === 'function' ? vjLocalFonts() : [])
@@ -1204,15 +1203,17 @@ void main(){
   // 描画に使う色 (k = paper / ink / accent)。共通パレットが On ならその色、Off なら Look の色
   color(k){
     const P = this.P;
-    if(P.palOn === 'paper') return k === 'paper' ? P.palPaper : P[k];   // Paper only = 背景だけ固定
-    return P.palOn ? P['pal' + k[0].toUpperCase() + k.slice(1)] : P[k];
+    if(P.palOn === 'paper') return k === 'paper' ? App.bgHexOf(P.palPaper) : P[k];   // Paper only = 背景だけ固定
+    return k === 'paper' ? App.bgHexOf(P.palOn ? P.palPaper : P.paper) : P.palOn ? P['pal' + k[0].toUpperCase() + k.slice(1)] : P[k];   // 紙は Default (Background に追従) を解決する
   },
+  // Look の色 (共通パレットを通さない)。紙の Default は Background の色
+  lookColor(k){ return k === 'paper' ? App.bgHexOf(this.P.paper) : this.P[k]; },
   // hex にいちばん近い Look の色の役割 (paper / ink / accent。OKLab の距離)
   colorRole(hex){
     const P = this.P, lab = this._hexOKLab(hex);
     let role = null, distance = Infinity;
     if(lab) for(const k of ['paper', 'ink', 'accent']){
-      const a = this._hexOKLab(P[k]);
+      const a = this._hexOKLab(this.lookColor(k));
       if(!a) continue;
       const d = (lab[0] - a[0])**2 + (lab[1] - a[1])**2 + (lab[2] - a[2])**2;
       if(d < distance){ role = k; distance = d; }
@@ -1224,15 +1225,15 @@ void main(){
   roleColor(hex, force){
     const P = this.P;
     if(P.palOn !== true || typeof hex !== 'string' || !/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(hex)) return hex;
-    const key = JSON.stringify([hex, force, P.paper, P.ink, P.accent, P.palOn, P.palPaper, P.palInk, P.palAccent]);
+    const key = JSON.stringify([hex, force, this.lookColor('paper'), P.ink, P.accent, P.palOn, this.color('paper'), P.palInk, P.palAccent]);
     const cache = this._roleColorCache || (this._roleColorCache = new Map());
     if(cache.has(key)) return cache.get(key);
     const lab = this._hexOKLab(hex), role = force || this.colorRole(hex);
     let out = hex;
-    const anchor = role && this._hexOKLab(P[role]), target = role && this._hexOKLab(this.color(role));
+    const anchor = role && this._hexOKLab(this.lookColor(role)), target = role && this._hexOKLab(this.color(role));
     if(anchor && target){
       // 明暗の向き: 役割の色と「対になる色」(紙なら インク、それ以外は紙) の明るさの順が Look とパレットで逆なら差を反転する
-      const pair = role === 'paper' ? 'ink' : 'paper', pa = this._hexOKLab(P[pair]), pt = this._hexOKLab(this.color(pair));
+      const pair = role === 'paper' ? 'ink' : 'paper', pa = this._hexOKLab(this.lookColor(pair)), pt = this._hexOKLab(this.color(pair));
       const flip = pa && pt && Math.sign(anchor[0] - pa[0]) * Math.sign(target[0] - pt[0]) < 0 ? -1 : 1;
       out = this._okLabHex([target[0] + (lab[0] - anchor[0])*flip, target[1], target[2]]);
     }

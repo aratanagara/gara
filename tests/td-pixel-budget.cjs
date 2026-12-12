@@ -162,7 +162,7 @@ console.log('PASS: restore cap, operator deduplication, error cleanup and zero h
 // With identical glyph snapshots, under-budget drawing commands (including colors/transforms)
 // stay byte-for-byte equal. This is a deterministic rendering-input check, not a GPU pixel test.
 function renderTrace(old,variant) {
-  const ctx=vm.createContext({console}),trace=[];
+  const ctx=vm.createContext({console,App:{bgOf:v=>v,bgHexOf:v=>v}}),trace=[];
   vm.runInContext(fs.readFileSync(path.join(root,'mode/textdeform-budget.js'),'utf8'),ctx);
   vm.runInContext(old?cp.execFileSync('git',['show',base+':mode/textdeform.js'],{cwd:root,encoding:'utf8'}):fs.readFileSync(path.join(root,'mode/textdeform.js'),'utf8'),ctx);
   const T=vm.runInContext('TextDeform',ctx);

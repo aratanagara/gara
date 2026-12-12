@@ -8,6 +8,8 @@
 //   cosineGradient(uCosGrad)対応 / Slot B はヒットのみ表示(背景透過)。
 // =====================================================
 
+// @material
+
 float ng_smin(float a, float b, float k){
   float h = clamp(0.5 + 0.5*(b-a)/k, 0.0, 1.0);
   return mix(b, a, h) - k*h*(1.0-h);
@@ -111,6 +113,43 @@ vec2 ng_map(vec3 pos){
   return vec2(res * objS, 5.0);
 }
 
+// Material-only begin
+// Each rotating/skewed box owns a frame; select the nearest primitive at the hit.
+vec3 ng_materialPos(vec3 pos, int part){
+  pos /= uScale / 100.0;
+  if(uTwist != 0.0){ float tw = pos.y * uTwist / 100.0 * 0.15; float ct = cos(tw), st = sin(tw); pos.xz = mat2(ct, -st, st, ct) * pos.xz; }
+  if(uFoldX > 0.0) pos.x = mix(pos.x, abs(pos.x), uFoldX / 100.0);
+  if(uSquashY != 100.0) pos.y *= uSquashY / 100.0;
+  if(part < 0) return pos;
+  float i = float(part), t = time;
+  float amp = sin(t*0.5)*0.5*(uPulse / 100.0) + 1.0;
+  float a = i + t + radians(uAngle);
+  vec3 off = vec3(sin(t*1.2 + i*0.3)*amp*5.0,
+                  sin(t + cos(i*0.5 + t))*amp*(uSpreadY / 100.0),
+                  cos(t*0.45 - i*2.0)*amp*2.0) * (uSpread / 100.0);
+  vec3 p = pos + off;
+  float d = length(p)*0.3*(uSkew / 100.0);
+  p.xy *= mat2(cos(a), sin(a), -sin(a), cos(a));
+  p.zy *= mat2(cos(-a), sin(a), -sin(a), cos(a));
+  p *= mat3(1.0, d, d, d, 1.0, d, d, d, 1.0);
+  p *= mat3(sin(d+t), d, d*d, d, d, d, -d, i*sin(d+i), -1.0);
+  if(uBoxStretch != 100.0) p.z /= uBoxStretch / 100.0;
+  return p;
+}
+int ng_materialPart(vec3 pos){
+  int part = -1;
+  float nearest = ng_sphere(ng_materialPos(pos, -1), 0.5*(uCoreSize / 100.0));
+  for(int i=0; i<10; i++){
+    if(i >= int(uDetail + 0.5)) break;
+    vec3 p = ng_materialPos(pos, i);
+    float bs = 0.2*(uBoxSize / 100.0);
+    float d = ng_box(p, bs);
+    if(uBoxRound != 0.0){ float br = min(bs, 0.15)*(uBoxRound / 100.0); d = ng_box(p, bs - br) - br; }
+    if(d < nearest){ nearest = d; part = i; }
+  }
+  return part;
+}
+// Material-only end
 vec2 ng_castRay(vec3 ro, vec3 rd){
   float tmax = 20.0, precis = 0.01, t = 0.0, m = 0.0;
   for(int i = 0; i < 30; i++){
@@ -171,6 +210,20 @@ vec3 ng_render(vec3 ro, vec3 rd, out float hitOut){
     brdf += 0.30*bac*occ;
     brdf += 0.40*fre*occ*(uRim / 100.0);
     col = brdf;
+    // Material-only begin
+    if(uMat > 0.0 && uMatAmt > 0.0){
+      int part = ng_materialPart(pos);
+      vec3 lp = ng_materialPos(pos, part);
+      vec3 e = vec3(0.001, 0.0, 0.0);
+      // Hold the primitive fixed while differentiating, including at blended seams.
+      mat3 nm = transpose(mat3(ng_materialPos(pos + e.xyy, part) - ng_materialPos(pos - e.xyy, part),
+                               ng_materialPos(pos + e.yxy, part) - ng_materialPos(pos - e.yxy, part),
+                               ng_materialPos(pos + e.yyx, part) - ng_materialPos(pos - e.yyx, part))) / 0.002;
+      // A half-fold or a collapsed skew can have no inverse; use the assembly frame there.
+      if(abs(determinant(nm)) < 0.000001){ lp = pos / (uScale / 100.0); nm = mat3(100.0 / uScale); }
+      col = vjMaterial(col, lp, nor, -rd, normalize(inverse(nm)*nor), nm);
+    }
+    // Material-only end
   }
   col = clamp(col, 0.0, 1.0);
   if(uBodyTint != vec3(1.0)) col *= uBodyTint;

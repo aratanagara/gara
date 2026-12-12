@@ -10,10 +10,11 @@
     "start": "electron .",
     "dist:mac": "electron-builder --mac",
     "dist:win": "electron-builder --win",
+    "dist:win:dir": "electron-builder --win dir",
     "dist": "electron-builder --mac --win"
   },
   "devDependencies": {
-    "electron": "^43.0.0",
+    "electron": "https://github.com/castlabs/electron-releases#v43.8.13+wvcus",
     "electron-builder": "^25.0.0"
   },
   "build": {
@@ -78,6 +79,11 @@
     },
     "dmg": {
       "artifactName": "GARA-VJ-${version}.dmg"
-    }
+    },
+    "electronDownload": {
+      "version": "43.8.13+wvcus",
+      "mirror": "https://github.com/castlabs/electron-releases/releases/download/v"
+    },
+    "afterPack": "build/vmp-sign.cjs"
   }
 }

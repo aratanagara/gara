@@ -836,15 +836,17 @@ const TDCanvas = {
   _elastic(x){ if(x >= 1) return 1; const c4 = (2*Math.PI)/3; return x <= 0 ? 0 : Math.pow(2, -10*x)*Math.sin((x*10 - 0.75)*c4) + 1; },
 
   // ---- 構成の保存 (store「tdcanvas」) ----
-  _url(){ return (typeof App !== 'undefined' && App._storeBase ? App._storeBase() : 'presets/store.php') + '?name=tdcanvas'; },
+  _url(){ return (typeof App !== 'undefined' && App._storeBase ? App._storeBase() : 'presets/store.php') + '?name=' + (typeof App !== 'undefined' && App._personalStore ? App._personalStore('tdcanvas') : 'tdcanvas'); },
   async loadSaved(){
     if(this.saved) return this.saved;
+    if(typeof Account !== 'undefined' && !Account.available()) return (this.saved = []);
     let list = [];
     try{ const r = await fetch(this._url(), { cache: 'no-store' }); if(r.ok){ const d = await r.json(); if(Array.isArray(d)) list = d; } }catch(e){}
     return (this.saved = list);
   },
   async _save(){
-    const r = await fetch(this._url(), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(this.saved) });
+    if(typeof Account !== 'undefined' && !Account.available()) return;
+    const r = await fetch(this._url(), { method: 'POST', headers: App._storeHeaders(), body: JSON.stringify(this.saved) });
     if(!r.ok) throw new Error('store ' + r.status);
   },
   async saveAs(name){

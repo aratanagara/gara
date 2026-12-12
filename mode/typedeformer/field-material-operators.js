@@ -124,9 +124,9 @@
 
     return result;
   }
-  function masked(out,s){var c=out.getContext('2d');c.globalCompositeOperation='destination-in';c.drawImage(s.canvas,0,0);c.globalCompositeOperation='source-over';}
+  function masked(out,s){var c=out.getContext('2d', { willReadFrequently: true });c.globalCompositeOperation='destination-in';c.drawImage(s.canvas,0,0);c.globalCompositeOperation='source-over';}
   function tensor(s,p,color,accent,seed){
-    var out=canvas(s.w,s.h),ctx=out.getContext('2d'),d=distance(s.alpha,s.w,s.h),random=rand(seed),spacing=p.tensorSpacing*s.scale;
+    var out=canvas(s.w,s.h),ctx=out.getContext('2d', { willReadFrequently: true }),d=distance(s.alpha,s.w,s.h),random=rand(seed),spacing=p.tensorSpacing*s.scale;
     var inverse=s.alpha.map(function(v){return 1-v;}),outside=distance(inverse,s.w,s.h),reach=p.tensorTurn*s.scale*3;
     for(var i=0;i<d.length;i++)if(s.alpha[i]<.5)d[i]=-outside[i];
     var occupied=new Uint8Array(s.w*s.h),paths=[],maxSteps=Math.ceil(200*p.tensorLength),step=1.15*s.scale;
@@ -161,7 +161,7 @@
   function lloyd(points,samples,iterations){points=points.map(function(p){return p.slice();});for(var t=0;t<iterations;t++){var sums=points.map(function(){return [0,0,0];}),nearest=points.length>=24?root.TypeDeformerNumerics.nearestIndex(points):null;samples.forEach(function(s){var best=0,min=Infinity;if(nearest)best=nearest(s[0],s[1]);else for(var j=0;j<points.length;j++){var dx=s[0]-points[j][0],dy=s[1]-points[j][1],ds=dx*dx+dy*dy;if(ds<min){min=ds;best=j;}}sums[best][0]+=s[0]*s[2];sums[best][1]+=s[1]*s[2];sums[best][2]+=s[2];});points=points.map(function(p,i){return sums[i][2]?[sums[i][0]/sums[i][2],sums[i][1]/sums[i][2]]:p;});}return points;}
   // Dense multiply-composited micro-paths can stall or lose the accelerated
   // canvas on Windows. Select the CPU context before either raster is created.
-  function swarm(s,p,color,accent,seed){var out=canvas(s.w,s.h,{willReadFrequently:true}),ctx=out.getContext('2d'),d=distance(s.alpha,s.w,s.h),random=rand(seed),cell=p.swarmCell*s.scale,samples=[],area=0;
+  function swarm(s,p,color,accent,seed){var out=canvas(s.w,s.h,{willReadFrequently:true}),ctx=out.getContext('2d', { willReadFrequently: true }),d=distance(s.alpha,s.w,s.h),random=rand(seed),cell=p.swarmCell*s.scale,samples=[],area=0;
     for(var i=0;i<s.alpha.length;i++)area+=s.alpha[i];
     var stride=Math.max(2,Math.ceil(Math.sqrt(s.w*s.h/6500)));
     for(var y=1;y<s.h-1;y+=stride)for(var x=1;x<s.w-1;x+=stride)if(s.alpha[y*s.w+x]>.5)samples.push([x,y,1+p.swarmBias*Math.min(3,d[y*s.w+x]/cell*3)]);
@@ -178,7 +178,7 @@
   }
   function implicit(x,y,z,mode){if(mode==='primitive')return Math.cos(x)+Math.cos(y)+Math.cos(z);if(mode==='diamond')return Math.sin(x)*Math.sin(y)*Math.sin(z)+Math.sin(x)*Math.cos(y)*Math.cos(z)+Math.cos(x)*Math.sin(y)*Math.cos(z)+Math.cos(x)*Math.cos(y)*Math.sin(z);return Math.sin(x)*Math.cos(y)+Math.sin(y)*Math.cos(z)+Math.sin(z)*Math.cos(x);}
   function gyroid(s,p,color,accent,seed){
-    var out=canvas(s.w,s.h),ctx=out.getContext('2d'),im=ctx.createImageData(s.w,s.h),d=distance(s.alpha,s.w,s.h),k=2*Math.PI/(p.gyroidCell*s.scale),depth=p.gyroidDepth*s.scale,light=p.gyroidLight*Math.PI/180,phase=(seed%997)*.013,step=Math.min(1.1,p.gyroidCell*s.scale*p.gyroidShell*.07);
+    var out=canvas(s.w,s.h),ctx=out.getContext('2d', { willReadFrequently: true }),im=ctx.createImageData(s.w,s.h),d=distance(s.alpha,s.w,s.h),k=2*Math.PI/(p.gyroidCell*s.scale),depth=p.gyroidDepth*s.scale,light=p.gyroidLight*Math.PI/180,phase=(seed%997)*.013,step=Math.min(1.1,p.gyroidCell*s.scale*p.gyroidShell*.07);
     var lx=Math.cos(light)*.62,ly=Math.sin(light)*.62,lz=.78;
     function f(x,y,z){return implicit(x+p.gyroidTwist*Math.sin(y*.36+z*.21),y,z+phase,p.gyroidMode);}
     // Oblique view rays pass through an actual glyph-clipped 3D slab. Its rear
@@ -218,7 +218,7 @@
     for(var y=1;y<h-1;y++)for(var x=1;x<w-1;x++){var i=y*w+x;a[i]=(b[i-w]+b[i]*2+b[i+w])*.25;}
   }return a;}
   function refract(nx,ny,eta){var norm=Math.hypot(nx,ny,1);nx/=norm;ny/=norm;var nz=1/norm,r=1/eta,c=Math.sqrt(Math.max(0,1-r*r*(1-nz*nz))),a=r*nz-c;return [a*nx,a*ny,-r+a*nz];}
-  function caustic(s,p,color,accent,seed){var out=canvas(s.w,s.h),ctx=out.getContext('2d'),d=distance(s.alpha,s.w,s.h),height=new Float32Array(d.length),flux=[new Float32Array(d.length),new Float32Array(d.length),new Float32Array(d.length)],im=ctx.createImageData(s.w,s.h),scale=s.scale;
+  function caustic(s,p,color,accent,seed){var out=canvas(s.w,s.h),ctx=out.getContext('2d', { willReadFrequently: true }),d=distance(s.alpha,s.w,s.h),height=new Float32Array(d.length),flux=[new Float32Array(d.length),new Float32Array(d.length),new Float32Array(d.length)],im=ctx.createImageData(s.w,s.h),scale=s.scale;
     for(var y=1;y<s.h-1;y++)for(var x=1;x<s.w-1;x++){var i=y*s.w+x;if(s.alpha[i]<.01)continue;var distancePx=d[i]/scale,bulge=1-Math.exp(-distancePx/9),u=x/scale,v=y/scale;
       var ridge=p.causticMode==='fluted'?Math.sin(u*.21+v*.055+Math.sin(v*.05)*1.8):p.causticMode==='ripple'?Math.sin(distancePx*.65+Math.sin(u*.065+seed)*1.3):0;
       height[i]=p.causticRelief*scale*bulge*(1+ridge*p.causticRidges*.32);}
@@ -232,7 +232,7 @@
       im.data[at]=c[0];im.data[at+1]=c[1];im.data[at+2]=c[2];im.data[at+3]=s.alpha[i]*(.55+fresnel*.38)*255;
     }
     if(root.TypeDeformerRenderContext){var RC=root.TypeDeformerRenderContext,highAlpha=RC.alphaSampler(s.canvas);RC.field(im,function(x,y,rgba){var coverage=highAlpha(x,y);if(coverage<=0)return;x-=.5;y-=.5;var nx=-(RC.sample(height,s.w,s.h,x+1,y)-RC.sample(height,s.w,s.h,x-1,y))*.5,ny=-(RC.sample(height,s.w,s.h,x,y+1)-RC.sample(height,s.w,s.h,x,y-1))*.5,n=Math.hypot(nx,ny,1),normalX=nx/n,normalY=ny/n,reflection=Math.pow(Math.max(0,(-normalX*.35-normalY*.45+1/n)),11),fresnel=.04+.96*Math.pow(1-1/n,5),band=Math.exp(-Math.pow((normalX*.7+normalY*.45-.18)*8,2)),rim=Math.exp(-Math.pow((normalX*.4-normalY*.8+.45)*15,2)),c=blend(color,[248,247,239],clamp(band*.86+rim*.95+reflection*.12,0,1));rgba[0]=c[0];rgba[1]=c[1];rgba[2]=c[2];rgba[3]=coverage*(.55+fresnel*.38)*255;});}
-    ctx.putImageData(im,0,0);var light=canvas(s.w,s.h),lc=light.getContext('2d'),li=lc.createImageData(s.w,s.h);
+    ctx.putImageData(im,0,0);var light=canvas(s.w,s.h),lc=light.getContext('2d', { willReadFrequently: true }),li=lc.createImageData(s.w,s.h);
     flux=flux.map(function(channel){return smooth(channel,s.w,s.h,2);});
     for(var i=0;i<d.length;i++){var energy=[flux[0][i],flux[1][i],flux[2][i]],peak=Math.max.apply(Math,energy);if(peak<.18)continue;var at=i*4,focus=1-Math.exp(-Math.max(0,peak-.55)*.7),split=(Math.max.apply(Math,energy)-Math.min.apply(Math,energy))/Math.max(1,peak),c=blend(color,accent,split*.85);
       // Pigmented projection on arbitrary paper: accumulated energy controls
@@ -266,7 +266,7 @@
   if(wulffBody)Object.assign(renderers,wulffBody.renderers);
   if(repulsiveCurves)Object.assign(renderers,repulsiveCurves.renderers);
   if(wassersteinLetters)Object.assign(renderers,wassersteinLetters.renderers);
-  function touchesRasterEdge(c,gutter){var w=c.width,h=c.height;if(!w||!h)return false;var data=c.getContext('2d').getImageData(0,0,w,h).data,g=Math.max(1,Math.min(gutter||3,Math.floor(Math.min(w,h)/2)));
+  function touchesRasterEdge(c,gutter){var w=c.width,h=c.height;if(!w||!h)return false;var data=c.getContext('2d', { willReadFrequently: true }).getImageData(0,0,w,h).data,g=Math.max(1,Math.min(gutter||3,Math.floor(Math.min(w,h)/2)));
     for(var y=0;y<h;y++){if(y<g||y>=h-g){for(var x=0;x<w;x++)if(data[(y*w+x)*4+3]>1)return true;}else for(var x=0;x<g;x++)if(data[(y*w+x)*4+3]>1||data[(y*w+w-1-x)*4+3]>1)return true;}return false;}
   function nextPad(s,result){var diagnostics=result&&result._lensDiagnostics,viewScale=diagnostics&&Number(diagnostics.viewScale);if(Number.isFinite(viewScale)&&viewScale>0&&viewScale<.997)return Math.ceil(s.pad/viewScale*1.06+8);if(touchesRasterEdge(result,3))return Math.ceil(s.pad*1.7+16);return 0;}
   function localRasterContext(g,geometry,context){
@@ -332,14 +332,14 @@
     if(root.TypeDeformerRenderContext&&root.TypeDeformerRenderContext.current()&&entry.canvas!==c)root.TypeDeformerRenderContext.release(c);
     return {source:s,entry:entry,x:x,y:y,opacity:opacity};
   }
-  function rasterBounds(entry){if(!entry.bodyBounds){var c=entry.canvas,w=c.width,h=c.height,data=c.getContext('2d').getImageData(0,0,w,h).data,x0=w,y0=h,x1=-1,y1=-1;for(var y=0;y<h;y++)for(var x=0;x<w;x++)if(data[(y*w+x)*4+3]>1){x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y);}entry.bodyBounds=[x0-2,y0-2,x1+2,y1+2];}return entry.bodyBounds;}
+  function rasterBounds(entry){if(!entry.bodyBounds){var c=entry.canvas,w=c.width,h=c.height,data=c.getContext('2d', { willReadFrequently: true }).getImageData(0,0,w,h).data,x0=w,y0=h,x1=-1,y1=-1;for(var y=0;y<h;y++)for(var x=0;x<w;x++)if(data[(y*w+x)*4+3]>1){x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y);}entry.bodyBounds=[x0-2,y0-2,x1+2,y1+2];}return entry.bodyBounds;}
   function bodyBounds(glyphs,bounds,fm,env){
     if(!boundedBodyIds.length)return bounds;var minX=bounds.x,minY=bounds.y,maxX=bounds.x+bounds.w,maxY=bounds.y+bounds.h;
     var group=wassersteinGroup(glyphs,fm,env);if(group){var gb=rasterBounds(group.entry),sc=group.source.scale;if(gb[2]>=gb[0]){minX=Math.min(minX,group.x+gb[0]/sc);minY=Math.min(minY,group.y+gb[1]/sc);maxX=Math.max(maxX,group.x+gb[2]/sc);maxY=Math.max(maxY,group.y+gb[3]/sc);}}
     glyphs.forEach(function(g){boundedBodyIds.forEach(function(id){if(env.strength(g,id)<=.002||(g.opacity!=null&&g.opacity<=.002))return;
       if(id==='wassersteinLetters'&&env.params.wassersteinScope==='text')return;
       var pair=entryFor(id,g,{dx:0,dy:0,s:1},fm,env),s=pair.source,e=pair.entry;
-      if(!e.bodyBounds){var data=e.canvas.getContext('2d').getImageData(0,0,s.w,s.h).data,x0=s.w,y0=s.h,x1=-1,y1=-1;for(var y=0;y<s.h;y++)for(var x=0;x<s.w;x++)if(data[(y*s.w+x)*4+3]>1){x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);}e.bodyBounds=[x0-2,y0-2,x1+2,y1+2];}
+      if(!e.bodyBounds){var data=e.canvas.getContext('2d', { willReadFrequently: true }).getImageData(0,0,s.w,s.h).data,x0=s.w,y0=s.h,x1=-1,y1=-1;for(var y=0;y<s.h;y++)for(var x=0;x<s.w;x++)if(data[(y*s.w+x)*4+3]>1){x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);}e.bodyBounds=[x0-2,y0-2,x1+2,y1+2];}
       var b=e.bodyBounds;if(b[2]<b[0])return;
       [[b[0],b[1]],[b[2],b[1]],[b[2],b[3]],[b[0],b[3]]].forEach(function(q){var x=(s.x+q[0]/s.scale-g.ox)*g.scaleX,y=(s.y+q[1]/s.scale-g.oy)*g.scaleY,u=x+Math.tan((g.skewX||0)*Math.PI/180)*y,v=y+Math.tan((g.skewY||0)*Math.PI/180)*x,a=(g.rot||0)*Math.PI/180,X=g.ox+g.tx+u*Math.cos(a)-v*Math.sin(a),Y=g.oy+g.ty+u*Math.sin(a)+v*Math.cos(a);minX=Math.min(minX,X);maxX=Math.max(maxX,X);minY=Math.min(minY,Y);maxY=Math.max(maxY,Y);});
     });});return {x:minX,y:minY,w:maxX-minX,h:maxY-minY};

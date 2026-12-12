@@ -2,13 +2,60 @@
 /* 本文 — 長い文章を打つ visual (Glitch Type の Source / Novel FX・Novel / SpaceType / Ugomeki / Chrome Type の Typing) が共有する本文の一覧と読み込み。
    公開版 gara にも同期する共有用。本文そのものは presets/ に置く = 公開版には同期されない (無い配信では読めず、各 visual は既定の文に落ちる)。
    キーは VJ_WORDSETS (mode/wordsets.js。公開版には同期しない) と同じ (Glitch Type のティッカーが概念語を読む)。星の王子さまの本文は wordsets.js が VJ_TEXTS に足す */
-const VJ_TEXTS = {
+const VJ_TEXTS = (typeof Account !== 'undefined' && !Account.available()) ? {} : {
   land:{ label:'Nick Land', url:'presets/glitchtype-land.md' },
   higuchi:{ label:'Executing Init and Fini', url:'presets/glitchtype-higuchi.md' },
 };
 // 本文の読み込み (1 回だけ fetch して段落の配列で持つ)。get = 読み込み済みなら段落の配列 (読めなければ [])、読み込み中は null (読み込みを始める)
 const VJText = {
   _cache:{}, _req:{},
+  // Forms-B の独立形と形の数 (1=非接続、2=右接続、4=両接続)。順は独立/語末/語頭/語中。
+  _arabicForms:{
+    'ء':[0xFE80,1], 'آ':[0xFE81,2], 'أ':[0xFE83,2], 'ؤ':[0xFE85,2], 'إ':[0xFE87,2],
+    'ئ':[0xFE89,4], 'ا':[0xFE8D,2], 'ب':[0xFE8F,4], 'ة':[0xFE93,2], 'ت':[0xFE95,4],
+    'ث':[0xFE99,4], 'ج':[0xFE9D,4], 'ح':[0xFEA1,4], 'خ':[0xFEA5,4], 'د':[0xFEA9,2],
+    'ذ':[0xFEAB,2], 'ر':[0xFEAD,2], 'ز':[0xFEAF,2], 'س':[0xFEB1,4], 'ش':[0xFEB5,4],
+    'ص':[0xFEB9,4], 'ض':[0xFEBD,4], 'ط':[0xFEC1,4], 'ظ':[0xFEC5,4], 'ع':[0xFEC9,4],
+    'غ':[0xFECD,4], 'ف':[0xFED1,4], 'ق':[0xFED5,4], 'ك':[0xFED9,4], 'ل':[0xFEDD,4],
+    'م':[0xFEE1,4], 'ن':[0xFEE5,4], 'ه':[0xFEE9,4], 'و':[0xFEED,2], 'ى':[0xFEEF,2], 'ي':[0xFEF1,4],
+  },
+  // 1 字ずつ左→右へ置く visual 専用。行/文を読み込むときだけ呼び、行全体の fillText には渡さない。
+  // ハラカート U+064B–0652 は除去。標準アラビア文字 + ラーム・アリフを接続形にして表示順へ。
+  // 簡易 bidi: 英数字・記号の連なり (内部の空白も含む) は塊のまま移す。完全な Unicode bidi ではない。
+  visualRTL(line){
+    const arabic = /(?=\p{Script=Arabic})\p{Letter}/u;
+    if(!arabic.test(line)) return line;
+    const forms = this._arabicForms, lig = {'آ':0xFEF5, 'أ':0xFEF7, 'إ':0xFEF9, 'ا':0xFEFB};
+    return line.split(/(\r\n|[\r\n])/).map(part=>{
+      if(!arabic.test(part)) return part;
+      const chars = Array.from(part.replace(/[\u064B-\u0652]/g, '')), units = [];
+      for(let i=0;i<chars.length;i++){
+        const ch = chars[i];
+        if(ch === 'ل' && lig[chars[i+1]]) units.push({ch, f:[lig[chars[++i]],2]});
+        else units.push({ch, f:forms[ch]});
+      }
+      const joinsNext = u=>u && (u.ch === 'ـ' || (u.f && u.f[1] === 4));
+      const joinsPrev = u=>u && (u.ch === 'ـ' || (u.f && u.f[1] > 1));
+      const runs = []; let ltr = '';
+      const flush = ()=>{
+        if(!ltr) return;
+        // 外側の空白は RTL の区切り、LTR 内部の空白・記号はその順のまま。
+        runs.push(...ltr.match(/^\s+|\S(?:[\s\S]*\S)?|\s+$/g)); ltr = '';
+      };
+      units.forEach((u, i)=>{
+        let ch = u.ch;
+        if(u.f){
+          const prev = joinsNext(units[i-1]) && joinsPrev(u);
+          const next = joinsNext(u) && joinsPrev(units[i+1]);
+          ch = String.fromCharCode(u.f[0] + (next ? (prev ? 3 : 2) : (prev ? 1 : 0)));
+        }
+        if(arabic.test(ch) || /[ـ،؛؟]/.test(ch)){ flush(); runs.push(ch); }
+        else ltr += ch;
+      });
+      flush();
+      return runs.reverse().join('');
+    }).join('');
+  },
   options(){ return Object.keys(VJ_TEXTS).map(k=>[k, VJ_TEXTS[k].label]); },
   get(key){
     if(!VJ_TEXTS[key]) return [];
@@ -25,7 +72,7 @@ const VJText = {
     return this._req[key];
   },
   // 文の区切り: 句点・疑問符・感嘆符・… の後 (続く約物と閉じ括弧はその文に付ける)
-  _SENT:/(?<=[。！？!?.…])(?![。！？!?.…」』）〉"»])\s*/,
+  _SENT:/(?<=[。！？؟!?.…])(?![。！？؟!?.…」』）〉"»])\s*/,
   // 文の切り出しで片方だけ残った括弧 (「』など) を外す
   _brackets(s){
     for(const [o, c] of [['「', '」'], ['『', '』'], ['（', '）'], ['〈', '〉'], ['"', '"'], ['«', '»']]){

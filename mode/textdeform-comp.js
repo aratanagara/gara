@@ -917,13 +917,13 @@ function snapshotGlyphs(forceAll){
         snapshot(){ return persistentCompositionState(); },
         // ---- 保存 Composition (store「tdcomps」。正はサーバー、保存のたびに世代が残る。空なら mode/textdeform-comps.json) ----
         saved: null, _loading: null,
-        _storeUrl(){ return (typeof App !== 'undefined' && App._storeBase ? App._storeBase() : 'presets/store.php') + '?name=tdcomps'; },
+        _storeUrl(){ return (typeof App !== 'undefined' && App._storeBase ? App._storeBase() : 'presets/store.php') + '?name=' + (typeof App !== 'undefined' && App._personalStore ? App._personalStore('tdcomps') : 'tdcomps'); },
         loadSaved(){
           if(this.saved) return Promise.resolve(this.saved);
           if(this._loading) return this._loading;
           return (this._loading = (async ()=>{
             let list = null;
-            try{ const r = await fetch(this._storeUrl(), { cache: 'no-store' }); if(r.ok){ const d = await r.json(); if(Array.isArray(d) && d.length) list = d; } }catch(e){}
+            if(typeof Account === 'undefined' || Account.available()) try{ const r = await fetch(this._storeUrl(), { cache: 'no-store' }); if(r.ok){ const d = await r.json(); if(Array.isArray(d) && d.length) list = d; } }catch(e){}
             if(!list){
               try{ const r = await fetch('mode/textdeform-comps.json' + (COMP_VER ? '?v=' + COMP_VER : '')); if(r.ok) list = await r.json(); }catch(e){}
             }
@@ -933,7 +933,8 @@ function snapshotGlyphs(forceAll){
           })());
         },
         async _save(){
-          const r = await fetch(this._storeUrl(), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(this.saved) });
+          if(typeof Account !== 'undefined' && !Account.available()) return;
+          const r = await fetch(this._storeUrl(), { method: 'POST', headers: App._storeHeaders(), body: JSON.stringify(this.saved) });
           if(!r.ok) throw new Error('store ' + r.status);
         },
         async saveAs(name){

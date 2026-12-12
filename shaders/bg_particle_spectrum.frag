@@ -13,6 +13,8 @@
 //   背景は透過 (bgAlpha = 粒の被覆)。
 // =====================================================
 
+// @material
+
 // @param uHeight 0..250 = 100 @desc 音量に対する山の高さ (%)
 // @param uThick 20..300 = 100 @desc じゅうたんの厚み (%)
 // @param uSmooth 0..300 = 100 @desc スペクトルのなめらかさ (%)。上げると山がなだらか
@@ -210,6 +212,13 @@ vec3 bg_particle_spectrum(vec2 fc){
   vec3 lig = normalize(vec3(cos(radians(uLightEl)) * sin(radians(uLightAz)), sin(radians(uLightEl)), -cos(radians(uLightEl)) * cos(radians(uLightAz))));
   float acc = 0.0;
   float tSurf = -1.0;   // 最初に板の中へ入った升の距離 (粒の隙間も含めた面の深度)
+  // Material-only begin
+  vec3 psMatPos, psMatNormal;
+  float psMatHit, psMatCover;
+  if(uMat > 0.0 && uMatAmt > 0.0){
+    psMatHit = 0.0; psMatCover = 0.0;
+  }
+  // Material-only end
   int nSteps = int(uSteps + 0.5);
   for(int i = 0; i < 220; i++){
     if(i >= nSteps || acc > 0.985 || t > tOut) break;
@@ -238,6 +247,17 @@ vec3 bg_particle_spectrum(vec2 fc){
           float occ = exp(-max(dens, 0.0) * 9.0 * (uShadow / 100.0));   // 塊の表面から奥の粒ほど暗い
           float sh = (0.5 + 0.7 * dif) * mix(1.0, occ, 0.8);
           vec3 pc = mix(uShadeColor, uColor, clamp(sh, 0.0, 1.0)) * (0.9 + 0.2 * h.x);
+          // Material-only begin
+          if(uMat > 0.0 && uMatAmt > 0.0 && psMatHit < 0.5){
+            // The particle lattice is stationary; the camera moves around it.
+            psMatPos = q;
+            vec3 matN = jit + nor * (2.0 * smoothstep(0.15, 0.85, rel) - 1.0);
+            psMatNormal = dot(matN, matN) > 1e-6 ? normalize(matN) : nor;
+            psMatHit = 1.0;
+          }
+          // Material-only end
+          // Accumulate geometric AA separately from the legacy 0.95 particle opacity.
+          if(uMat > 0.0 && uMatAmt > 0.0) psMatCover += (1.0 - psMatCover) * a;
           a *= 0.95;
           col += (1.0 - acc) * a * pc;
           acc += (1.0 - acc) * a;
@@ -256,5 +276,11 @@ vec3 bg_particle_spectrum(vec2 fc){
   bgAlpha = clamp(acc, 0.0, 1.0);
   // 深度 (3D FX 用)。板の中心 (= 公転の中心) を 0.5 とし、手前ほど 1。粒の隙間も板の面として埋める
   if(tSurf > 0.0) vjDepth = clamp(0.5 - (tSurf - dist) / 4.4, 0.02, 1.0);
+  // Material-only begin
+  if(uMat > 0.0 && uMatAmt > 0.0 && acc > 0.0){
+    // Shade the frontmost visible layer once, preserving the accumulated coverage.
+    col = vjMaterial(col / acc, psMatPos, psMatNormal, -rd, psMatCover, acc / psMatCover) * acc;
+  }
+  // Material-only end
   return col;
 }

@@ -105,7 +105,7 @@ const ImageMode = {
     droneEase: 70,       // Drone のポーズ間の移動のイージング (0=なめらか / 100=素早く動いて長く留まる)
     droneVar: 50,        // Drone のばらつき (区間の長さ・送りの間隔・振れ幅)
     droneEvery: 6,       // Drone モードの自動送りの平均間隔 (秒。0 = 拍 (Every Beats) で送る)
-    droneTrans: 'random',// Drone の自動送りの切替演出: random | fade | slide | zoom | spin | cut
+    droneTrans: 'random',// Drone の自動送りの切替演出: random | fade | slide | zoom | spin | cut | off (drone モードでは画像を自動で替えない)
     droneSync: 'drone',  // Drone のカメラを拍に合わせる: off | drone (drone モードで) | both (beat モードでもカメラを動かす)
     droneBeats: 2,       // 拍に合わせるとき、何拍ごとに次のポーズへ移るか
     fadeMs: 350          // 画像切替の内蔵クロスフェード (ms)
@@ -385,7 +385,7 @@ void main(){
   // images/folders.json を読む (キャッシュバスト)。force=true で再取得 (ローカル取り込み直後)
   async loadFolderIndex(force){
     if(this.folders.length && !force) return this.folders;
-    try{
+    if(typeof Account === 'undefined' || Account.available()) try{
       const r = await fetch('images/folders.json?t=' + Date.now(), { cache:'no-store' });
       if(r.ok){
         const d = await r.json();
@@ -397,7 +397,7 @@ void main(){
     // 一覧より先に state 復元で P.folder が入っていたスロットへ再適用 (復元値を優先)
     for(const key of ['A', 'B']){
       const st = this.S[key];
-      if(st && st.P.folder && !st.list.length && this._folderByDir(st.P.folder)) this.setFolder(st.P.folder, key, {noSaved:true, noTrans:true});
+      if(st && !st._deferredFolder && st.P.folder && !st.list.length && this._folderByDir(st.P.folder)) this.setFolder(st.P.folder, key, {noSaved:true, noTrans:true});
     }
     if(typeof UI !== 'undefined' && UI.refreshImageMode) UI.refreshImageMode();
     return this.folders;
@@ -530,6 +530,7 @@ void main(){
   //   opts.noSaved: 保存値を当てない (プリセット/state 復元 = 復元値を優先)
   setFolder(dir, key, opts){
     const st = this._slot(key || this._uiKey());
+    st._deferredFolder = false;
     const f = this._folderByDir(dir);
     if(!f){ st.P.folder = ''; st.list = []; st.names = []; return; }
     st.P.folder = dir;
@@ -553,7 +554,7 @@ void main(){
   },
 
   // プリセット/state 復元。新形式 {A:P, B:P} はスロット別に、旧形式 (単一 P) は両スロットへ適用
-  applyState(d){
+  applyState(d, slots){
     if(!d || typeof d !== 'object') return;
     const perSlot = (d.A || d.B) ? d : null;
     for(const key of ['A', 'B']){
@@ -568,8 +569,12 @@ void main(){
       // フォルダ一覧が未ロード (起動直後の state 復元) なら P を保持したままにする
       // → loadFolderIndex 完了時に再適用される
       // noSaved: 復元値を優先 / noTrans: プリセット側のトランジションに任せる (二重発火防止)
-      if(!unchanged && st.P.folder && this._folderByDir(st.P.folder)) this.setFolder(st.P.folder, key, {noSaved:true, noTrans:true});
-      else if(!st.P.folder){ st.list = []; st.names = []; st.idx = 0; }
+      if(!unchanged || st._deferredFolder){
+        ++st.loadToken;
+        st._deferredFolder = !!(st.P.folder && slots?.[key] && slots[key].kind !== 'image');
+        if(st._deferredFolder || !st.P.folder){ st.list = []; st.names = []; st.idx = 0; st.blank = true; }
+        else if(this._folderByDir(st.P.folder)) this.setFolder(st.P.folder, key, {noSaved:true, noTrans:true});
+      }
     }
   },
 
@@ -763,7 +768,7 @@ void main(){
     const st = this._slot(key);
     st._beat = beat;                                   // Drone のカメラを拍に合わせる (render で使う)
     if(!st.list.length) return;
-    if(!beatMode || st.P.order === 'single'){ st.nextAdvanceBeat = null; st.droneLast = null; return; }   // single のみ自動送りなし
+    if(!beatMode || st.P.order === 'single' || (beatMode === 'drone' && st.P.droneTrans === 'off')){ st.nextAdvanceBeat = null; st.droneLast = null; return; }   // single と、drone モードの Drone Switch = Off は自動送りなし
     // drone モードで Drone Every > 0: 拍ではなく GL.clock の経過秒で送る (拍の状態は戻ったときに再同期)
     const sec = beatMode === 'drone' ? Math.max(0, +st.P.droneEvery || 0) : 0;
     if(sec > 0){
@@ -804,6 +809,7 @@ void main(){
     const gl = this.gl, { fbo, w, h } = opts;
     const key = opts.slot === 'B' ? 'B' : 'A';
     const st = this._slot(key);
+    if(st._deferredFolder && this._folderByDir(st.P.folder)) this.setFolder(st.P.folder,key,{noSaved:true,noTrans:true});
     const dz = (v)=> (typeof App !== 'undefined' && App.deadParam) ? App.deadParam(v) : v;
     // クロスフェード進行 (smoothstep)
     const drone = typeof App !== 'undefined' && App.beatMode === 'drone';
@@ -930,7 +936,7 @@ ImageMode.PARAM_HELP = {
   droneEase:'Drone のポーズ間の移動のイージング。0 でなめらか、1 で素早く動いて長く留まる',
   droneVar:'Drone のばらつき。区間の長さ・送りの間隔・振れ幅。0 で毎回同じ',
   droneEvery:'Drone モードの自動送りの平均間隔 (秒)。Beat は Every Beats の拍で送る',
-  droneTrans:'Drone の自動送りで画像が替わるときの演出。Random は毎回選ぶ',
+  droneTrans:'Drone の自動送りで画像が替わるときの演出。Random は毎回選ぶ / Off = Drone 中は画像を自動で替えない',
   droneSync:'Drone のカメラを拍に合わせる。Drone = drone モードで / Drone+Beat = beat モードでもカメラを動かす / Off = 拍に依らない',
   droneBeats:'拍に合わせるとき、何拍ごとに次のポーズへ移るか',
   fadeMs:'画像切替の内蔵クロスフェードの長さ (ms)',
@@ -948,7 +954,7 @@ ImageMode.paramOn = function(key){
   }
   if(key === 'droneEvery' || key === 'droneTrans'){
     if(typeof App !== 'undefined' && App.beatMode !== 'drone') return false;
-    if(key === 'droneTrans' && !(P.droneEvery > 0)) return false;
+    if(key === 'droneEvery' && P.droneTrans === 'off') return false;
   }
   if(key === 'transStyle' && P.transBeats === 0) return false;
   if(key === 'fadeMs' && P.transBeats > 0) return false;

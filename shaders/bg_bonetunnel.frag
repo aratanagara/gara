@@ -4,6 +4,7 @@
 //   (3lByWh と同じフラクタル SDF。Webby blobs では camera 経路で連結したノード網に見える)
 //   表面マテリアルだけ骨らしい温白エナメルに変更。構造はオリジナルのまま。
 // =====================================================
+// @material
 // @mattealpha  3D FX の紙抜きは深度ではなく透過で行う (背景は紙の色だけ。深度で抜くと物体の元の位置に影が残る)
 
 // ─── 負荷調整パラメータ (既定値は従来と同一の描画) ─────────────────────────
@@ -241,6 +242,26 @@ float bt_sceneSDF(vec3 p){
   return bt_boneScaffold(pr * BT_ZOOM) / BT_ZOOM * 0.30;
 }
 
+// Material-only begin
+// Scaffold coordinates, before the procedural bones are constructed.
+vec3 bt_materialPos(vec3 p){
+  float rad = length(p.xy) + 1e-4;
+  vec2 rdir = p.xy / rad;
+  vec3 pr = p;
+  pr.xy += rdir * sin(rad*2.0 - p.z*0.10) * 0.55 * (uRadial / 100.0);
+  pr.xy += rdir * rad * 0.14 * (uFlare / 100.0);
+  p = pr * BT_ZOOM;
+  vec3 w = p;
+  w.y -= abs(sin(p.x / 10.0 * 3.14159265)) * 6.5 * (uWarp / 100.0);
+  w.y -= sin(p.z*0.10 + 0.5) * 2.2 * (uUndul / 100.0);
+  w.x += (cos(p.z*0.08) * 2.0 + sin(p.y*0.06)*1.2) * (uUndul / 100.0);
+  float tw = p.z*0.05 + sin(p.z*0.022)*0.6 + radians(uAngle);
+  float c = cos(tw), s = sin(tw);
+  w.xy = mat2(c, -s, s, c) * w.xy;
+  w.z += cos(p.y*0.30) * 0.4;
+  return w;
+}
+// Material-only end
 // 石膏/骨のマット表面 — オフホワイトのベース + fbm による汚れ・シミ
 vec3 bt_surface_color(vec3 p){
   // ベース: 石膏のオフホワイト(ごく僅かに暖色)
@@ -340,6 +361,18 @@ vec3 bt_phongIllumination(vec3 ka, vec3 p, vec3 eye, vec3 rd){
            + spec2 * uSpecColor * (0.06 * (uSpecAmt / 100.0))
            + fres  * vec3(0.90) * (0.06 * (uRimAmt / 100.0))
            + sssCol * 0.6;
+  // Material-only begin
+  if(uMat > 0.0 && uMatAmt > 0.0){
+    vec3 mp = bt_materialPos(p);
+    vec3 e = vec3(0.0001, 0.0, 0.0);
+    mat3 nm = transpose(mat3(bt_materialPos(p + e.xyy) - bt_materialPos(p - e.xyy),
+                             bt_materialPos(p + e.yxy) - bt_materialPos(p - e.yxy),
+                             bt_materialPos(p + e.yyx) - bt_materialPos(p - e.yyx))) / 0.0002;
+    // At a folded/singular warp, retain a finite world-space pattern frame.
+    if(abs(determinant(nm)) < 0.0001){ mp = p * BT_ZOOM; nm = mat3(BT_ZOOM); }
+    col = vjMaterial(col, mp, n, V, normalize(inverse(nm)*n), nm);
+  }
+  // Material-only end
   return col;
 }
 

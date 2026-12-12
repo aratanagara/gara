@@ -1,8 +1,8 @@
 'use strict';
 /* 追加の書体 (端末にインストールされた書体 = ライセンス上リポジトリに同梱しない + Adobe Fonts の kit wvw5vyd) の共通リスト。
    書体を選べる所 (MT_FONTS を使う Ugomeki / SpaceType / Glitch Type / Chrome Type、SYM TYPE、Fude、Novel の Fluid、Type Deformer) が読む。
-   - vjLocalFonts() = アプリ版 (Electron) はこの端末にあるものと kit のもの (web)。ブラウザ版は kit のもの (web) だけ (localStorage vj.localFonts = on / off で端末の書体の扱いを上書き)
-   - VJ_LOCAL_FONTS = 全件 (SYM TYPE は従来どおり、無い端末でも (local) として並べて Aratana で描く)
+   - vjLocalFonts() = この端末にある書体と kit のもの (web)。端末に無い書体は一覧に出さない (アプリ版・ブラウザ版とも。localStorage vj.localFonts = off で端末の書体を出さない)
+   - VJ_LOCAL_FONTS = 全件 (一覧には使わず、vjLocalFonts() を通す)。末尾に手元から足した書体 (Settings の Fonts = vjUserFonts()) を加える
    - web = kit にもある書体。端末の書体を先に、kit の書体をその後に並べる (游は端末に入っていれば、かな 90% の端末の書体で描く。kit の游は 90% にできない)
    - リュウミン R・游ゴシック・游明朝は、かな / カナだけ仮想ボディの 90% に縮めた別名の書体 ("VJ Ryumin R" など) を @font-face (local() + size-adjust) で作って使う。
      有無は元の書体名 (probe) で見る (別名の書体は読み込むまで字幅が変わらないため)。kit のリュウミンは L だけなので、リュウミン R は端末の書体のみ
@@ -26,12 +26,27 @@ const VJ_LOCAL_FONTS = [
   { id:'agaramond',   name:'Garamond',  ff:'"Adobe Garamond Pro","adobe-garamond-pro","Garamond"', serif:true, web:true },
   { id:'caslon',      name:'Caslon',    ff:'"Adobe Caslon Pro","adobe-caslon-pro","Big Caslon"', serif:true, web:true },
   { id:'futura',      name:'Futura',           ff:'"futura-pt","Futura PT"', web:true },
+  { id:'kaiji',       name:'AB-霞維字',          ff:'"ab-kaiji"', serif:true, web:true },
+  { id:'deseo',       name:'Deseo Thin',          ff:'"deseo-medium"', web:true },   // kit は weight 100 だけ
   { id:'ffcairo',     name:'FFCairo',             ff:'"VJ FFCairo","FFCairo"', probe:'"FFCairo"', serif:true },   // VJ FFCairo = 縦に伸ばした FFCairo (VJ_STRETCH_FACES)
   { id:'tanpearl',    name:'TAN Pearl',           ff:'"TAN - PEARL"', serif:true },
   { id:'tangrandeur', name:'TAN Grandeur',        ff:'"TAN - GRANDEUR"', serif:true },
   { id:'tanmeringue', name:'TAN Meringue',        ff:'"TAN - MERINGUE"', serif:true },
   { id:'tanwhistling',name:'TAN Whistling',       ff:'"TAN - WHISTLING"', serif:true },
+  // 同梱のアラビア書体 (fonts/、@font-face は style.css)。arb = 読み込みの見本にアラビア文字を使う
+  { id:'anhaideri',   name:'AN-Haideri',          ff:'"AN-Haideri","Aref Ruqaa"', serif:true, web:true, arb:true },
+  { id:'arefruqaa',   name:'Aref Ruqaa',          ff:'"Aref Ruqaa"', serif:true, web:true, arb:true },
+  { id:'reemkufi',    name:'Reem Kufi',           ff:'"Reem Kufi"', web:true, arb:true },
 ];
+// 手元から足した書体 (Settings の Fonts)。人ごとの保存デフォルト vj.def.userFonts = [{ name, serif }]。
+//   一覧はスクリプトの読み込み時に作るので、足した・外した書体は読み直しで反映する
+const VJ_USER_FONTS_KEY = 'vj.def.userFonts';
+function vjUserFonts(){
+  try{ const a = JSON.parse(localStorage.getItem(VJ_USER_FONTS_KEY) || '[]'); return Array.isArray(a) ? a.filter(f=>f && typeof f.name === 'string' && f.name) : []; }catch(_){ return []; }
+}
+// 書体名だけから明朝 (セリフ) かを推す (足りない和文をリュウミンで出すか秀英角ゴ銀で出すかに使う)
+function vjGuessSerif(name){ return /mincho|明朝|serif|garamond|caslon|times|roman|ryumin|bodoni|didot/i.test(name) && !/sans|gothic|ゴシック|grotesk/i.test(name); }
+for(const f of vjUserFonts()) if(!VJ_LOCAL_FONTS.some(x=>x.name === f.name)) VJ_LOCAL_FONTS.push({ id:'u:' + f.name, name:f.name, ff:'"' + f.name + '"', serif:!!f.serif });
 
 (function(){
   if(typeof document === 'undefined') return;
@@ -64,10 +79,11 @@ function vjHasFont(fam){
 
 function vjLocalFonts(){
   if(vjLocalFonts._list) return vjLocalFonts._list;
-  let on = /Electron/i.test(navigator.userAgent || '');
-  try{ const o = localStorage.getItem('vj.localFonts'); if(o === 'on') on = true; else if(o === 'off') on = false; }catch(_){}
+  let on = true;
+  try{ if(localStorage.getItem('vj.localFonts') === 'off') on = false; }catch(_){}
   const list = VJ_LOCAL_FONTS.filter(f=>f.web || (on && vjHasFont(f.probe || f.ff)));   // kit の書体は読み込み前でも並べる (無ければ使う側の代わりの書体に落ちる)
   // かな 90% の別名の書体は使う前に読み込んでおく (Canvas は読み込み前だと代わりの書体で描く)
+  if(document.fonts) for(const f of list) if(f.arb) document.fonts.load('48px ' + f.ff, 'تنفيذ').catch(()=>{});
   if(document.fonts) for(const f of list) if(f.probe && vjHasFont(f.probe)){ document.fonts.load('48px ' + f.ff, '永あア').catch(()=>{}); document.fonts.load('700 48px ' + f.ff, '永あア').catch(()=>{}); }
   return (vjLocalFonts._list = list);
 }

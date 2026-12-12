@@ -6,6 +6,7 @@
 //         背景透過(bgAlpha): 背景は黒 + 透過。Slot A では entrypoint が uBgColor を敷く。
 //         cosineGradient(uCosGrad)対応。ヘルパは lm_ で名前空間化。
 // =====================================================
+// @material
 
 // @param uRidgeX    60..160 = 100.0 @desc 大きなうねりの X 方向の細かさ (%)
 // @param uRidgeZ    50..200 = 100.0 @desc 大きなうねりの Z 方向の細かさ (%)
@@ -187,6 +188,10 @@ vec3 lm_shade(vec3 p, vec3 rd){
   if(any(notEqual(uChromeTint, vec3(1.0)))) chrome *= uChromeTint;
   float chromeMix = smoothstep(0.30 * (uChrome / 100.0), 0.06 * (uChrome / 100.0), lum);   // 暗部のみクローム → 緑/桃/灰の色面は復活
   vec3 col = mix(base, chrome, chromeMix);
+  if(uMat > 0.0 && uMatAmt > 0.0){
+    // Terrain coordinates, independent of the orbiting camera.
+    col = vjMaterial(col, p / 1.5, normal, -rd, normal, mat3(1.0 / 1.5));
+  }
 
   return lm_cosgrad(col, lum);
 }

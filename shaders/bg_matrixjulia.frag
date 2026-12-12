@@ -6,6 +6,8 @@
 //   iTime,iResolution → time,resolution / bgZoom・bgCamPx でズーム/パン。
 //   ヘルパは mj_ で名前空間化。
 // =====================================================
+// @material
+
 void mj_CMS(inout mat2 R, inout mat2 I){
   mat2 nextR = (R*R) - (I*I);
   mat2 nextI = (R*I) + (I*R);
@@ -199,6 +201,21 @@ vec3 bg_matrixjulia(vec2 fc){
   // 鋭い(高 power)異方性ハイライト=糸ごとに走る細い光沢線。暗い糸の上で照りが映える。
   float spec = pow(max(dot(reflect(-Ldir, N), vec3(0.0, 0.0, 1.0)), 0.0), 70.0);
   col += vec3(0.85, 0.90, 1.0) * spec * smoothstep(0.12, 0.5, h) * 0.55;
+  // Material-only begin
+  if(uMat > 0.0 && uMatAmt > 0.0 && h > 0.0){
+    // The visible object is the embossed 2D slice; N and V remain in screen axes.
+    mat2 j = mat2(1.0, 0.0, (uShear / 100.0) * 0.8, 1.0);
+    if(uMirror != 0.0){
+      float x = stScr.x + stScr.y * (uShear / 100.0) * 0.8;
+      float flip = sign(uMirror) * (x >= uMirror * 0.005 ? 1.0 : -1.0);
+      j = mat2(flip, 0.0, 0.0, 1.0) * j;
+    }
+    float a = radians(uRotate);
+    j = mat2(cos(a), sin(a), -sin(a), cos(a)) * j;
+    mat3 nm = transpose(mat3(vec3(j[0], 0.0), vec3(j[1], 0.0), vec3(0.0, 0.0, 1.0)));
+    col = vjMaterial(col, vec3(st, h), N, vec3(0.0, 0.0, 1.0), normalize(inverse(nm)*N), nm, clamp(web * 2.0, 0.0, 1.0));
+  }
+  // Material-only end
   // 白飛び防止: ハードな純白クリップではなく指数トーンマップで滑らかに圧縮(糸の重なりが白く潰れない)
   col = 1.0 - exp(-max(col, 0.0) * 1.25 * (uGlow / 100.0));
   col = clamp(col, 0.0, 1.0);

@@ -10,22 +10,24 @@ class Element {
   constructor(tag = 'div') { this.tagName = tag.toUpperCase(); this.dataset = {}; this.style = {}; this.children = []; }
   addEventListener() {} appendChild(el) { this.children.push(el); return el; } querySelector() { return null; } querySelectorAll() { return []; }
   focus() {} click() {} remove() {} getAttribute() { return null; }
+  getContext() { return {measureText: text => ({width:String(text).length * 8})}; } // No installed fonts in this fixture.
 }
 const document = {
   addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], getElementById: () => null,
-  createElement: tag => new Element(tag), body: new Element('body'),
+  createElement: tag => new Element(tag), head: new Element('head'), body: new Element('body'),
 };
 const ctx = vm.createContext({
   I18n: {t: (text, v) => v ? String(text).replace(/\{(\w+)\}/g, (_, k) => v[k]) : text},
   document, window: {addEventListener() {}, matchMedia: () => ({matches: false})}, matchMedia: () => ({matches: false}),
   navigator: {}, performance: {now: () => 0}, requestAnimationFrame() {}, setTimeout() {}, clearTimeout() {}, Event,
+  location: {hostname:'localhost'}, // localfonts.js checks whether local font URLs are available.
   localStorage: {getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, String(v)), removeItem: k => storage.delete(k), key: i => [...storage.keys()][i], get length() { return storage.size; }},
   URL: {createObjectURL(blob) { blobs.push(blob); return 'blob:test'; }, revokeObjectURL() {}}, Blob, console,
 });
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const files = [...html.matchAll(/<script src="([^"?]+)(?:\?[^\"]*)?"/g)].map(m => m[1]);
 for(const file of files) {
-  if(file === 'presetid.js' || file === 'presets.js' || file.startsWith('mode/') || file.startsWith('shaders/') || file === 'overlay.js' || file === 'app.js')
+  if(file === 'material.js' || file === 'presetid.js' || file === 'presets.js' || file.startsWith('mode/') || file.startsWith('shaders/') || file === 'overlay.js' || file === 'app.js')
     vm.runInContext(fs.readFileSync(path.join(root, file), 'utf8'), ctx, {filename: file});
 }
 const run = src => vm.runInContext(src, ctx);

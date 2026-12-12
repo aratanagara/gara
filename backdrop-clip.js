@@ -73,8 +73,15 @@ const BackdropClip = {
     const src = GL.canvas;
     if(Math.abs(this._cv.height - this.W * src.height / src.width) > 2){ this._stop(); this._start(); return; }   // 画面の縦横比が変わった
     if(enc.encodeQueueSize <= this.QMAX){
-      this._ctx.drawImage(src, 0, 0, this._cv.width, this._cv.height);
-      const vf = new VideoFrame(this._cv, { timestamp: Math.round((t - this._t0) * 1000), duration: Math.round(1e6 / this.FPS) });
+      let vf = null;
+      // 同解像度なら 2D Canvas 経由のコピーを省き WebGL Canvas から直接 VideoFrame を生成
+      if(src.width === this._cv.width && src.height === this._cv.height){
+        try{ vf = new VideoFrame(src, { timestamp: Math.round((t - this._t0) * 1000), duration: Math.round(1e6 / this.FPS) }); }catch(_){ vf = null; }
+      }
+      if(!vf){
+        this._ctx.drawImage(src, 0, 0, this._cv.width, this._cv.height);
+        vf = new VideoFrame(this._cv, { timestamp: Math.round((t - this._t0) * 1000), duration: Math.round(1e6 / this.FPS) });
+      }
       const key = t - this._lastKey >= this.KEY * 1000 - 1;
       if(key) this._lastKey = t;
       enc.encode(vf, { keyFrame: key });
@@ -99,6 +106,7 @@ const BackdropClip = {
         const c = chunks[i], next = chunks[i + 1];
         const dur = next ? (next.ts - c.ts) / 1e6 : 1 / this.FPS;
         await vs.add(new M.EncodedPacket(c.data, c.key ? 'key' : 'delta', (c.ts - base) / 1e6, dur), i === 0 ? { decoderConfig: cfg } : undefined);
+        if((i & 15) === 15) await new Promise(r => setTimeout(r, 0));   // メインスレッドのフレーム落ちを防ぐため小刻みに譲る
       }
       await out.finalize();
       await fetch('/__backdrop/clip', { method: 'POST', headers: { 'Content-Type': 'video/mp4' }, body: out.target.buffer });

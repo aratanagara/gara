@@ -8,6 +8,7 @@
 //   iTime,iResolution → time,resolution / bgZoom・bgCamPx でズーム/パン。
 //   ヘルパは sb_ で名前空間化。
 // =====================================================
+// @material
 
 float sb_amp;   // 棘の振幅(bg_spikeball で音声から設定する可変グローバル)
 float sb_core;  // 核(球)の半径(音が大きいほど縮めて棘の塊に埋もれさせる)
@@ -253,6 +254,11 @@ vec3 bg_spikeball(vec2 fc){
       }
       float spe = pow(max(dot(nor, normalize(lig - rd)), 0.0), 120.0);
       col = env * ((0.85 * (uChromeBase / 100.0)) + (0.6 * (uFresAmt / 100.0))*fres * uRimColor) + spe*uSpecColor*2.2;   // 強烈クローム + 鋭いハイライト
+      if(uMat > 0.0 && uMatAmt > 0.0){
+        float a = time*0.22 + radians(uAngle), ca = cos(a), sa = sin(a);
+        mat3 w2l = mat3(ca,0,-sa, 0,1,0, sa,0,ca) / (uScale / 100.0);
+        col = vjMaterial(col, w2l*p, nor, -rd, normalize(w2l*nor), transpose(w2l));
+      }
       if(uEdgeDark != 0.0){ col *= 1.0 - (uEdgeDark / 100.0) * pow(1.0 - max(dot(nor, -rd), 0.0), 2.0); }
       col = sb_cosgrad(col);
     }

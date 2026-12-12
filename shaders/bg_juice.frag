@@ -8,6 +8,8 @@
 //   cosineGradient(uCosGrad)対応 / Slot B は暗部透過。ヘルパは ss_ で名前空間化。
 // =====================================================
 
+// @material
+
 // @param uDetail 4..10 = 10.0 @desc ネビュラのフラクタル折り畳みの反復回数。下げると軽く、単純になる
 // @param uSteps 6..14 = 14.0 @desc ネビュラの層の数。下げると軽く、薄くなる
 // @param uTile 60..200 = 100.0 @desc ネビュラのタイルの大きさ (%)
@@ -173,5 +175,11 @@ vec3 bg_juice(vec2 fc){
   }
   bgAlpha = clamp(lum*2.5, 0.0, 1.0);   // Slot B は暗部透過
   vjDepth = clamp(0.5 + 0.5 * d, 0.0, 1.0);   // 深度 (シールド模様の高さ -1..1 → 0..1)
+  // Material-only begin
+  if(uMat > 0.0 && uMatAmt > 0.0){
+    // The shield is a height field; its existing normal points toward -Z.
+    col = vjMaterial(col, vec3(uv2, d), normal, vec3(0.0, 0.0, -1.0), bgAlpha);
+  }
+  // Material-only end
   return col;
 }

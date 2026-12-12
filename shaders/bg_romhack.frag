@@ -9,6 +9,7 @@
 //   カメラは横スピン+縦タンブルで回転。iTime,iResolution → time,resolution。
 //   cosGrad 対応 / Slot B はミス(背景)透過。helpers は rh_ で名前空間化。
 // =====================================================
+// @material
 
 vec4 rh_hash4(float n){
   vec4 p = fract(vec4(n)*vec4(0.1031, 0.1030, 0.0973, 0.1099));
@@ -381,6 +382,16 @@ vec3 bg_romhack(vec2 fc){
     float op = clamp(0.12 + dot(plastic, vec3(0.299, 0.587, 0.114)) * 1.1, 0.0, 1.0);   // 反射の明るい所だけ不透明に
     bgAlpha = mix(1.0, op, clearMask);
   }
+  // Material-only begin
+  if(uMat > 0.0 && uMatAmt > 0.0){
+    // The camera orbits the stationary stack; undo only the SDF scale/oval.
+    float ms = rh_scale(), ky = uOval / 100.0;
+    vec3 mp = vec3(po, p.z / ms);
+    mat3 nm = mat3(1.0 / ms, 0.0, 0.0, 0.0, ky / ms, 0.0, 0.0, 0.0, 1.0 / ms);
+    vec3 ln = normalize(nor * vec3(ms, ms / ky, ms));
+    color = vjMaterial(color, mp, nor, V, ln, nm);
+  }
+  // Material-only end
   if(uVignette != 0.0){ vec2 vq = (fc - 0.5 * resolution.xy) / resolution.y; color *= 1.0 - clamp(uVignette / 100.0, 0.0, 1.5) * smoothstep(0.25, 0.95, length(vq)); }
   return color;
 }

@@ -1,3 +1,4 @@
+var _glULoc = (typeof globalThis !== 'undefined' && globalThis._glULoc) || (globalThis._glULoc = (gl, p, n) => { if(!p) return null; let m = p._uLocMap; if(!m) m = p._uLocMap = new Map(); let l = m.get(n); if(l === undefined){ l = gl.getUniformLocation(p, n); m.set(n, l); } return l; });
 'use strict';
 /* Movie engine — mp4 / webm / mov などのループ素材を全画面再生する Slot kind。
    - drag-drop もしくは <input type=file> で読み込み
@@ -14,7 +15,8 @@ const Movie = {
   _fullCacheEnabled:false, // Load ON 中は復号済み要素をセッション中ずっと保持
   _elCache:{},      // slotKey|url → videoEl (デコード済み要素のキャッシュ → 再選択で即再生)
   _elCacheKeys:[],  // LRU順
-  _warmElCache:{},  // URL → 先頭フレームまでデコード済みの待機 videoEl
+  _warmVideos: new Map(),  // URL → 先読み中または先頭フレームで待機する要素
+  _nextCacheId: 0,
   _blobUrlBySrc:{}, // Cache API から取り出した Blob URL (同じ動画は再利用)
   // スロット毎の状態 (tex / videoEl / src / fileName / loaded / P / _lastSubBeat)
   // 旧コードからの互換のため、デフォルトのアクセサは現アクティブスロットへ転送
@@ -57,6 +59,7 @@ const Movie = {
     const k = key || (typeof App !== 'undefined' ? App.activeSlot : 'A');
     if(!this._slots[k]) this._slots[k] = this._newSlotState();
     const s = this._slots[k];
+    if(!s._cacheId) s._cacheId = ++this._nextCacheId;   // A/B 交換後も要素は元のスロット状態に属する
     // gl が後から有効になった場合でもテクスチャを補完生成。
     // (init 前に Movie.P 等でスロットが空生成されると tex=null のまま render で黒くなるのを防ぐ)
     if(this.gl && !s.tex){
@@ -200,35 +203,27 @@ void main(){
 
   init(gl){
     if(this.initialized) return true;
+    if(!GL.movieProg) return false;
     this.gl = gl;
     this.PDefaults = JSON.parse(JSON.stringify(this.P));
-
-    const vs = gl.createShader(gl.VERTEX_SHADER);
-    gl.shaderSource(vs, this.VS); gl.compileShader(vs);
-    if(!__glReady(gl, vs, false)){ console.error('Movie vs:', gl.getShaderInfoLog(vs)); return false; }
-    const fs = gl.createShader(gl.FRAGMENT_SHADER);
-    gl.shaderSource(fs, this.FS); gl.compileShader(fs);
-    if(!__glReady(gl, fs, false)){ console.error('Movie fs:', gl.getShaderInfoLog(fs)); return false; }
-    this.prog = gl.createProgram();
-    gl.attachShader(this.prog, vs); gl.attachShader(this.prog, fs); gl.linkProgram(this.prog);
-    if(!__glReady(gl, this.prog, true)){ console.error('Movie link:', gl.getProgramInfoLog(this.prog)); return false; }
+    this.prog = GL.movieProg;
 
     this.locs = {
       pos:      gl.getAttribLocation(this.prog, 'a_pos'),
-      tex:      gl.getUniformLocation(this.prog, 'u_tex'),
-      viewSize: gl.getUniformLocation(this.prog, 'u_viewSize'),
-      vidSize:  gl.getUniformLocation(this.prog, 'u_vidSize'),
-      fit:      gl.getUniformLocation(this.prog, 'u_fit'),
-      pan:      gl.getUniformLocation(this.prog, 'u_pan'),
-      zoom:     gl.getUniformLocation(this.prog, 'u_zoom'),
-      fx:       gl.getUniformLocation(this.prog, 'u_fx'),
-      fx1:      gl.getUniformLocation(this.prog, 'u_fx1'),
-      fx2:      gl.getUniformLocation(this.prog, 'u_fx2'),
-      time:     gl.getUniformLocation(this.prog, 'u_time'),
-      layout:   gl.getUniformLocation(this.prog, 'u_layout'),
-      grid:     gl.getUniformLocation(this.prog, 'u_grid'),
-      cell:     gl.getUniformLocation(this.prog, 'u_cell'),
-      stagger:  gl.getUniformLocation(this.prog, 'u_stagger'),
+      tex:      _glULoc(gl, this.prog, 'u_tex'),
+      viewSize: _glULoc(gl, this.prog, 'u_viewSize'),
+      vidSize:  _glULoc(gl, this.prog, 'u_vidSize'),
+      fit:      _glULoc(gl, this.prog, 'u_fit'),
+      pan:      _glULoc(gl, this.prog, 'u_pan'),
+      zoom:     _glULoc(gl, this.prog, 'u_zoom'),
+      fx:       _glULoc(gl, this.prog, 'u_fx'),
+      fx1:      _glULoc(gl, this.prog, 'u_fx1'),
+      fx2:      _glULoc(gl, this.prog, 'u_fx2'),
+      time:     _glULoc(gl, this.prog, 'u_time'),
+      layout:   _glULoc(gl, this.prog, 'u_layout'),
+      grid:     _glULoc(gl, this.prog, 'u_grid'),
+      cell:     _glULoc(gl, this.prog, 'u_cell'),
+      stagger:  _glULoc(gl, this.prog, 'u_stagger'),
     };
     this.vbo = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
@@ -242,12 +237,12 @@ void main(){
   },
 
   // 動画要素を新規生成 (設定共通)
-  _makeEl(s){
+  _makeEl(){
     const v = document.createElement('video');
     v.loop = true;
     v.muted = true;   // 常時ミュート
     v.playsInline = true;
-    v.autoplay = true;
+    v.autoplay = false;   // 選択時に保存された速度で再生する
     v.crossOrigin = 'anonymous';
     v.preload = 'auto';
     return v;
@@ -297,20 +292,24 @@ void main(){
     return s._rev;
   },
   // どのスロットにも映っていない <video> を止める (スロットを替えても play() のまま要素キャッシュに残り、裏でデコードし続けていた)。
-  // GL._resSweep から 2 秒ごとに呼ぶ。動画でなくなったスロットは逆再生のデコーダも捨てる。スロットに戻ったときは loadUrl / _setNativePlayback がまた play() する。先読み中の _warmElCache は触らない
-  pauseIdle(){
+  // GL._resSweep から 2 秒ごとに呼ぶ。動画でなくなったスロットは逆再生のデコーダも捨てる。スロットに戻ったときは loadUrl / _setNativePlayback がまた play() する。先読み中の _warmVideos は触らない
+  pauseIdle(cancelLoads = false){
     const live = new Set();
     for(const k in this._slots){
       const s = this._slots[k];
       if(s && s.videoEl && typeof GL !== 'undefined' && GL.slots[k] && GL.slots[k].kind === 'video') live.add(s.videoEl);
-      else if(s && s._rev) this._dropRev(s);   // 逆再生のデコーダとフレームも捨てる (戻って ← を押せば _ensureRev が作り直す)
+      else if(s){
+        if(cancelLoads) s._loadReq = (s._loadReq || 0) + 1;
+        if(s.videoEl && !s.videoEl.paused) s.videoEl.pause();
+        if(s._rev) this._dropRev(s);
+      }   // 逆再生のデコーダとフレームも捨てる (戻って ← を押せば _ensureRev が作り直す)
     }
     for(const v of Object.values(this._elCache)){
       if(v && !live.has(v) && !v.paused){ try{ v.pause(); }catch(e){} }
     }
   },
   // 要素キャッシュを上限まで間引く (現在表示中の要素は残す)
-  _trimElCache(s){
+  _trimElCache(){
     const LIMIT = this._fullCacheEnabled ? Infinity : 6;
     // どのスロットからも参照中の要素は破壊しない。以前は「処理中スロット (s)」の要素しか
     // 守っておらず、もう一方のスロットで再生中の動画が追い出し時に unload されて
@@ -329,13 +328,8 @@ void main(){
   setFullCacheEnabled(on){
     this._fullCacheEnabled = !!on;
     if(!this._fullCacheEnabled){
-      for(const url of Object.keys(this._warmElCache)){
-        const v = this._warmElCache[url];
-        try{ v.pause(); v.removeAttribute('src'); v.load(); }catch(e){}
-      }
-      this._warmElCache = {};
-      const s = this._slot();
-      this._trimElCache(s);
+      for(const url of this._warmVideos.keys()) this._releaseWarm(url);
+      this._trimElCache();
     }
   },
   _assetUrl(url){
@@ -372,32 +366,65 @@ void main(){
     }
     return done;
   },
+  _videoSource(url){
+    if(MediaStore.isDropVideo(url)) return MediaImport.videoSrc(url);
+    const direct = this._assetUrl(url);
+    if(this._blobUrlBySrc[direct]) return this._blobUrlBySrc[direct];
+    if(!this._canUseAssetCache()) return direct;
+    // 通常のオンライン再生は Range で始め、大きなキャッシュ全体の Blob 化を最初のフレームで待たない。
+    if(!this._fullCacheEnabled && navigator.onLine !== false) return direct;
+    return this._cachedObjectUrl(url).then(hit=>hit || direct);
+  },
+  _releaseWarm(url, take = false){
+    const w = this._warmVideos.get(url);
+    if(!w) return null;
+    this._warmVideos.delete(url);
+    w.finish();
+    if(w.el && !take){
+      w.el.removeAttribute('src'); w.el.load();
+    }
+    return w.el;
+  },
+  // ホバー / プリセット呼出からデコードを先に始める。選択が追い付いた場合は読み込み中の要素も引き継ぐ。
+  prepareUrl(url, slotKey){
+    if(!url) return;
+    url = url.replace(/(^|\/)videos\//, '$1movies/');
+    const slot = this._slots[slotKey || (typeof App !== 'undefined' && App.activeSlot) || 'A'];
+    if(slot && this._elCache[slot._cacheId + '|' + url]) return;
+    const existing = this._warmVideos.get(url);
+    if(existing) return existing.ready;
+    if(!this._fullCacheEnabled && this._warmVideos.size >= 2) this._releaseWarm(this._warmVideos.keys().next().value);
+    const source = this._videoSource(url);
+    let resolve, timer;
+    const w = {source, el:null, ready:new Promise(r=>{ resolve = r; }), finish:()=>{
+      clearTimeout(timer);
+      if(w.el){ w.el.removeEventListener('loadeddata', loaded); w.el.removeEventListener('error', failed); }
+      resolve();
+    }};
+    const loaded = ()=>w.finish();
+    const failed = ()=>{ if(this._warmVideos.get(url) === w) this._releaseWarm(url); };
+    this._warmVideos.set(url, w);
+    timer = setTimeout(failed, 15000);
+    const open = src=>{
+      if(this._warmVideos.get(url) !== w) return;
+      if(!src){ failed(); return; }
+      const v = w.el = this._makeEl();
+      v.addEventListener('loadeddata', loaded);
+      v.addEventListener('error', failed);
+      v.src = src;
+      v.load();
+    };
+    if(typeof source === 'string') open(source);
+    else Promise.resolve(source).then(open).catch(failed);
+    return w.ready;
+  },
   async prewarmLibrary(list, onProgress){
     const movies = Array.isArray(list) ? list : await this.scanFolder();
     let next = 0, done = 0;
     const worker = async ()=>{
-      while(next < movies.length){
+      while(this._fullCacheEnabled && next < movies.length){
         const item = movies[next++];
-        if(!this._warmElCache[item.url]){
-          let v = null;
-          try{
-            v = this._makeEl();
-            v.autoplay = false;
-            const mediaSrc = (await this._cachedObjectUrl(item.url)) || this._assetUrl(item.url);
-            await new Promise((resolve, reject)=>{
-              const timer = setTimeout(()=>reject(new Error('video warm timeout')), 15000);
-              v.addEventListener('loadeddata', ()=>{ clearTimeout(timer); resolve(); }, {once:true});
-              v.addEventListener('error', ()=>{ clearTimeout(timer); reject(new Error('video warm error')); }, {once:true});
-              v.src = mediaSrc;
-              v.load();
-            });
-            v.pause();
-            if(this._fullCacheEnabled) this._warmElCache[item.url] = v;
-          }catch(e){
-            if(v){ try{ v.pause(); v.removeAttribute('src'); v.load(); }catch(_){} }
-            console.warn('video decoder warm failed:', item.url, e);
-          }
-        }
+        await this.prepareUrl(item.url);
         done++;
         if(onProgress) onProgress(item, done, movies.length);
       }
@@ -426,6 +453,7 @@ void main(){
   // 起動後アイドル時に動画を1つずつプリフェッチ(HTTPキャッシュ)→ 選択時に高速ロード・再利用
   _preloadStarted:false,
   startPreload(){
+    if(typeof App !== 'undefined' && App._isLocalOrigin()) return;   // ディスク配信は Range で必要な分だけ読む
     if(this._preloadStarted) return; this._preloadStarted = true;
     this.scanFolder().then(movies=>{
       if(!movies || !movies.length) return;
@@ -450,62 +478,53 @@ void main(){
     s._loadReq = req;
     s.src = url;
     s.fileName = name || url.split('/').pop() || '';
-    // 取り込み動画 ('(drop)v<id>/<名前>') はブラウザ保存の blob URL で再生する。
-    //   この端末の保存に無ければ (別の端末・ブラウザ版で取り込んだもの)、movies/ の同じ名前の動画で読む。どちらにも無ければ何も映さない
-    let mediaSrc = MediaStore.isDropVideo(url) ? await MediaImport.videoSrc(url) : ((await this._cachedObjectUrl(url)) || this._assetUrl(url));
-    if(s._loadReq !== req) return;
-    if(!mediaSrc && MediaStore.isDropVideo(url)){
+    let key, v, mediaSrc;
+    for(;;){
+      key = s._cacheId + '|' + url;
+      v = this._elCache[key];
+      if(v) break;   // デコード済みなら Blob / IndexedDB を開かずに切り替える
+      const warm = this._warmVideos.get(url);
+      if(warm && warm.el){ v = this._releaseWarm(url, true); break; }
+      const source = warm ? warm.source : this._videoSource(url);
+      mediaSrc = typeof source === 'string' ? source : await source;
+      if(s._loadReq !== req) return;
+      if(mediaSrc){
+        v = this._releaseWarm(url, true);
+        break;
+      }
+      // 別端末から来た取り込み動画は movies/ に同名の素材があれば再生する。
       const fname = url.slice(url.indexOf('/') + 1);
-      const hit = (await this.scanFolder()).find(m => m.name === fname);
+      const hit = MediaStore.isDropVideo(url) && (await this.scanFolder()).find(m=>m.name === fname);
       if(s._loadReq !== req) return;
-      if(hit){ url = s.src = hit.url; mediaSrc = (await this._cachedObjectUrl(url)) || this._assetUrl(url); }
-      if(s._loadReq !== req) return;
-    }
-    const key = slotKey + '|' + url;
-    if(!mediaSrc){
+      if(hit){ url = s.src = hit.url; continue; }
       console.warn('video: 取り込み動画が保存にありません', url);
+      if(s.videoEl) s.videoEl.pause();
       s.videoEl = null; s.loaded = false;
+      this._dropRev(s);
       return;
     }
-    let v = this._elCache[key];
-    if(!v && this._fullCacheEnabled && this._warmElCache[url]){
-      v = this._warmElCache[url];
-      delete this._warmElCache[url];
-      this._elCache[key] = v;
-      this._elCacheKeys.push(key);
-    }
-    if(v){
-      // キャッシュ命中: デコード済み要素を再利用 (再fetch/再デコードなし)
-      const i = this._elCacheKeys.indexOf(key); if(i>=0) this._elCacheKeys.splice(i,1);
-      this._elCacheKeys.push(key);
-      v.playbackRate = s.P.rate; v.muted = true;
-      s.videoEl = v;
-      this._watchLoaded(s, v);
-      try{ v.currentTime = 0; }catch(e){}
-      v.play().catch(err=>console.warn('video play:', err));
-    } else {
-      // 未キャッシュ: 新規要素を作ってキャッシュに登録
-      v = this._makeEl(s);
-      v.src = mediaSrc;
-      v.playbackRate = s.P.rate; v.muted = true;
-      s.videoEl = v;
-      this._watchLoaded(s, v);
-      this._watchLoad(s, v, url, key, req);
-      v.play().catch(err=>console.warn('video play:', err));
-      this._elCache[key] = v; this._elCacheKeys.push(key);
-      this._trimElCache(s);
-    }
+    if(s.videoEl && s.videoEl !== v) s.videoEl.pause();
+    if(!v){ v = this._makeEl(); v.src = mediaSrc; }
+    else if(v.currentTime > 0){ try{ v.currentTime = 0; }catch(_){} }
+    s.videoEl = v;
+    this._watchLoaded(s, v);
+    this._watchLoad(s, v, url, key, req);
+    this._setNativePlayback(s, s.P.rate);
+    const i = this._elCacheKeys.indexOf(key);
+    if(i >= 0) this._elCacheKeys.splice(i, 1);
+    this._elCache[key] = v; this._elCacheKeys.push(key);
+    this._trimElCache();
     this._dropRev(s);
     this._resetPlaybackState(s);
   },
 
   // 読み込み失敗 (会場の弱い Wi-Fi など) で黒のまま沈黙しないよう、間を置いて読み直す。
-  // 1 回目は同じ src、2 回目以降は Cache Storage の Blob を捨ててサーバーから直接取る。
+  // 1 回目は端末にある動画も試し、2 回目以降はサーバーへ再要求する。
   // それでも駄目なら要素をキャッシュから外し、次の選択で新しい要素を作らせる
   _watchLoad(s, v, url, key, req){
     const delays = [1000, 3000, 8000];
     let tries = 0;
-    v.addEventListener('error', ()=>{
+    v.onerror = ()=>{
       if(s._loadReq !== req || s.videoEl !== v) return;
       if(tries >= delays.length){
         console.warn('video load failed:', url, v.error && v.error.code);
@@ -513,25 +532,31 @@ void main(){
         return;
       }
       const delay = delays[tries++];
-      setTimeout(()=>{
+      setTimeout(async ()=>{
         if(s._loadReq !== req || s.videoEl !== v) return;
         const direct = this._assetUrl(url);
-        if(tries > 1 && !MediaStore.isDropVideo(url)){
+        if(tries === 1 && !MediaStore.isDropVideo(url) && !this._blobUrlBySrc[direct]){
+          const cached = await this._cachedObjectUrl(url);
+          if(s._loadReq !== req || s.videoEl !== v) return;
+          if(cached) v.src = cached;   // 回線が切れたら保存済みの動画に戻れる
+        } else if(tries > 1 && !MediaStore.isDropVideo(url)){
           const blobUrl = this._blobUrlBySrc[direct];
           if(blobUrl){ try{ URL.revokeObjectURL(blobUrl); }catch(_){} delete this._blobUrlBySrc[direct]; }
           v.src = direct + (direct.includes('?') ? '&' : '?') + 'retry=' + Date.now();
         }
         try{ v.load(); }catch(_){}
-        v.play().catch(()=>{});
+        this._setNativePlayback(s, s.P.rate);
         console.warn('video load retry', tries, url);
       }, delay);
-    });
+    };
   },
 
   // video/ フォルダから .mp4 / .webm / .mov / .m4v / .ogv を列挙
   // 1) ディレクトリリスティング → autoindex から href を抽出
   // 2) フォールバック: video/manifest.json (["a.mp4", ...] or {files:[...]})
   async scanFolder(dir){
+    // 公開版に配布しない素材フォルダは探さない。取り込んだ動画は MediaImport が管理する。
+    if(typeof Account !== 'undefined' && !Account.available()) return [];
     const exts = '(?:mp4|webm|mov|m4v|ogv|ogg)';
     // dir 未指定なら movies / videos / video の順で試す(素材フォルダは movies/)
     const candidates = dir ? [dir] : ['movies','videos','video'];
@@ -591,13 +616,16 @@ void main(){
   // loadeddata は最初の 1 回しか来ないので、シーク中に同じ動画を読み直すと loaded が false のまま映像が止まっていた
   // (クラッシュ復帰の再読み込みで同じ動画を 2 回読むときなど)。canplay / seeked でも戻す
   _watchLoaded(s, v){
+    if(s._unwatchLoaded) s._unwatchLoaded();
     s.loaded = v.readyState >= 2;
     if(s.loaded) return;
-    const on = ()=>{ if(s.videoEl === v && v.readyState >= 2){ s.loaded = true; for(const e of ['loadeddata', 'canplay', 'seeked']) v.removeEventListener(e, on); } };
+    const on = ()=>{ if(s.videoEl === v && v.readyState >= 2){ s.loaded = true; s._unwatchLoaded(); } };
+    s._unwatchLoaded = ()=>{ for(const e of ['loadeddata', 'canplay', 'seeked']) v.removeEventListener(e, on); s._unwatchLoaded = null; };
     for(const e of ['loadeddata', 'canplay', 'seeked']) v.addEventListener(e, on);
   },
   // 取り込み動画を消したとき: その URL の要素を捨て、表示中のスロットを空にする
   forgetUrl(url){
+    this._releaseWarm(url);
     for(const key of this._elCacheKeys.filter(k => k.slice(k.indexOf('|') + 1) === url)){
       const v = this._elCache[key];
       if(v){ try{ v.pause(); v.removeAttribute('src'); v.load(); }catch(e){} }
@@ -616,24 +644,25 @@ void main(){
   loadFile(file, slotKey){
     if(!file) return;
     const s = this._slot(slotKey);
+    s._loadReq = (s._loadReq || 0) + 1;
+    if(s.videoEl) s.videoEl.pause();
     if(s.src && s.src.startsWith('blob:')) URL.revokeObjectURL(s.src);
     const url = URL.createObjectURL(file);
-    const v = this._makeEl(s);   // ドロップファイルはキャッシュせず新規要素
+    const v = this._makeEl();   // ドロップファイルはキャッシュせず新規要素
     v.src = url;
-    v.playbackRate = s.P.rate; v.muted = true;
     s.videoEl = v;
     s.src = url;
     s.fileName = file.name || '';
     this._watchLoaded(s, v);
     this._dropRev(s);
     this._resetPlaybackState(s);
-    v.play().catch(err=>console.warn('video play:', err));
+    this._setNativePlayback(s, s.P.rate);
   },
 
   setRate(r, slotKey){
     const s = this._slot(slotKey);
     s.P.rate = r;
-    if(s.videoEl) s.videoEl.playbackRate = r;
+    if(s._dir !== 'reverse') this._setNativePlayback(s, r);
   },
   setFit(f, slotKey){
     if(['auto','cover','contain','stretch'].indexOf(f) < 0) return;
@@ -694,9 +723,15 @@ void main(){
         gl.bindTexture(gl.TEXTURE_2D, s.tex);
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
         try{
-          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, s.videoEl);
-          s._texVw = s.videoEl.videoWidth;
-          s._texVh = s.videoEl.videoHeight;
+          const vw = s.videoEl.videoWidth, vh = s.videoEl.videoHeight;
+          if(vw > 0 && vh > 0 && s._texAllocW === vw && s._texAllocH === vh){
+            gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, s.videoEl);
+          } else {
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, s.videoEl);
+            s._texAllocW = vw; s._texAllocH = vh;
+          }
+          s._texVw = vw;
+          s._texVh = vh;
         }catch(e){ /* CORS or not ready */ }
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
       }

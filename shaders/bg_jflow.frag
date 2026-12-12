@@ -9,6 +9,8 @@
 //   cosineGradient(uCosGrad)対応 / Slot B は結晶部分のみ表示(背景透過)。
 // =====================================================
 
+// @material
+
 const int   JF_N    = 12;     // 結晶の数
 const int   JF_ITER = 30;     // Julia 反復数
 
@@ -199,6 +201,12 @@ vec3 bg_jflow(vec2 fc){
     cc += vec3(0.90, 0.95, 1.0) * uFilamentColor * pat * 0.95 * (uGlow / 100.0);             // 白い結晶フィラメント(ライティング非依存で加算)
     cc += vec3(0.85, 0.93, 1.0) * uRidgeColor * ridge * (0.30 * (uRidgeAmt / 100.0));          // 境界デンドライト
     cc += spec * vec3(0.90, 0.97, 1.0) * (0.35 * (uSpecAmt / 100.0));           // 鋭く小さいハイライト
+    // Material-only begin
+    if(uMat > 0.0 && uMatAmt > 0.0){
+      // p and Nn share the crystal's frame, after removing translation and spin.
+      cc = vjMaterial(cc, vec3(p, dome), Nn, vec3(0.0, 0.0, 1.0), amt);
+    }
+    // Material-only end
     col = max(col, cc * amt);                              // 明るい方を採用
     cov = max(cov, amt);
     vjd = max(vjd, amt * clamp(mix(0.2, 0.6, fract(float(i) * 0.618034)) + 0.35 * dome, 0.0, 1.0));   // 手前の結晶ほど高い
