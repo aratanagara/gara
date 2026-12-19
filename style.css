@@ -29,7 +29,7 @@
 }
 @font-face{
   font-family:"Aratana";
-  src:url("fonts/aratana-web-vf.woff2?v=202612200400") format("woff2");
+  src:url("fonts/aratana-web-vf.woff2?v=202612200830") format("woff2");
   font-weight:200 700; /* バリアブル (wght 200–700)。範囲で宣言しないと 500 以上が擬似太字になり、R や l の輪郭が線になって抜ける */
   font-style:normal;
   font-display:swap;
